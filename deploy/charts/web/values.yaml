@@ -1,0 +1,17 @@
+replicaCount: 1
+image:
+  repository: registry.example.com/ai-platform/web
+  tag: dev
+  digest: ""
+  pullPolicy: IfNotPresent
+service:
+  port: 8080
+resources:
+  requests: {cpu: 100m, memory: 128Mi}
+  limits: {cpu: 500m, memory: 512Mi}
+env:
+  API_INTERNAL_URL: http://api.ai-platform.svc.cluster.local:8080
+ingress:
+  enabled: false
+  className: traefik
+  host: ai.localhost

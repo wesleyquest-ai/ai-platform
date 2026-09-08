@@ -1,0 +1,17 @@
+releases:
+  - name: api
+    namespace: ai-platform
+    chart: ../charts/api
+    installed: {{ .Values.apps.enabled }}
+    atomic: true
+    values:
+      - ../environments/{{ .Environment.Name }}/apps/api.yaml
+
+  - name: web
+    namespace: ai-platform
+    chart: ../charts/web
+    installed: {{ .Values.apps.enabled }}
+    atomic: true
+    needs: [ai-platform/api]
+    values:
+      - ../environments/{{ .Environment.Name }}/apps/web.yaml

@@ -1,0 +1,19 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "data-ingestion-workflow"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["boto3>=1.40,<2", "prefect>=3.8,<4"]
+
+[project.optional-dependencies]
+test = ["pytest>=8.4,<9"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/data_ingestion"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+

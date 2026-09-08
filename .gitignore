@@ -14,8 +14,8 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
-lib64/
+/lib/
+/lib64/
 parts/
 sdist/
 var/
@@ -208,6 +208,43 @@ tempCodeRunnerFile.py
 
 # PyPI configuration file
 .pypirc
+
+# Node / frontend
+node_modules/
+.vite/
+*.tsbuildinfo
+.next/
+coverage/
+.eslintcache
+.turbo/
+.npm/
+.pnpm-store/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Prefect / MLflow local state
+.prefect/
+mlruns/
+mlartifacts/
+
+# Local Compose secrets (encrypted dev/prod K3s files are committed)
+deploy/environments/local/compose.env
+deploy/environments/*/secrets.yaml
+*.decrypted.yaml
+.sops-key.txt
+*.agekey
+
+# Helm / Helmfile local state
+.helmfile/
+
+# Kubeconfig copies
+kubeconfig*
+
+# Editor / OS local state
+.DS_Store
+.idea/
+.vscode/
 
 # Marimo
 marimo/_static/

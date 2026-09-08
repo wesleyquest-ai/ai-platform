@@ -1,0 +1,26 @@
+environments:
+  dev:
+    values:
+      - environments/dev/values.yaml
+    secrets:
+      - environments/dev/secrets.enc.yaml
+  prod:
+    values:
+      - environments/prod/values.yaml
+    secrets:
+      - environments/prod/secrets.enc.yaml
+
+---
+helmDefaults:
+  wait: true
+  timeout: 600
+  createNamespace: false
+  cleanupOnFail: true
+
+helmfiles:
+  - path: helmfiles/core.yaml.gotmpl
+    values:
+      - {{ toYaml .Values | nindent 8 }}
+  - path: helmfiles/apps.yaml.gotmpl
+    values:
+      - {{ toYaml .Values | nindent 8 }}

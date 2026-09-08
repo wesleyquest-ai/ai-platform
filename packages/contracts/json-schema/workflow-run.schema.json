@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ai-platform.local/schemas/workflow-run.schema.json",
+  "title": "WorkflowRunRequest",
+  "type": "object",
+  "required": ["deployment", "parameters"],
+  "properties": {
+    "deployment": { "type": "string", "minLength": 1 },
+    "parameters": { "type": "object", "additionalProperties": true }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,32 @@
+build:
+  - prefect_docker.deployments.steps.build_docker_image:
+      id: build-image
+      requires: prefect-docker==0.7.2
+      image_name: "{{ $WORKFLOW_IMAGE }}"
+      tag: "{{ $IMAGE_TAG }}"
+      dockerfile: Dockerfile
+
+push: null
+
+deployments:
+  - name: default
+    entrypoint: src/training/flow.py:training
+    work_pool:
+      name: docker-default
+      job_variables:
+        image: "{{ build-image.image }}"
+        image_pull_policy: Never
+        networks: [ai-platform-local]
+        auto_remove: true
+        env:
+          PREFECT_API_URL: http://prefect-server:4200/api
+          MLFLOW_TRACKING_URI: http://mlflow:5000
+          MLFLOW_S3_ENDPOINT_URL: http://minio:9000
+          AWS_ACCESS_KEY_ID: "{{ $MINIO_ACCESS_KEY }}"
+          AWS_SECRET_ACCESS_KEY: "{{ $MINIO_SECRET_KEY }}"
+          AWS_DEFAULT_REGION: us-east-1
+    schedules:
+      - cron: "0 2 * * *"
+        timezone: Asia/Seoul
+        active: true
+        slug: daily-training

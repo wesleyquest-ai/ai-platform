@@ -1,0 +1,6 @@
+apps:
+  enabled: true
+storage:
+  postgresql: 20Gi
+  minio: 100Gi
+

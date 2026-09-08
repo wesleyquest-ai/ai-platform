@@ -1,0 +1,36 @@
+fullnameOverride: prefect-worker-cpu-default
+
+worker:
+  apiConfig: selfHostedServer
+  config:
+    workPool: kubernetes-default
+    type: kubernetes
+    jobNamespace: ai-jobs
+  selfHostedServerApiConfig:
+    apiUrl: http://prefect-server.ai-platform.svc.cluster.local:4200/api
+  replicaCount: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  extraEnvVars:
+    - name: PREFECT_INTEGRATIONS_KUBERNETES_WORKER_STORE_ENV_AS_SECRET
+      value: "true"
+
+serviceAccount:
+  create: true
+  name: prefect-worker-cpu-default
+
+role:
+  create: true
+  namespace: ai-jobs
+  extraPermissions:
+    - apiGroups: [""]
+      resources: ["secrets"]
+      verbs: ["get", "create", "update", "patch", "delete"]
+
+rolebinding:
+  create: true

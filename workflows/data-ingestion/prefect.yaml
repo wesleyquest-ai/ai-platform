@@ -1,0 +1,31 @@
+build:
+  - prefect_docker.deployments.steps.build_docker_image:
+      id: build-image
+      requires: prefect-docker>=0.6.0
+      image_name: "{{ $WORKFLOW_IMAGE }}"
+      tag: "{{ $IMAGE_TAG }}"
+      dockerfile: Dockerfile
+
+push:
+  - prefect_docker.deployments.steps.push_docker_image:
+      requires: prefect-docker>=0.6.0
+      image_name: "{{ build-image.image_name }}"
+      tag: "{{ build-image.tag }}"
+
+deployments:
+  - name: default
+    entrypoint: src/data_ingestion/flow.py:data_ingestion
+    work_pool:
+      name: kubernetes-default
+      job_variables:
+        image: "{{ build-image.image }}"
+        namespace: ai-jobs
+        env:
+          S3_ENDPOINT_URL: http://minio.ai-platform.svc.cluster.local:9000
+          AWS_ACCESS_KEY_ID: "{{ $MINIO_ACCESS_KEY }}"
+          AWS_SECRET_ACCESS_KEY: "{{ $MINIO_SECRET_KEY }}"
+    schedules:
+      - cron: "0 1 * * *"
+        timezone: Asia/Seoul
+        active: true
+        slug: daily-data-ingestion

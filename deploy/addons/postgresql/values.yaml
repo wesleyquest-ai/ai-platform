@@ -1,0 +1,38 @@
+fullnameOverride: postgresql
+
+settings:
+  existingSecret: postgresql-credentials
+  superuser:
+    secretKey: POSTGRES_USER
+  superuserPassword:
+    secretKey: POSTGRES_PASSWORD
+
+extraEnvSecrets:
+  - postgresql-credentials
+
+customScripts:
+  01-platform-databases.sh: |
+    #!/usr/bin/env bash
+    set -euo pipefail
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
+      --set=prefect_password="$PREFECT_DB_PASSWORD" \
+      --set=mlflow_password="$MLFLOW_DB_PASSWORD" <<'EOSQL'
+    CREATE USER prefect WITH PASSWORD :'prefect_password';
+    CREATE DATABASE prefect OWNER prefect;
+    CREATE USER mlflow WITH PASSWORD :'mlflow_password';
+    CREATE DATABASE mlflow OWNER mlflow;
+    EOSQL
+
+storage:
+  requestedSize: 10Gi
+  storageClassName: local-path
+  accessModes: [ReadWriteOnce]
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: "1"
+    memory: 1Gi
+

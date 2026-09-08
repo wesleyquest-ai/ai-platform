@@ -1,0 +1,40 @@
+name: validate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.21.4
+      - uses: azure/setup-kubectl@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: make validate
+      - name: Validate local Compose deployment
+        run: >-
+          docker compose
+          --env-file deploy/environments/local/compose.env.example
+          -f deploy/compose/compose.yaml
+          config --quiet
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22.22.2"
+          cache: npm
+          cache-dependency-path: services/web/package-lock.json
+      - name: Validate Web
+        working-directory: services/web
+        run: |
+          npm ci
+          npm run api:check
+          npm run lint
+          npm run typecheck
+          npm test
+          npm run build

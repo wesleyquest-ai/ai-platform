@@ -1,0 +1,201 @@
+name: ai-platform-local
+
+services:
+  postgres:
+    build:
+      context: ./postgres
+      args:
+        POSTGRES_IMAGE: ${POSTGRES_IMAGE:-postgres:17-alpine}
+    image: ai-platform-postgres:${IMAGE_TAG:-dev}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the Compose env file}
+      PREFECT_DB_PASSWORD: ${PREFECT_DB_PASSWORD:?Set PREFECT_DB_PASSWORD in the Compose env file}
+      MLFLOW_DB_PASSWORD: ${MLFLOW_DB_PASSWORD:?Set MLFLOW_DB_PASSWORD in the Compose env file}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [platform]
+
+  minio:
+    image: ${MINIO_IMAGE:-quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z}
+    restart: unless-stopped
+    command: server /data --console-address :9001
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in the Compose env file}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in the Compose env file}
+    volumes:
+      - minio-data:/data
+    ports:
+      - "${MANAGEMENT_BIND_ADDRESS:-127.0.0.1}:${MINIO_CONSOLE_PORT:-29001}:9001"
+    networks: [platform]
+
+  minio-init:
+    build:
+      context: ./minio
+      args:
+        MINIO_MC_IMAGE: ${MINIO_MC_IMAGE:-quay.io/minio/mc:RELEASE.2025-08-13T08-35-41Z}
+    image: ai-platform-minio-init:${IMAGE_TAG:-dev}
+    restart: "no"
+    depends_on:
+      - minio
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in the Compose env file}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in the Compose env file}
+      MINIO_MLFLOW_ACCESS_KEY: ${MINIO_MLFLOW_ACCESS_KEY:-mlflow}
+      MINIO_MLFLOW_SECRET_KEY: ${MINIO_MLFLOW_SECRET_KEY:?Set MINIO_MLFLOW_SECRET_KEY in the Compose env file}
+      MINIO_WORKFLOW_ACCESS_KEY: ${MINIO_WORKFLOW_ACCESS_KEY:-workflow}
+      MINIO_WORKFLOW_SECRET_KEY: ${MINIO_WORKFLOW_SECRET_KEY:?Set MINIO_WORKFLOW_SECRET_KEY in the Compose env file}
+    entrypoint: ["/bin/sh", "/init.sh"]
+    networks: [platform]
+
+  prefect-server:
+    image: ${PREFECT_IMAGE:-prefecthq/prefect:3.8.5-python3.12}
+    restart: unless-stopped
+    command: prefect server start --host 0.0.0.0
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PREFECT_API_DATABASE_CONNECTION_URL: postgresql+asyncpg://prefect:${PREFECT_DB_PASSWORD:?Set PREFECT_DB_PASSWORD in the Compose env file}@postgres:5432/prefect
+      PREFECT_UI_API_URL: ${PREFECT_PUBLIC_API_URL:-/api}
+    ports:
+      - "${MANAGEMENT_BIND_ADDRESS:-127.0.0.1}:${PREFECT_PORT:-24200}:4200"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:4200/api/health', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    networks: [platform]
+
+  prefect-worker:
+    build:
+      context: ../..
+      dockerfile: deploy/compose/prefect-worker/Dockerfile
+      args:
+        PREFECT_IMAGE: ${PREFECT_IMAGE:-prefecthq/prefect:3.8.5-python3.12}
+        PREFECT_DOCKER_VERSION: ${PREFECT_DOCKER_VERSION:-0.7.2}
+    image: ai-platform-prefect-docker-worker:${IMAGE_TAG:-dev}
+    restart: unless-stopped
+    command:
+      - prefect
+      - worker
+      - start
+      - --pool
+      - docker-default
+      - --type
+      - docker
+      - --with-healthcheck
+      - --install-policy
+      - never
+    depends_on:
+      prefect-server:
+        condition: service_healthy
+    environment:
+      PREFECT_API_URL: http://prefect-server:4200/api
+      WORKFLOW_IMAGE: ${WORKFLOW_IMAGE:-ai-platform-training}
+      IMAGE_TAG: ${IMAGE_TAG:-dev}
+      MINIO_ACCESS_KEY: ${MINIO_WORKFLOW_ACCESS_KEY:-workflow}
+      MINIO_SECRET_KEY: ${MINIO_WORKFLOW_SECRET_KEY:?Set MINIO_WORKFLOW_SECRET_KEY in the Compose env file}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8080/health', timeout=2)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks: [platform]
+
+  mlflow:
+    image: ${MLFLOW_IMAGE:-ghcr.io/mlflow/mlflow:v3.14.0-full}
+    restart: unless-stopped
+    command:
+      - mlflow
+      - server
+      - --host=0.0.0.0
+      - --port=5000
+      - --workers=2
+      - --allowed-hosts=${MLFLOW_ALLOWED_HOSTS:-mlflow,mlflow:5000,localhost,localhost:5000,127.0.0.1,127.0.0.1:5000}
+      - --cors-allowed-origins=${MLFLOW_CORS_ALLOWED_ORIGINS:-http://localhost:*,http://127.0.0.1:*}
+      - --serve-artifacts
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    environment:
+      MLFLOW_BACKEND_STORE_URI: postgresql://mlflow:${MLFLOW_DB_PASSWORD:?Set MLFLOW_DB_PASSWORD in the Compose env file}@postgres:5432/mlflow
+      MLFLOW_DEFAULT_ARTIFACT_ROOT: s3://mlflow-artifacts
+      MLFLOW_ARTIFACTS_DESTINATION: s3://mlflow-artifacts
+      MLFLOW_S3_ENDPOINT_URL: http://minio:9000
+      AWS_ACCESS_KEY_ID: ${MINIO_MLFLOW_ACCESS_KEY:-mlflow}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_MLFLOW_SECRET_KEY:?Set MINIO_MLFLOW_SECRET_KEY in the Compose env file}
+      AWS_DEFAULT_REGION: us-east-1
+    ports:
+      - "${MANAGEMENT_BIND_ADDRESS:-127.0.0.1}:${MLFLOW_PORT:-25000}:5000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:5000/health', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    networks: [platform]
+
+  api:
+    build:
+      context: ../../services/api
+    image: ai-platform-api:${IMAGE_TAG:-dev}
+    restart: unless-stopped
+    depends_on:
+      prefect-server:
+        condition: service_healthy
+      mlflow:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    environment:
+      AI_PLATFORM_ENVIRONMENT: local
+      AI_PLATFORM_PREFECT_API_URL: http://prefect-server:4200/api
+      AI_PLATFORM_MLFLOW_TRACKING_URI: http://mlflow:5000
+      AI_PLATFORM_MINIO_ENDPOINT: http://minio:9000
+      AI_PLATFORM_CORS_ALLOWED_ORIGINS: ${API_CORS_ALLOWED_ORIGINS:-["http://localhost:23000"]}
+    ports:
+      - "${PUBLIC_BIND_ADDRESS:-0.0.0.0}:${API_PORT:-28080}:8080"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8080/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks: [platform]
+
+  web:
+    build:
+      context: ../../services/web
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:28080}
+    image: ai-platform-web:${IMAGE_TAG:-dev}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      API_INTERNAL_URL: http://api:8080
+    ports:
+      - "${PUBLIC_BIND_ADDRESS:-0.0.0.0}:${WEB_PORT:-23000}:8080"
+    networks: [platform]
+
+volumes:
+  postgres-data:
+  minio-data:
+
+networks:
+  platform:
+    name: ai-platform-local

@@ -1,0 +1,30 @@
+build:
+  - prefect_docker.deployments.steps.build_docker_image:
+      id: build-image
+      requires: prefect-docker==0.7.2
+      image_name: "{{ $WORKFLOW_IMAGE }}"
+      tag: "{{ $IMAGE_TAG }}"
+      dockerfile: Dockerfile
+
+push: null
+
+deployments:
+  - name: default
+    entrypoint: src/data_ingestion/flow.py:data_ingestion
+    work_pool:
+      name: docker-default
+      job_variables:
+        image: "{{ build-image.image }}"
+        image_pull_policy: Never
+        networks: [ai-platform-local]
+        auto_remove: true
+        env:
+          PREFECT_API_URL: http://prefect-server:4200/api
+          S3_ENDPOINT_URL: http://minio:9000
+          AWS_ACCESS_KEY_ID: "{{ $MINIO_ACCESS_KEY }}"
+          AWS_SECRET_ACCESS_KEY: "{{ $MINIO_SECRET_KEY }}"
+    schedules:
+      - cron: "0 1 * * *"
+        timezone: Asia/Seoul
+        active: true
+        slug: daily-data-ingestion

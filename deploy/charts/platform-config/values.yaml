@@ -1,0 +1,10 @@
+platform:
+  postgresSuperuserPassword: ""
+  prefectDatabasePassword: ""
+  mlflowDatabasePassword: ""
+  minioRootUser: ""
+  minioRootPassword: ""
+  minioMlflowAccessKey: ""
+  minioMlflowSecretKey: ""
+  minioWorkflowAccessKey: ""
+  minioWorkflowSecretKey: ""
