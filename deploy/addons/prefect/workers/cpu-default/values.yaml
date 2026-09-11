@@ -6,6 +6,8 @@ worker:
     workPool: kubernetes-default
     type: kubernetes
     jobNamespace: ai-jobs
+    baseJobTemplate:
+      existingConfigMapName: prefect-worker-base-job-template
   selfHostedServerApiConfig:
     apiUrl: http://prefect-server.ai-platform.svc.cluster.local:4200/api
   replicaCount: 1

@@ -18,6 +18,11 @@ deployments:
         image_pull_policy: Never
         networks: [ai-platform-local]
         auto_remove: true
+        mem_limit: 4g
+        memswap_limit: 4g
+        container_create_kwargs:
+          nano_cpus: 2000000000
+          pids_limit: 512
         env:
           PREFECT_API_URL: http://prefect-server:4200/api
           MLFLOW_TRACKING_URI: http://mlflow:5000

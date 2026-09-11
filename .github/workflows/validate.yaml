@@ -24,6 +24,21 @@ jobs:
           --env-file deploy/environments/local/compose.env.example
           -f deploy/compose/compose.yaml
           config --quiet
+      - name: Validate local gateway image
+        run: |
+          docker build --tag ai-platform-gateway:validate deploy/compose/gateway
+          docker run --rm \
+            --add-host web:127.0.0.1 \
+            --add-host api:127.0.0.1 \
+            --add-host prefect-server:127.0.0.1 \
+            --add-host mlflow:127.0.0.1 \
+            --add-host minio:127.0.0.1 \
+            --env WEB_HOST=ai.internal \
+            --env API_HOST=api.ai.internal \
+            --env PREFECT_HOST=prefect.ai.internal \
+            --env MLFLOW_HOST=mlflow.ai.internal \
+            --env MINIO_CONSOLE_HOST=minio.ai.internal \
+            ai-platform-gateway:validate nginx -t
       - uses: actions/setup-node@v5
         with:
           node-version: "22.22.2"
@@ -38,3 +53,32 @@ jobs:
           npm run typecheck
           npm test
           npm run build
+
+  python-tests:
+    name: Test ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: API
+            path: services/api
+          - name: data-ingestion workflow
+            path: workflows/data-ingestion
+          - name: training workflow
+            path: workflows/training
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.12.0"
+          enable-cache: true
+      - name: Install locked dependencies
+        working-directory: ${{ matrix.path }}
+        run: uv sync --frozen --extra test
+      - name: Run tests
+        working-directory: ${{ matrix.path }}
+        run: uv run --frozen pytest

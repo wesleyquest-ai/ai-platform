@@ -7,6 +7,9 @@ cd "${ROOT_DIR}"
 find infrastructure ops -type f -name '*.sh' -print0 | xargs -0 -r -n1 bash -n
 find tests -type f -name '*.sh' -print0 | xargs -0 -r -n1 bash -n
 ./tests/deployment/test-prefect-schedules.sh
+./tests/deployment/test-prefect-k3s-job-template.sh
+./tests/deployment/test-compose-init.sh
+./tests/deployment/test-compose-gateway.sh
 python3 -m compileall -q services workflows packages
 python3 -m json.tool packages/contracts/json-schema/workflow-run.schema.json >/dev/null
 
@@ -29,6 +32,10 @@ if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; 
     --env-file deploy/environments/local/compose.env.example \
     -f deploy/compose/compose.yaml \
     config --quiet
+  docker compose \
+    --env-file deploy/environments/local/compose.env.example \
+    -f deploy/compose/compose.yaml \
+    config --format json | python3 tests/deployment/assert-compose-resources.py
 else
   echo "docker compose not installed; skipped Compose render" >&2
 fi

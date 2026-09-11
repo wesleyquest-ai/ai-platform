@@ -1,13 +1,13 @@
 # Development
 
-## 로컬 준비
+## Compose 개발 환경 준비
 
 필수 도구:
 
 - Docker
 - Docker Compose
 
-로컬 통합 환경은 K3s가 아니라 Docker Compose로 실행합니다. Python과 Node.js는 서비스 이미지 안에서 관리하므로 전체 스택을 실행할 때 호스트 설치가 필요하지 않습니다.
+Compose 개발 환경(`local`)은 K3s가 아니라 Docker Compose로 실행합니다. Python과 Node.js는 서비스 이미지 안에서 관리하므로 전체 스택을 실행할 때 호스트 설치가 필요하지 않습니다.
 
 ```bash
 make compose-secrets-init
@@ -16,51 +16,72 @@ make compose-status
 make compose-smoke-test
 ```
 
-`compose-secrets-init`은 Git에서 제외되는 `deploy/environments/local/compose.env`를 생성합니다. 포트와 공개 URL을 바꾸려면 이 파일을 수정한 뒤 Web 이미지를 다시 빌드합니다.
+`compose-secrets-init`은 Git에서 제외되는 `deploy/environments/local/compose.env`를 생성합니다. gateway 포트와 내부 host 이름을 바꾸려면 이 파일을 수정한 뒤 Web 이미지를 다시 빌드합니다.
 
-Secret과 로컬 설정은 이 env 파일에서 관리합니다. Compose는 각 컨테이너에 필요한 값만 선택해서 주입하며, 실제 env 파일은 커밋하지 않습니다.
+Secret과 Compose 개발 환경 설정은 이 env 파일에서 관리합니다. Compose는 각 컨테이너에 필요한 값만 선택해서 주입하며, 실제 env 파일은 커밋하지 않습니다.
+
+각 Compose 서비스에는 CPU와 메모리 limit/reservation 기본값이 있습니다. 서버 사양에 맞게 `compose.env`의 `*_CPU_LIMIT`, `*_MEMORY_LIMIT`, `*_CPU_RESERVATION`, `*_MEMORY_RESERVATION`을 조정합니다. 하드 limit 합계와 동시 실행 workflow 사용량을 고려해 호스트에는 운영체제와 Docker를 위한 여유 자원을 남겨야 합니다.
+
+Prefect Docker worker가 생성하는 workflow 컨테이너는 Compose 서비스와 별개입니다. 해당 제한은 각 workflow의 `prefect.compose.yaml`에서 관리합니다. 현재 data-ingestion은 0.5 CPU/512MiB, training은 2 CPU/4GiB 상한을 사용합니다.
 
 ```bash
 make compose-up
 ```
 
-Web/API는 `PUBLIC_BIND_ADDRESS=0.0.0.0`이 기본이므로 서버 IP로 직접 접근할 수 있습니다. 먼저 env 파일의 브라우저 주소와 CORS origin을 실제 서버 IP로 설정합니다.
+Compose에서는 NGINX gateway만 `GATEWAY_BIND_ADDRESS`의 `AI_PLATFORM_HTTP_PORT`에 공개합니다. 기본값은 `0.0.0.0:28080`이며 backend 서비스는 호스트 포트를 갖지 않습니다.
 
 ```dotenv
-PUBLIC_BIND_ADDRESS=0.0.0.0
-NEXT_PUBLIC_API_BASE_URL=http://SERVER_IP:28080
-API_CORS_ALLOWED_ORIGINS=["http://SERVER_IP:23000"]
+GATEWAY_BIND_ADDRESS=0.0.0.0
+AI_PLATFORM_HTTP_PORT=28080
+WEB_HOST=ai.internal
+API_HOST=api.ai.internal
+PREFECT_HOST=prefect.ai.internal
+MLFLOW_HOST=mlflow.ai.internal
+MINIO_CONSOLE_HOST=minio.ai.internal
+NEXT_PUBLIC_API_BASE_URL=http://api.ai.internal:28080
+API_CORS_ALLOWED_ORIGINS=["http://ai.internal:28080"]
 ```
 
-기본 접근 포트:
+### `local` Compose를 원격 서버에서 사용할 때
 
-- Web: `http://SERVER_IP:23000`
-- API: `http://SERVER_IP:28080`
-- Prefect: `http://localhost:24200`
-- MLflow: `http://localhost:25000`
-- MinIO Console: `http://localhost:29001`
+이 항목은 `deploy/environments/local` 설정으로 Docker Compose를 배포할 때만 적용됩니다. `local`은 배포 환경 이름이므로 Compose가 개발자 PC가 아닌 원격 개발 서버에서 실행되어도 여기에 해당합니다. K3s 개발 환경(`dev`)과 K3s 운영 환경(`prod`)의 접속은 각 환경의 Ingress 설정을 따릅니다.
 
-Prefect, MLflow, MinIO Console은 `MANAGEMENT_BIND_ADDRESS=127.0.0.1`이 기본입니다. 개발 PC에서 원격 서버를 사용하는 경우 관리 UI에만 SSH tunnel을 엽니다.
+Compose gateway는 요청의 `Host` 헤더로 Web, API, Prefect, MLflow와 MinIO Console을 구분하는 가상 호스트 방식을 사용합니다. 따라서 `http://SERVER_IP:28080`처럼 IP 주소로 직접 접속하면 등록된 가상 호스트와 일치하지 않아 `404 Not Found`가 반환되는 것이 정상입니다.
+
+접속하는 **클라이언트 PC**의 `hosts` 파일 또는 사내 DNS에 모든 이름을 Compose 서버 IP로 등록합니다. 원격 서버나 devcontainer의 `hosts` 파일이 아니라 실제로 브라우저를 실행하는 PC에 등록해야 합니다.
+
+```text
+SERVER_IP ai.internal api.ai.internal prefect.ai.internal mlflow.ai.internal minio.ai.internal
+```
+
+예를 들어 서버 IP가 `192.0.2.10`이면 다음과 같이 작성합니다.
+
+```text
+192.0.2.10 ai.internal api.ai.internal prefect.ai.internal mlflow.ai.internal minio.ai.internal
+```
+
+운영체제별 파일 위치는 다음과 같습니다.
+
+- Linux/macOS: `/etc/hosts`
+- Windows: `C:\Windows\System32\drivers\etc\hosts`
+
+Linux/macOS에서는 관리자 권한으로 `/etc/hosts`를 편집합니다. Windows에서는 메모장 등 편집기를 관리자 권한으로 실행하여 해당 파일을 수정합니다. 등록 후 다음 주소로 접근합니다.
+
+- Web: `http://ai.internal:28080`
+- API: `http://api.ai.internal:28080`
+- Prefect: `http://prefect.ai.internal:28080`
+- MLflow: `http://mlflow.ai.internal:28080`
+- MinIO Console: `http://minio.ai.internal:28080`
+
+`hosts` 파일을 수정하기 전에 gateway 동작을 확인하려면 클라이언트에서 다음 명령을 실행합니다. `SERVER_IP`는 실제 서버 IP로 바꿉니다.
 
 ```bash
-ssh -N \
-  -L 24200:127.0.0.1:24200 \
-  -L 25000:127.0.0.1:25000 \
-  -L 29001:127.0.0.1:29001 \
-  user@development-server
+curl -H 'Host: ai.internal' http://SERVER_IP:28080/
 ```
 
-관리 UI도 직접 공개해야 할 때는 `MANAGEMENT_BIND_ADDRESS=0.0.0.0`으로 변경할 수 있습니다. 인증 기능이 없는 상태에서는 신뢰된 네트워크와 방화벽으로 접근을 제한합니다.
-`PREFECT_PUBLIC_API_URL=/api`는 브라우저가 현재 Prefect UI와 같은 IP 또는 도메인의 API를 사용하게 하므로 원격 접속 주소를 별도로 하드코딩하지 않습니다.
+이 요청은 정상인데 브라우저 접속이 실패한다면 클라이언트의 `hosts` 등록과 DNS 캐시를 확인합니다. 기존 서비스가 사용하는 서버의 `80`/`443` 포트에는 영향을 주지 않으며, AI Platform에는 반드시 `:28080`을 붙여 접근합니다.
 
-MLflow는 DNS rebinding 방지를 위해 `Host` 헤더를 검사합니다. 직접 공개할 때는 외부 브라우저가 사용하는 주소를 포트와 함께 허용합니다.
-
-```dotenv
-MLFLOW_ALLOWED_HOSTS=SERVER_IP:25000
-MLFLOW_CORS_ALLOWED_ORIGINS=http://SERVER_IP:25000
-```
-
-`MLFLOW_ALLOWED_HOSTS=*`는 모든 Host 헤더를 허용하므로 방화벽으로 접근자를 제한한 개발 환경에서만 사용합니다.
+NGINX는 원래 Host를 `X-Forwarded-Host`로 보존하고 Prefect와 MLflow에는 내부 허용 Host를 전달합니다. 관리 UI에는 아직 애플리케이션 인증이 없으므로 gateway 포트는 반드시 신뢰된 네트워크로 제한합니다. `AI_PLATFORM_HTTPS_PORT=28443`은 TLS 인증서가 준비된 뒤 사용할 예약값이며 현재 Compose는 HTTP만 공개합니다.
 
 종료와 로그 확인:
 
@@ -71,7 +92,7 @@ make compose-down
 
 `compose-down`은 PostgreSQL과 MinIO named volume을 유지합니다. 로컬 데이터 삭제는 별도 승인 작업으로 취급합니다.
 
-## Local Secret
+## Compose 개발 환경 Secret
 
 Compose Secret은 다음 명령으로 안전한 임의 값을 생성합니다.
 
@@ -85,7 +106,7 @@ make compose-secrets-init
 deploy/environments/local/compose.env
 ```
 
-## dev/prod Secret
+## K3s 개발·운영 환경 Secret
 
 1. 환경별 age key를 생성합니다.
 2. `deploy/.sops.yaml`의 placeholder를 public key로 교체합니다.
@@ -156,9 +177,9 @@ registry가 준비되면 환경의 `apps/*.yaml`에 repository와 digest를 기�
 
 ## Workflow
 
-각 workflow는 독립 Python package와 이미지를 가집니다. 로컬은 `prefect.compose.yaml`과 Docker worker를, dev/prod는 `prefect.yaml`과 Kubernetes worker를 사용합니다.
+각 workflow는 독립 Python package와 이미지를 가집니다. Compose 개발 환경(`local`)은 `prefect.compose.yaml`과 Docker worker를, K3s 개발·운영 환경(`dev`/`prod`)은 `prefect.yaml`과 Kubernetes worker를 사용합니다.
 
-로컬 Compose 스택이 실행 중일 때:
+Compose 개발 환경 스택이 실행 중일 때:
 
 ```bash
 make compose-workflow-deploy WORKFLOW=training
@@ -179,14 +200,23 @@ K3s deployment 등록은 CI 또는 배포 runner에서 수행합니다.
 ```bash
 cd workflows/training
 export PREFECT_API_URL=http://localhost:4200/api
-export WORKFLOW_IMAGE=registry.example.com/ai-platform/training
-export IMAGE_TAG="$(git rev-parse --short HEAD)"
-prefect deploy --all
+export WORKFLOW_IMAGE='registry.example.com/ai-platform/training@sha256:<digest>'
+prefect --no-prompt deploy --prefect-file prefect.yaml --all
 ```
 
-`data-ingestion` 예제는 MinIO 자격증명이 필요합니다. 로컬 검증에서는 환경변수를 제공할 수 있지만, 공유/운영 환경에서는 Prefect deployment metadata에 장기 자격증명을 직접 저장하지 말고 Kubernetes Secret을 참조하는 custom base job template 또는 Secret block 정책을 적용합니다.
+일반 배포는 수동 명령 대신 GitHub Actions의 `deploy-prefect-workflows-k3s`를 사용합니다. `prefect.yaml`은 이미지를 빌드하지 않고 immutable digest를 deployment에 등록하는 역할만 담당합니다.
+
+`data-ingestion` 예제는 MinIO 자격증명이 필요합니다. Compose 개발 환경 검증에서는 Compose env를 사용하고, K3s 개발·운영 환경에서는 custom Kubernetes base job template이 `workflow-minio-credentials` Secret을 Job에 주입합니다. Prefect deployment metadata에는 장기 자격증명을 저장하지 않습니다.
 
 `training` 예제도 MLflow model artifact를 MinIO에 직접 업로드하므로 같은 자격증명 정책을 적용합니다.
+
+각 Python 프로젝트는 `uv.lock`을 커밋합니다. 의존성을 변경한 경우 해당 디렉터리에서 아래 명령을 실행하고 `pyproject.toml`과 `uv.lock`을 함께 반영합니다.
+
+```bash
+uv lock
+uv sync --frozen --extra test
+uv run --frozen pytest
+```
 
 ## 공유 패키지 원칙
 

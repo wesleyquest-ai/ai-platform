@@ -42,4 +42,21 @@ check_service prefect-worker prefect-worker python -c \
 check_service mlflow mlflow python -c \
   "import urllib.request as u; u.urlopen('http://localhost:5000/health', timeout=2)"
 
+web_host="$(compose_exec gateway printenv WEB_HOST)"
+api_host="$(compose_exec gateway printenv API_HOST)"
+prefect_host="$(compose_exec gateway printenv PREFECT_HOST)"
+mlflow_host="$(compose_exec gateway printenv MLFLOW_HOST)"
+minio_console_host="$(compose_exec gateway printenv MINIO_CONSOLE_HOST)"
+
+check_service gateway-web api python -c \
+  "import urllib.request as u; r=u.Request('http://gateway:8080/healthz', headers={'Host':'${web_host}'}); u.urlopen(r, timeout=2)"
+check_service gateway-api api python -c \
+  "import urllib.request as u; r=u.Request('http://gateway:8080/healthz', headers={'Host':'${api_host}'}); u.urlopen(r, timeout=2)"
+check_service gateway-prefect api python -c \
+  "import urllib.request as u; r=u.Request('http://gateway:8080/api/health', headers={'Host':'${prefect_host}'}); u.urlopen(r, timeout=2)"
+check_service gateway-mlflow api python -c \
+  "import urllib.request as u; r=u.Request('http://gateway:8080/health', headers={'Host':'${mlflow_host}'}); u.urlopen(r, timeout=2)"
+check_service gateway-minio api python -c \
+  "import urllib.request as u; r=u.Request('http://gateway:8080/', headers={'Host':'${minio_console_host}'}); u.urlopen(r, timeout=2)"
+
 echo "Compose smoke test passed."

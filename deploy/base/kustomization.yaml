@@ -3,5 +3,6 @@ kind: Kustomization
 resources:
   - namespaces/ai-platform.yaml
   - namespaces/ai-jobs.yaml
+  - limit-ranges/ai-jobs.yaml
+  - prefect-worker/base-job-template.yaml
   - resource-quotas/ai-jobs.yaml
-

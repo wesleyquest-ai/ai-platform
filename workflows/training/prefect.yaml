@@ -1,16 +1,5 @@
-build:
-  - prefect_docker.deployments.steps.build_docker_image:
-      id: build-image
-      requires: prefect-docker>=0.6.0
-      image_name: "{{ $WORKFLOW_IMAGE }}"
-      tag: "{{ $IMAGE_TAG }}"
-      dockerfile: Dockerfile
-
-push:
-  - prefect_docker.deployments.steps.push_docker_image:
-      requires: prefect-docker>=0.6.0
-      image_name: "{{ build-image.image_name }}"
-      tag: "{{ build-image.tag }}"
+build: null
+push: null
 
 deployments:
   - name: default
@@ -18,13 +7,16 @@ deployments:
     work_pool:
       name: kubernetes-default
       job_variables:
-        image: "{{ build-image.image }}"
+        image: "{{ $WORKFLOW_IMAGE }}"
+        image_pull_policy: IfNotPresent
         namespace: ai-jobs
+        cpu_request: 500m
+        cpu_limit: "2"
+        memory_request: 1Gi
+        memory_limit: 4Gi
         env:
           MLFLOW_TRACKING_URI: http://mlflow.ai-platform.svc.cluster.local:5000
           MLFLOW_S3_ENDPOINT_URL: http://minio.ai-platform.svc.cluster.local:9000
-          AWS_ACCESS_KEY_ID: "{{ $MINIO_ACCESS_KEY }}"
-          AWS_SECRET_ACCESS_KEY: "{{ $MINIO_SECRET_KEY }}"
           AWS_DEFAULT_REGION: us-east-1
     schedules:
       - cron: "0 2 * * *"

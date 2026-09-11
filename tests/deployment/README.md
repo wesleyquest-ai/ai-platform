@@ -16,3 +16,10 @@ docker compose \
 
 `test-mlflow-hosts.sh`는 workflow와 API가 사용하는 내부 MLflow 주소가 DNS
 rebinding 허용 목록에 포트까지 포함되어 있는지 검사합니다.
+
+`assert-compose-resources.py`는 렌더링된 모든 Compose 서비스가 CPU와 메모리
+limit/reservation을 가지는지 검사합니다. Prefect 배포 검증은 Docker와 K3s
+workflow 컨테이너의 별도 리소스 설정도 확인합니다.
+
+Compose 렌더링 검증은 NGINX gateway만 호스트 `28080`을 공개하고 다른
+서비스는 내부 network에만 남는지도 검사합니다.

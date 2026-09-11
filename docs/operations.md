@@ -2,15 +2,27 @@
 
 ## 배포 경계
 
-로컬 개발은 Docker Compose로 실행합니다. dev/prod 운영 배포는 K3s와 Helmfile만 사용하며 GitHub Actions의 `deploy-k3s` workflow가 배포 진입점입니다. Compose 파일을 dev/prod 서버 배포에 사용하지 않습니다.
+Compose 개발 환경(`local`)은 Docker Compose로 실행합니다. K3s 개발 환경(`dev`)과 K3s 운영 환경(`prod`)은 K3s와 Helmfile을 사용하며 GitHub Actions의 `deploy-k3s` workflow가 배포 진입점입니다. Compose 파일은 K3s 개발·운영 환경 배포에 사용하지 않습니다.
 
 K3s runner는 대상 클러스터에 접근할 수 있는 `self-hosted`, `linux`, `k3s` label을 가져야 합니다. GitHub Environment에 SOPS 복호화용 `SOPS_AGE_KEY`를 저장하고, 환경 승인 규칙을 적용합니다. 이미지 repository와 immutable digest는 배포 전에 `deploy/environments/<env>/apps/*.yaml`에 반영되어 있어야 합니다.
+
+Prefect workflow 이미지 배포를 위해 같은 GitHub Environment에 다음 값을 설정합니다.
+
+| 종류 | 이름 | 예시/용도 |
+|---|---|---|
+| Variable | `WORKFLOW_IMAGE_PREFIX` | `registry.example.com/ai-platform` |
+| Secret | `REGISTRY_USERNAME` | 이미지 push/pull 계정 |
+| Secret | `REGISTRY_PASSWORD` | 이미지 push/pull 비밀번호 또는 token |
 
 API/Web Ingress는 chart에서 기본 비활성화되어 있습니다. 대상 서버의 도메인 또는 IP 라우팅 방식이 확정되면 `deploy/environments/<env>/apps/*.yaml`에서 Ingress host/TLS를 설정해 활성화합니다. GitHub Actions workflow는 환경 파일을 임의로 바꾸지 않고 커밋된 배포 정의만 적용합니다.
 
 ## K3s 배포
 
-GitHub Actions에서 `deploy-k3s` workflow를 선택하고 `dev` 또는 `prod` 환경을 지정합니다. workflow는 플랫폼 release에 대해 순서대로 `diff`, `deploy`, `status`, `smoke-test`를 실행합니다. Prefect workflow 이미지 빌드와 deployment metadata 등록은 각 workflow의 `prefect.yaml`을 사용하는 별도 CI 단계가 담당합니다.
+먼저 GitHub Actions에서 `deploy-k3s` workflow를 선택하고 `dev` 또는 `prod` 환경을 지정합니다. 이 workflow는 플랫폼 release에 대해 순서대로 `diff`, `deploy`, `status`, `smoke-test`를 실행합니다.
+
+플랫폼이 준비된 뒤 `deploy-prefect-workflows-k3s` workflow에서 환경과 `all` 또는 특정 workflow를 선택합니다. 이 workflow는 이미지를 `${GITHUB_SHA}` tag로 빌드해 registry에 push하고, registry가 반환한 immutable digest를 사용해 Prefect deployment와 cron schedule을 등록합니다. 배포 runner에는 Docker CLI와 대상 K3s 클러스터에 접근 가능한 `kubectl`이 필요합니다.
+
+Kubernetes Job은 `workflow-registry-credentials`로 이미지를 pull하고 `workflow-minio-credentials`를 환경변수로 참조합니다. Registry 비밀번호와 MinIO 키는 Prefect deployment metadata 또는 Git에 저장하지 않습니다.
 
 장애 대응 또는 runner 검증을 위한 동일한 수동 명령은 다음과 같습니다.
 
@@ -53,6 +65,14 @@ Ingress를 활성화하기 전 TLS, 인증, 허용 host와 NetworkPolicy를 결�
 6. 동일 chart version/image digest를 prod에 승격합니다.
 
 DB migration이 포함된 release는 Helm rollback만으로 안전하게 복구된다고 가정하지 않습니다.
+
+## Workflow 소스와 스케줄 변경
+
+- 소스 또는 Python 의존성 변경: 해당 `pyproject.toml` 디렉터리에서 `uv lock`을 실행하고 lock 파일을 함께 커밋한 뒤 `deploy-prefect-workflows-k3s`를 실행합니다.
+- `prefect.yaml` 스케줄/parameter 변경: 이미지를 다시 빌드할 필요가 없는 변경이어도 현재 Action은 하나의 검증 가능한 배포 단위로 새 이미지를 만들고 deployment metadata를 다시 등록합니다.
+- Compose 개발 환경: 변경 후 `make compose-workflow-deploy WORKFLOW=<name>`을 다시 실행합니다.
+
+Action이 실패하면 기존 Prefect deployment와 기존 digest 이미지는 유지됩니다. Registry tag가 아니라 등록된 digest를 기준으로 어떤 코드가 실행되는지 확인합니다.
 
 ## 백업
 

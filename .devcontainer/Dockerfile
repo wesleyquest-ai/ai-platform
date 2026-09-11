@@ -1,4 +1,4 @@
-FROM node:20
+FROM node:22-bookworm
 
 COPY --from=ghcr.io/astral-sh/uv:0.12.0 /uv /uvx /usr/local/bin/
 

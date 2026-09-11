@@ -7,7 +7,7 @@
 - workflow와 서비스 수 증가
 - CPU/high-memory/GPU Prefect worker 추가
 - Langfuse, Qdrant, vLLM 및 observability 추가
-- local/dev/prod 환경 분리
+- Compose 개발 환경(`local`), K3s 개발 환경(`dev`), K3s 운영 환경(`prod`) 분리
 - Helmfile에서 Flux GitOps로 전환
 
 ## 경계
@@ -17,7 +17,7 @@
 | `services/` | 계속 실행되는 API와 Web |
 | `workflows/` | 실행 후 종료되는 Prefect flow |
 | `packages/` | 둘 이상의 컴포넌트가 실제 공유하는 SDK와 계약 |
-| `deploy/` | 로컬 Compose와 dev/prod K3s 배포 리소스 및 환경 차이 |
+| `deploy/` | Compose 개발 환경과 K3s 개발·운영 환경의 배포 리소스 및 환경 차이 |
 | `infrastructure/` | K3s 자체 설치와 노드 설정 |
 | `ops/` | 진단, 백업, 복구 runbook |
 | `tests/` | 여러 컴포넌트를 가로지르는 검증 |
@@ -32,8 +32,9 @@ Web -> API
           |-- MLflow API: experiment/model/metric
           `-- MinIO API: presigned upload/download
 
-local:    Prefect Server -> Docker Work Pool -> Docker Worker -> Docker container
-dev/prod: Prefect Server -> Kubernetes Work Pool -> Kubernetes Worker -> Kubernetes Job
+local (Compose 개발 환경): Client -> NGINX gateway:28080 -> Web/API/Prefect/MLflow/MinIO
+                         Prefect Server -> Docker Work Pool -> Docker Worker -> Docker container
+dev/prod (K3s 개발·운영 환경): Prefect Server -> Kubernetes Work Pool -> Kubernetes Worker -> Kubernetes Job
                                                                      |-- MLflow
                                                                      `-- MinIO
 
@@ -57,14 +58,14 @@ packages/contracts/openapi/openapi.yaml
 
 ## 빌드 및 배포 흐름
 
-로컬 개발:
+Compose 개발 환경(`local`):
 
 ```text
 services/*  -> docker compose up -> Docker container
 workflows/* -> prefect.compose.yaml -> Docker Work Pool -> Docker container
 ```
 
-dev/prod K3s:
+K3s 개발·운영 환경(`dev`/`prod`):
 
 장기 실행 서비스:
 
@@ -89,7 +90,7 @@ workflows/<name>
   -> Kubernetes Job
 ```
 
-GitHub Actions의 `deploy-k3s` workflow가 Helmfile을 실행합니다. Helmfile은 Prefect server와 Kubernetes worker를 설치합니다. Workflow의 schedule, parameter 및 실행 image 등록은 `prefect deploy`가 담당합니다.
+GitHub Actions의 `deploy-k3s` workflow가 Helmfile을 실행합니다. Helmfile은 Prefect server와 Kubernetes worker를 설치합니다. 별도의 `deploy-prefect-workflows-k3s` workflow가 workflow 이미지를 빌드·push하고 immutable digest와 schedule/parameter를 `prefect deploy`로 등록합니다.
 
 ## 데이터 소유권
 
@@ -120,7 +121,7 @@ ai-platform: PostgreSQL, MinIO, Prefect, MLflow, API, Web
 ai-jobs:     Prefect가 생성하는 일회성 Job
 ```
 
-Prefect Worker ServiceAccount는 `ai-jobs`에 Job/Pod/Secret을 다루는 namespace-scoped 권한만 가집니다. Worker는 flow-run 환경변수를 per-job Secret으로 이동하도록 설정되어 Job manifest의 평문 노출을 줄입니다. 장기적으로는 custom base job template 또는 외부 Secret 연동을 통해 workload Secret을 직접 참조합니다.
+Prefect Worker ServiceAccount는 `ai-jobs`에 Job/Pod/Secret을 다루는 namespace-scoped 권한만 가집니다. Worker는 flow-run 환경변수를 per-job Secret으로 이동하도록 설정되어 Job manifest의 평문 노출을 줄입니다. Custom base job template은 workload용 `workflow-minio-credentials`와 registry용 `workflow-registry-credentials`를 이름으로 참조하며 실제 Secret 값은 Prefect deployment metadata에 넣지 않습니다.
 
 ## 확장 순서
 

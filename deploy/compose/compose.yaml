@@ -1,7 +1,59 @@
 name: ai-platform-local
 
 services:
+  gateway:
+    init: true
+    deploy:
+      resources:
+        limits:
+          cpus: "${GATEWAY_CPU_LIMIT:-0.5}"
+          memory: ${GATEWAY_MEMORY_LIMIT:-256M}
+        reservations:
+          cpus: "${GATEWAY_CPU_RESERVATION:-0.05}"
+          memory: ${GATEWAY_MEMORY_RESERVATION:-64M}
+    build:
+      context: ./gateway
+      args:
+        NGINX_IMAGE: ${NGINX_IMAGE:-nginx:1.30.4-alpine}
+    image: ai-platform-gateway:${IMAGE_TAG:-dev}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_started
+      prefect-server:
+        condition: service_healthy
+      mlflow:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    environment:
+      WEB_HOST: ${WEB_HOST:-ai.internal}
+      API_HOST: ${API_HOST:-api.ai.internal}
+      PREFECT_HOST: ${PREFECT_HOST:-prefect.ai.internal}
+      MLFLOW_HOST: ${MLFLOW_HOST:-mlflow.ai.internal}
+      MINIO_CONSOLE_HOST: ${MINIO_CONSOLE_HOST:-minio.ai.internal}
+    ports:
+      - "${GATEWAY_BIND_ADDRESS:-0.0.0.0}:${AI_PLATFORM_HTTP_PORT:-28080}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:8080/gateway-healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    networks: [platform]
+
   postgres:
+    init: true
+    deploy:
+      resources:
+        limits:
+          cpus: "${POSTGRES_CPU_LIMIT:-1.0}"
+          memory: ${POSTGRES_MEMORY_LIMIT:-1G}
+        reservations:
+          cpus: "${POSTGRES_CPU_RESERVATION:-0.25}"
+          memory: ${POSTGRES_MEMORY_RESERVATION:-512M}
     build:
       context: ./postgres
       args:
@@ -23,19 +75,37 @@ services:
     networks: [platform]
 
   minio:
+    init: true
+    deploy:
+      resources:
+        limits:
+          cpus: "${MINIO_CPU_LIMIT:-1.0}"
+          memory: ${MINIO_MEMORY_LIMIT:-2G}
+        reservations:
+          cpus: "${MINIO_CPU_RESERVATION:-0.25}"
+          memory: ${MINIO_MEMORY_RESERVATION:-512M}
     image: ${MINIO_IMAGE:-quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z}
     restart: unless-stopped
     command: server /data --console-address :9001
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in the Compose env file}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in the Compose env file}
+      MINIO_BROWSER_REDIRECT_URL: ${MINIO_BROWSER_REDIRECT_URL:-http://minio.ai.internal:28080}
     volumes:
       - minio-data:/data
-    ports:
-      - "${MANAGEMENT_BIND_ADDRESS:-127.0.0.1}:${MINIO_CONSOLE_PORT:-29001}:9001"
+    expose: ["9000", "9001"]
     networks: [platform]
 
   minio-init:
+    init: true
+    deploy:
+      resources:
+        limits:
+          cpus: "${MINIO_INIT_CPU_LIMIT:-0.25}"
+          memory: ${MINIO_INIT_MEMORY_LIMIT:-256M}
+        reservations:
+          cpus: "${MINIO_INIT_CPU_RESERVATION:-0.05}"
+          memory: ${MINIO_INIT_MEMORY_RESERVATION:-64M}
     build:
       context: ./minio
       args:
@@ -55,6 +125,15 @@ services:
     networks: [platform]
 
   prefect-server:
+    init: true
+    deploy:
+      resources:
+        limits:
+          cpus: "${PREFECT_SERVER_CPU_LIMIT:-1.0}"
+          memory: ${PREFECT_SERVER_MEMORY_LIMIT:-1G}
+        reservations:
+          cpus: "${PREFECT_SERVER_CPU_RESERVATION:-0.25}"
+          memory: ${PREFECT_SERVER_MEMORY_RESERVATION:-512M}
     image: ${PREFECT_IMAGE:-prefecthq/prefect:3.8.5-python3.12}
     restart: unless-stopped
     command: prefect server start --host 0.0.0.0
@@ -64,8 +143,7 @@ services:
     environment:
       PREFECT_API_DATABASE_CONNECTION_URL: postgresql+asyncpg://prefect:${PREFECT_DB_PASSWORD:?Set PREFECT_DB_PASSWORD in the Compose env file}@postgres:5432/prefect
       PREFECT_UI_API_URL: ${PREFECT_PUBLIC_API_URL:-/api}
-    ports:
-      - "${MANAGEMENT_BIND_ADDRESS:-127.0.0.1}:${PREFECT_PORT:-24200}:4200"
+    expose: ["4200"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:4200/api/health', timeout=2)"]
       interval: 10s
@@ -75,6 +153,15 @@ services:
     networks: [platform]
 
   prefect-worker:
+    init: true
+    deploy:
+      resources:
+        limits:
+          cpus: "${PREFECT_WORKER_CPU_LIMIT:-0.5}"
+          memory: ${PREFECT_WORKER_MEMORY_LIMIT:-512M}
+        reservations:
+          cpus: "${PREFECT_WORKER_CPU_RESERVATION:-0.1}"
+          memory: ${PREFECT_WORKER_MEMORY_RESERVATION:-256M}
     build:
       context: ../..
       dockerfile: deploy/compose/prefect-worker/Dockerfile
@@ -114,6 +201,15 @@ services:
     networks: [platform]
 
   mlflow:
+    init: true
+    deploy:
+      resources:
+        limits:
+          cpus: "${MLFLOW_CPU_LIMIT:-2.0}"
+          memory: ${MLFLOW_MEMORY_LIMIT:-2G}
+        reservations:
+          cpus: "${MLFLOW_CPU_RESERVATION:-0.25}"
+          memory: ${MLFLOW_MEMORY_RESERVATION:-512M}
     image: ${MLFLOW_IMAGE:-ghcr.io/mlflow/mlflow:v3.14.0-full}
     restart: unless-stopped
     command:
@@ -138,8 +234,7 @@ services:
       AWS_ACCESS_KEY_ID: ${MINIO_MLFLOW_ACCESS_KEY:-mlflow}
       AWS_SECRET_ACCESS_KEY: ${MINIO_MLFLOW_SECRET_KEY:?Set MINIO_MLFLOW_SECRET_KEY in the Compose env file}
       AWS_DEFAULT_REGION: us-east-1
-    ports:
-      - "${MANAGEMENT_BIND_ADDRESS:-127.0.0.1}:${MLFLOW_PORT:-25000}:5000"
+    expose: ["5000"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:5000/health', timeout=2)"]
       interval: 10s
@@ -149,6 +244,15 @@ services:
     networks: [platform]
 
   api:
+    init: true
+    deploy:
+      resources:
+        limits:
+          cpus: "${API_CPU_LIMIT:-0.5}"
+          memory: ${API_MEMORY_LIMIT:-512M}
+        reservations:
+          cpus: "${API_CPU_RESERVATION:-0.1}"
+          memory: ${API_MEMORY_RESERVATION:-128M}
     build:
       context: ../../services/api
     image: ai-platform-api:${IMAGE_TAG:-dev}
@@ -165,9 +269,8 @@ services:
       AI_PLATFORM_PREFECT_API_URL: http://prefect-server:4200/api
       AI_PLATFORM_MLFLOW_TRACKING_URI: http://mlflow:5000
       AI_PLATFORM_MINIO_ENDPOINT: http://minio:9000
-      AI_PLATFORM_CORS_ALLOWED_ORIGINS: ${API_CORS_ALLOWED_ORIGINS:-["http://localhost:23000"]}
-    ports:
-      - "${PUBLIC_BIND_ADDRESS:-0.0.0.0}:${API_PORT:-28080}:8080"
+      AI_PLATFORM_CORS_ALLOWED_ORIGINS: ${API_CORS_ALLOWED_ORIGINS:-["http://ai.internal:28080"]}
+    expose: ["8080"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8080/healthz', timeout=2)"]
       interval: 10s
@@ -177,10 +280,19 @@ services:
     networks: [platform]
 
   web:
+    init: true
+    deploy:
+      resources:
+        limits:
+          cpus: "${WEB_CPU_LIMIT:-0.5}"
+          memory: ${WEB_MEMORY_LIMIT:-512M}
+        reservations:
+          cpus: "${WEB_CPU_RESERVATION:-0.1}"
+          memory: ${WEB_MEMORY_RESERVATION:-128M}
     build:
       context: ../../services/web
       args:
-        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:28080}
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://api.ai.internal:28080}
     image: ai-platform-web:${IMAGE_TAG:-dev}
     restart: unless-stopped
     depends_on:
@@ -188,8 +300,7 @@ services:
         condition: service_healthy
     environment:
       API_INTERNAL_URL: http://api:8080
-    ports:
-      - "${PUBLIC_BIND_ADDRESS:-0.0.0.0}:${WEB_PORT:-23000}:8080"
+    expose: ["8080"]
     networks: [platform]
 
 volumes:

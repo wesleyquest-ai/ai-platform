@@ -18,6 +18,11 @@ deployments:
         image_pull_policy: Never
         networks: [ai-platform-local]
         auto_remove: true
+        mem_limit: 512m
+        memswap_limit: 512m
+        container_create_kwargs:
+          nano_cpus: 500000000
+          pids_limit: 256
         env:
           PREFECT_API_URL: http://prefect-server:4200/api
           S3_ENDPOINT_URL: http://minio:9000
