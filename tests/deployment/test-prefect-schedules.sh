@@ -10,8 +10,8 @@ assert_schedule() {
   local config
 
   for config in \
-    "${ROOT_DIR}/workflows/${workflow}/prefect.yaml" \
-    "${ROOT_DIR}/workflows/${workflow}/prefect.compose.yaml"; do
+    "${ROOT_DIR}/workflows/mlops/${workflow}/prefect.yaml" \
+    "${ROOT_DIR}/workflows/mlops/${workflow}/prefect.compose.yaml"; do
     grep -Fq "cron: \"${cron}\"" "${config}"
     grep -Fq "timezone: Asia/Seoul" "${config}"
     grep -Fq "active: true" "${config}"

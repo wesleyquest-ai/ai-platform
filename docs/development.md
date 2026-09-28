@@ -11,7 +11,7 @@ Compose 개발 환경(`local`)은 K3s가 아니라 Docker Compose로 실행합�
 
 ```bash
 make compose-secrets-init
-make compose-up
+make compose-up STACK=mlops
 make compose-status
 make compose-smoke-test
 ```
@@ -28,7 +28,7 @@ Prefect Docker worker가 생성하는 workflow 컨테이너는 Compose 서비스
 make compose-up
 ```
 
-Compose에서는 NGINX gateway만 `GATEWAY_BIND_ADDRESS`의 `AI_PLATFORM_HTTP_PORT`에 공개합니다. 기본값은 `0.0.0.0:28080`이며 backend 서비스는 호스트 포트를 갖지 않습니다.
+현재 구현된 Compose 진입점은 `deploy/compose/stacks/mlops.yaml`입니다. `metadata`와 `full` stack은 Metadata 도메인/API 계약 및 지원할 OpenMetadata/OpenSearch 버전을 확정한 뒤 추가합니다. Agent와 MCP는 각각 여러 구현체를 가질 수 있으며, 독립 lifecycle이 확인된 항목만 `services/agents/<name>` 또는 `services/mcp/<name>`의 Compose 서비스로 추가합니다. Compose에서는 NGINX gateway만 `GATEWAY_BIND_ADDRESS`의 `AI_PLATFORM_HTTP_PORT`에 공개합니다. 기본값은 `0.0.0.0:28080`이며 backend 서비스는 호스트 포트를 갖지 않습니다.
 
 ```dotenv
 GATEWAY_BIND_ADDRESS=0.0.0.0
@@ -44,7 +44,7 @@ API_CORS_ALLOWED_ORIGINS=["http://ai.internal:28080"]
 
 ### `local` Compose를 원격 서버에서 사용할 때
 
-이 항목은 `deploy/environments/local` 설정으로 Docker Compose를 배포할 때만 적용됩니다. `local`은 배포 환경 이름이므로 Compose가 개발자 PC가 아닌 원격 개발 서버에서 실행되어도 여기에 해당합니다. K3s 개발 환경(`dev`)과 K3s 운영 환경(`prod`)의 접속은 각 환경의 Ingress 설정을 따릅니다.
+이 항목은 `deploy/environments/local` 설정으로 Docker Compose를 배포할 때만 적용됩니다. `local`은 배포 환경 이름이므로 Compose가 개발자 PC가 아닌 원격 개발 서버에서 실행되어도 여기에 해당합니다. K3s 운영 환경(`prod`)의 접속은 Ingress 설정을 따릅니다.
 
 Compose gateway는 요청의 `Host` 헤더로 Web, API, Prefect, MLflow와 MinIO Console을 구분하는 가상 호스트 방식을 사용합니다. 따라서 `http://SERVER_IP:28080`처럼 IP 주소로 직접 접속하면 등록된 가상 호스트와 일치하지 않아 `404 Not Found`가 반환되는 것이 정상입니다.
 
@@ -106,15 +106,15 @@ make compose-secrets-init
 deploy/environments/local/compose.env
 ```
 
-## K3s 개발·운영 환경 Secret
+## K3s 운영 환경 Secret
 
 1. 환경별 age key를 생성합니다.
 2. `deploy/.sops.yaml`의 placeholder를 public key로 교체합니다.
 3. 샘플 Secret을 암호화합니다.
 
 ```bash
-cp deploy/environments/dev/secrets.example.yaml /tmp/dev-secrets.yaml
-sops --encrypt /tmp/dev-secrets.yaml > deploy/environments/dev/secrets.enc.yaml
+cp deploy/environments/prod/secrets.example.yaml /tmp/prod-secrets.yaml
+sops --encrypt /tmp/prod-secrets.yaml > deploy/environments/prod/secrets.enc.yaml
 ```
 
 암호화된 `secrets.enc.yaml`은 커밋하고 age private key는 커밋하지 않습니다.
@@ -173,11 +173,11 @@ docker push registry.example.com/ai-platform/api:<git-sha>
 docker push registry.example.com/ai-platform/web:<git-sha>
 ```
 
-registry가 준비되면 환경의 `apps/*.yaml`에 repository와 digest를 기록하고 `apps.enabled: true`로 변경합니다.
+registry가 준비되면 `deploy/environments/prod/apps/*.yaml`에 repository와 digest를 기록하고 `apps.enabled: true`로 변경합니다.
 
 ## Workflow
 
-각 workflow는 독립 Python package와 이미지를 가집니다. Compose 개발 환경(`local`)은 `prefect.compose.yaml`과 Docker worker를, K3s 개발·운영 환경(`dev`/`prod`)은 `prefect.yaml`과 Kubernetes worker를 사용합니다.
+각 workflow는 `workflows/<domain>/<name>` 아래의 독립 Python package와 이미지를 가집니다. Compose 개발 환경(`local`)은 `prefect.compose.yaml`과 Docker worker를, K3s 운영 환경(`prod`)은 `prefect.yaml`과 Kubernetes worker를 사용합니다.
 
 Compose 개발 환경 스택이 실행 중일 때:
 
@@ -198,7 +198,7 @@ make compose-workflow-deploy WORKFLOW=data-ingestion
 K3s deployment 등록은 CI 또는 배포 runner에서 수행합니다.
 
 ```bash
-cd workflows/training
+cd workflows/mlops/training
 export PREFECT_API_URL=http://localhost:4200/api
 export WORKFLOW_IMAGE='registry.example.com/ai-platform/training@sha256:<digest>'
 prefect --no-prompt deploy --prefect-file prefect.yaml --all
@@ -206,7 +206,7 @@ prefect --no-prompt deploy --prefect-file prefect.yaml --all
 
 일반 배포는 수동 명령 대신 GitHub Actions의 `deploy-prefect-workflows-k3s`를 사용합니다. `prefect.yaml`은 이미지를 빌드하지 않고 immutable digest를 deployment에 등록하는 역할만 담당합니다.
 
-`data-ingestion` 예제는 MinIO 자격증명이 필요합니다. Compose 개발 환경 검증에서는 Compose env를 사용하고, K3s 개발·운영 환경에서는 custom Kubernetes base job template이 `workflow-minio-credentials` Secret을 Job에 주입합니다. Prefect deployment metadata에는 장기 자격증명을 저장하지 않습니다.
+`data-ingestion` 예제는 MinIO 자격증명이 필요합니다. Compose 개발 환경 검증에서는 Compose env를 사용하고, K3s 운영 환경에서는 custom Kubernetes base job template이 `workflow-minio-credentials` Secret을 Job에 주입합니다. Prefect deployment metadata에는 장기 자격증명을 저장하지 않습니다.
 
 `training` 예제도 MLflow model artifact를 MinIO에 직접 업로드하므로 같은 자격증명 정책을 적용합니다.
 

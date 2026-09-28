@@ -1,10 +1,13 @@
 SHELL := /usr/bin/env bash
 .DEFAULT_GOAL := help
 
-ENV ?= dev
+ENV ?= prod
+STACK ?= mlops
 WORKFLOW ?= training
+WORKFLOW_DOMAIN ?= mlops
 COMPOSE_ENV ?= deploy/environments/local/compose.env
-COMPOSE_FILE ?= deploy/compose/compose.yaml
+COMPOSE_FILE ?= deploy/compose/stacks/$(STACK).yaml
+KUBERNETES_DIR ?= deploy/kubernetes
 KUBECTL ?= kubectl
 HELMFILE ?= helmfile
 DOCKER_COMPOSE ?= docker compose
@@ -12,7 +15,7 @@ DOCKER_COMPOSE ?= docker compose
 .PHONY: help check-tools check-diff-plugin k3s-install compose-secrets-init compose-check compose-up compose-down compose-status compose-logs compose-smoke-test compose-workflow-deploy base-apply deps diff deploy destroy status logs port-forward validate smoke-test workflow-deploy
 
 help: ## 사용 가능한 명령 표시
-	@awk 'BEGIN {FS = ":.*## "; printf "Usage: make <target> [ENV=dev] [WORKFLOW=training]\n\n"} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-20s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN {FS = ":.*## "; printf "Usage: make <target> [STACK=mlops] [ENV=prod] [WORKFLOW_DOMAIN=mlops] [WORKFLOW=training]\n\n"} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-20s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 check-tools: ## 배포에 필요한 CLI 확인
 	@for tool in $(KUBECTL) helm $(HELMFILE); do command -v $$tool >/dev/null || { echo "missing tool: $$tool"; exit 1; }; done
@@ -43,33 +46,35 @@ compose-logs: ## 로컬 Compose 로그 확인
 	$(DOCKER_COMPOSE) --env-file $(COMPOSE_ENV) -f $(COMPOSE_FILE) logs -f --tail=200
 
 compose-smoke-test: ## 로컬 Compose 서비스 health 확인
-	./ops/scripts/compose-smoke-test.sh $(COMPOSE_ENV)
+	./ops/scripts/compose-smoke-test.sh $(COMPOSE_ENV) $(COMPOSE_FILE)
 
 compose-workflow-deploy: ## Compose Docker worker에 workflow 빌드/등록
 	@test -f $(COMPOSE_ENV) || { echo "Initialize Compose secrets first: make compose-secrets-init"; exit 1; }
+	$(DOCKER_COMPOSE) --env-file $(COMPOSE_ENV) -f $(COMPOSE_FILE) exec \
+		prefect-worker mkdir -p /workspace/workflows/$(WORKFLOW_DOMAIN)/$(WORKFLOW)
 	$(DOCKER_COMPOSE) --env-file $(COMPOSE_ENV) -f $(COMPOSE_FILE) cp \
-		workflows/$(WORKFLOW)/. prefect-worker:/workspace/workflows/$(WORKFLOW)
+		workflows/$(WORKFLOW_DOMAIN)/$(WORKFLOW)/. prefect-worker:/workspace/workflows/$(WORKFLOW_DOMAIN)/$(WORKFLOW)
 	$(DOCKER_COMPOSE) --env-file $(COMPOSE_ENV) -f $(COMPOSE_FILE) exec \
 		-e WORKFLOW_IMAGE=ai-platform-$(WORKFLOW) \
-		-w /workspace/workflows/$(WORKFLOW) prefect-worker \
+		-w /workspace/workflows/$(WORKFLOW_DOMAIN)/$(WORKFLOW) prefect-worker \
 		prefect --no-prompt deploy --prefect-file prefect.compose.yaml --all
 
 base-apply: check-tools ## Namespace 등 선행 K8s 리소스 적용
-	$(KUBECTL) apply -k deploy/base
+	$(KUBECTL) apply -k $(KUBERNETES_DIR)/base
 
 deps: check-tools ## Helm chart dependency와 lock 갱신
-	cd deploy && $(HELMFILE) --environment $(ENV) deps
+	cd $(KUBERNETES_DIR) && $(HELMFILE) --environment $(ENV) deps
 
 diff: check-tools check-diff-plugin ## 배포 변경사항 확인
 	@test -f deploy/environments/$(ENV)/secrets.enc.yaml || { echo "Initialize encrypted secrets first. See docs/development.md"; exit 1; }
-	cd deploy && $(HELMFILE) --environment $(ENV) diff
+	cd $(KUBERNETES_DIR) && $(HELMFILE) --environment $(ENV) diff
 
 deploy: check-tools check-diff-plugin base-apply ## 플랫폼 배포/업데이트
 	@test -f deploy/environments/$(ENV)/secrets.enc.yaml || { echo "Initialize encrypted secrets first. See docs/development.md"; exit 1; }
-	cd deploy && $(HELMFILE) --environment $(ENV) apply
+	cd $(KUBERNETES_DIR) && $(HELMFILE) --environment $(ENV) apply
 
 destroy: check-tools ## Helm release 제거(PVC는 유지)
-	cd deploy && $(HELMFILE) --environment $(ENV) destroy
+	cd $(KUBERNETES_DIR) && $(HELMFILE) --environment $(ENV) destroy
 
 status: ## 플랫폼 상태 확인
 	$(KUBECTL) get nodes
@@ -89,4 +94,4 @@ smoke-test: ## 배포된 서비스 health 확인
 	./ops/scripts/smoke-test.sh
 
 workflow-deploy: ## 선택한 Prefect workflow 이미지 빌드/등록
-	cd workflows/$(WORKFLOW) && prefect deploy --all
+	cd workflows/$(WORKFLOW_DOMAIN)/$(WORKFLOW) && prefect deploy --all

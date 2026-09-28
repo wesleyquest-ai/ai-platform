@@ -1,7 +1,0 @@
-replicaCount: 1
-image:
-  repository: registry.example.com/ai-platform/api
-  digest: "sha256:REPLACE_ME"
-env:
-  AI_PLATFORM_ENVIRONMENT: dev
-  AI_PLATFORM_CORS_ALLOWED_ORIGINS: '["https://ai.dev.example.com"]'

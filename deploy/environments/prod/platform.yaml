@@ -1,0 +1,15 @@
+stacks:
+  mlops:
+    enabled: true
+  metadata:
+    enabled: false
+  aiRuntime:
+    enabled: false
+  observability:
+    enabled: false
+
+apps:
+  enabled: true
+storage:
+  postgresql: 50Gi
+  minio: 500Gi

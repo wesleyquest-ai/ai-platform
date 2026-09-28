@@ -1,4 +1,0 @@
-replicaCount: 1
-image:
-  repository: registry.example.com/ai-platform/web
-  digest: "sha256:REPLACE_ME"

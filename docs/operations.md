@@ -2,7 +2,7 @@
 
 ## 배포 경계
 
-Compose 개발 환경(`local`)은 Docker Compose로 실행합니다. K3s 개발 환경(`dev`)과 K3s 운영 환경(`prod`)은 K3s와 Helmfile을 사용하며 GitHub Actions의 `deploy-k3s` workflow가 배포 진입점입니다. Compose 파일은 K3s 개발·운영 환경 배포에 사용하지 않습니다.
+Compose 개발 환경(`local`)은 Docker Compose로 실행합니다. 장기 실행 Kubernetes 환경은 K3s 운영 환경(`prod`) 하나만 유지하며 GitHub Actions의 `deploy-k3s` workflow가 배포 진입점입니다. Compose 파일은 K3s 운영 배포에 사용하지 않습니다.
 
 K3s runner는 대상 클러스터에 접근할 수 있는 `self-hosted`, `linux`, `k3s` label을 가져야 합니다. GitHub Environment에 SOPS 복호화용 `SOPS_AGE_KEY`를 저장하고, 환경 승인 규칙을 적용합니다. 이미지 repository와 immutable digest는 배포 전에 `deploy/environments/<env>/apps/*.yaml`에 반영되어 있어야 합니다.
 
@@ -14,34 +14,34 @@ Prefect workflow 이미지 배포를 위해 같은 GitHub Environment에 다음 
 | Secret | `REGISTRY_USERNAME` | 이미지 push/pull 계정 |
 | Secret | `REGISTRY_PASSWORD` | 이미지 push/pull 비밀번호 또는 token |
 
-API/Web Ingress는 chart에서 기본 비활성화되어 있습니다. 대상 서버의 도메인 또는 IP 라우팅 방식이 확정되면 `deploy/environments/<env>/apps/*.yaml`에서 Ingress host/TLS를 설정해 활성화합니다. GitHub Actions workflow는 환경 파일을 임의로 바꾸지 않고 커밋된 배포 정의만 적용합니다.
+API/Web Ingress는 chart에서 기본 비활성화되어 있습니다. 대상 서버의 도메인 또는 IP 라우팅 방식이 확정되면 `deploy/environments/prod/apps/*.yaml`에서 Ingress host/TLS를 설정해 활성화합니다. GitHub Actions workflow는 환경 파일을 임의로 바꾸지 않고 커밋된 배포 정의만 적용합니다.
+
+운영에 포함할 기능은 `deploy/environments/prod/platform.yaml`의 stack 설정으로 선언합니다. 현재 실제 release가 구현된 기능은 `mlops`입니다. `metadata`는 OpenMetadata/OpenSearch와 Metadata workflow/capability 계약이 확정될 때까지 비활성화합니다. 여러 agent와 MCP server 중 독립 runtime 요건이 확인된 항목만 이름별 image와 release로 추가합니다. `aiRuntime`과 `observability`도 지원 버전과 이미지가 확정될 때까지 비활성화합니다.
 
 ## K3s 배포
 
-먼저 GitHub Actions에서 `deploy-k3s` workflow를 선택하고 `dev` 또는 `prod` 환경을 지정합니다. 이 workflow는 플랫폼 release에 대해 순서대로 `diff`, `deploy`, `status`, `smoke-test`를 실행합니다.
+GitHub Actions에서 `deploy-k3s` workflow를 실행합니다. 대상은 GitHub `prod` Environment로 고정되며 플랫폼 release에 대해 순서대로 `diff`, `deploy`, `status`, `smoke-test`를 실행합니다.
 
-플랫폼이 준비된 뒤 `deploy-prefect-workflows-k3s` workflow에서 환경과 `all` 또는 특정 workflow를 선택합니다. 이 workflow는 이미지를 `${GITHUB_SHA}` tag로 빌드해 registry에 push하고, registry가 반환한 immutable digest를 사용해 Prefect deployment와 cron schedule을 등록합니다. 배포 runner에는 Docker CLI와 대상 K3s 클러스터에 접근 가능한 `kubectl`이 필요합니다.
+플랫폼이 준비된 뒤 `deploy-prefect-workflows-k3s` workflow에서 `all` 또는 특정 workflow를 선택합니다. 대상은 `prod`로 고정됩니다. 이 workflow는 이미지를 `${GITHUB_SHA}` tag로 빌드해 registry에 push하고, registry가 반환한 immutable digest를 사용해 Prefect deployment와 cron schedule을 등록합니다. 배포 runner에는 Docker CLI와 대상 K3s 클러스터에 접근 가능한 `kubectl`이 필요합니다.
 
 Kubernetes Job은 `workflow-registry-credentials`로 이미지를 pull하고 `workflow-minio-credentials`를 환경변수로 참조합니다. Registry 비밀번호와 MinIO 키는 Prefect deployment metadata 또는 Git에 저장하지 않습니다.
 
 장애 대응 또는 runner 검증을 위한 동일한 수동 명령은 다음과 같습니다.
 
 ```bash
-make diff ENV=dev
-make deploy ENV=dev
+make diff ENV=prod
+make deploy ENV=prod
 make status
 make smoke-test
 ```
 
 적용 순서는 다음과 같습니다.
 
-1. `kubectl apply -k deploy/base`
-2. `platform-config`
-3. PostgreSQL과 MinIO
-4. Prefect Server
-5. Prefect Worker
-6. MLflow
-7. API와 Web(활성화된 환경만)
+1. `kubectl apply -k deploy/kubernetes/base`
+2. core: `platform-config`, PostgreSQL, Prefect Server/Worker
+3. mlops: MinIO, MLflow
+4. apps: API와 Web
+5. 향후 metadata, ai-runtime, observability stack
 
 `needs`가 Helm release 순서를 보장합니다. Stateful release에는 전역 `atomic`을 적용하지 않으며 API/Web과 `platform-config`에만 개별 적용합니다.
 
@@ -57,12 +57,15 @@ Ingress를 활성화하기 전 TLS, 인증, 허용 host와 NetworkPolicy를 결�
 
 ## 버전 업그레이드
 
-1. chart/app 릴리스 노트를 읽습니다.
-2. dev에서 `helmfile deps`로 lock을 갱신합니다.
-3. `helmfile diff` 결과를 검토합니다.
-4. PostgreSQL, MinIO, K3s datastore 외부 백업을 확인합니다.
-5. dev 배포 및 workflow smoke test를 수행합니다.
-6. 동일 chart version/image digest를 prod에 승격합니다.
+장기 실행 dev/staging 클러스터가 없으므로 운영 변경에는 더 엄격한 사전 검증과 승인이 필요합니다.
+
+1. chart/app 릴리스 노트와 DB migration을 확인합니다.
+2. 별도 작업 브랜치에서 Helm dependency lock을 갱신합니다.
+3. `make validate`와 모든 활성 stack의 렌더링 검증을 수행합니다.
+4. 가능하면 임시 kind/k3d 클러스터에서 설치 및 smoke test를 수행합니다.
+5. `helmfile diff` 결과와 immutable image digest를 검토합니다.
+6. PostgreSQL, MinIO, K3s datastore 외부 백업을 확인합니다.
+7. GitHub `prod` Environment 승인을 거쳐 유지보수 시간에 배포합니다.
 
 DB migration이 포함된 release는 Helm rollback만으로 안전하게 복구된다고 가정하지 않습니다.
 
@@ -119,7 +122,7 @@ PVC에 저장된 기존 비밀번호와 Secret 변경 여부를 확인합니다.
 ## 삭제
 
 ```bash
-make destroy ENV=dev
+make destroy ENV=prod
 ```
 
 Helm release 삭제 후에도 PVC는 남을 수 있습니다. PVC와 백업 삭제는 별도 승인 작업으로 취급합니다.

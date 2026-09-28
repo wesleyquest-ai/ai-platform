@@ -10,6 +10,7 @@ releases:
   - name: platform-config
     namespace: ai-platform
     chart: ../charts/platform-config
+    installed: {{ .Values.stacks.mlops.enabled }}
     atomic: true
     values:
       - platform:
@@ -27,6 +28,7 @@ releases:
     namespace: ai-platform
     chart: groundhog2k/postgres
     version: 1.6.8
+    installed: {{ .Values.stacks.mlops.enabled }}
     needs: [ai-platform/platform-config]
     values:
       - ../addons/postgresql/values.yaml
@@ -37,6 +39,7 @@ releases:
     namespace: ai-platform
     chart: minio/minio
     version: 5.4.0
+    installed: {{ .Values.stacks.mlops.enabled }}
     needs: [ai-platform/platform-config]
     values:
       - ../addons/minio/values.yaml
@@ -47,6 +50,7 @@ releases:
     namespace: ai-platform
     chart: prefect/prefect-server
     version: 2026.9.3212605
+    installed: {{ .Values.stacks.mlops.enabled }}
     needs: [ai-platform/postgresql]
     values:
       - ../addons/prefect/server/values.yaml
@@ -55,6 +59,7 @@ releases:
     namespace: ai-platform
     chart: prefect/prefect-worker
     version: 2026.9.3212605
+    installed: {{ .Values.stacks.mlops.enabled }}
     needs: [ai-platform/prefect-server]
     values:
       - ../addons/prefect/workers/cpu-default/values.yaml
@@ -63,6 +68,7 @@ releases:
     namespace: ai-platform
     chart: oci://ghcr.io/mlflow/charts/mlflow
     version: 0.1.0
+    installed: {{ .Values.stacks.mlops.enabled }}
     needs:
       - ai-platform/postgresql
       - ai-platform/minio

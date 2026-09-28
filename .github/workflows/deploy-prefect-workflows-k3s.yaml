@@ -3,13 +3,6 @@ name: deploy-prefect-workflows-k3s
 on:
   workflow_dispatch:
     inputs:
-      environment:
-        description: K3s deployment environment
-        required: true
-        type: choice
-        options:
-          - dev
-          - prod
       workflow:
         description: Prefect workflow to deploy
         required: true
@@ -24,13 +17,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: prefect-workflows-${{ inputs.environment }}
+  group: prefect-workflows-prod
   cancel-in-progress: false
 
 jobs:
   deploy:
     name: Build and register Prefect workflows
-    environment: ${{ inputs.environment }}
+    environment: prod
     runs-on: [self-hosted, linux, k3s]
     env:
       WORKFLOW_IMAGE_PREFIX: ${{ vars.WORKFLOW_IMAGE_PREFIX }}
@@ -76,7 +69,7 @@ jobs:
           : > "$image_file"
           for workflow in "${workflows[@]}"; do
             image="$WORKFLOW_IMAGE_PREFIX/$workflow:$GITHUB_SHA"
-            docker build --pull --tag "$image" "workflows/$workflow"
+            docker build --pull --tag "$image" "workflows/mlops/$workflow"
             docker push "$image"
             docker pull "$image"
             image_repository="${image%:*}"
@@ -113,7 +106,7 @@ jobs:
 
           while IFS='=' read -r workflow immutable_image; do
             docker run --rm --network host \
-              --volume "$GITHUB_WORKSPACE/workflows/$workflow:/workspace:ro" \
+              --volume "$GITHUB_WORKSPACE/workflows/mlops/$workflow:/workspace:ro" \
               --workdir /workspace \
               --env PREFECT_API_URL=http://127.0.0.1:14200/api \
               --env WORKFLOW_IMAGE="$immutable_image" \

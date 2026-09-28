@@ -2,26 +2,18 @@ name: deploy-k3s
 
 on:
   workflow_dispatch:
-    inputs:
-      environment:
-        description: K3s deployment environment
-        required: true
-        type: choice
-        options:
-          - dev
-          - prod
 
 permissions:
   contents: read
 
 concurrency:
-  group: k3s-${{ inputs.environment }}
+  group: k3s-prod
   cancel-in-progress: false
 
 jobs:
   deploy:
     name: Deploy to K3s
-    environment: ${{ inputs.environment }}
+    environment: prod
     runs-on: [self-hosted, linux, k3s]
     env:
       SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
@@ -32,9 +24,9 @@ jobs:
           make check-tools
           make check-diff-plugin
       - name: Review K3s changes
-        run: make diff ENV=${{ inputs.environment }}
+        run: make diff ENV=prod
       - name: Deploy to K3s
-        run: make deploy ENV=${{ inputs.environment }}
+        run: make deploy ENV=prod
       - name: Verify K3s deployment
         run: |
           make status

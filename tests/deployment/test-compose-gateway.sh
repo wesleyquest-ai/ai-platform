@@ -12,6 +12,6 @@ for upstream in web:8080 api:8080 prefect-server:4200 mlflow:5000 minio:9001; do
   grep -Fq "proxy_pass http://${upstream};" "${CONFIG}"
 done
 
-grep -Fq 'AI_PLATFORM_HTTP_PORT:-28080' "${ROOT_DIR}/deploy/compose/compose.yaml"
+grep -Fq 'AI_PLATFORM_HTTP_PORT:-28080' "${ROOT_DIR}/deploy/compose/stacks/mlops.yaml"
 
 echo "Compose gateway validation passed."

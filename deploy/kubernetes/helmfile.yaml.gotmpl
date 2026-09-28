@@ -1,14 +1,9 @@
 environments:
-  dev:
-    values:
-      - environments/dev/values.yaml
-    secrets:
-      - environments/dev/secrets.enc.yaml
   prod:
     values:
-      - environments/prod/values.yaml
+      - ../environments/prod/platform.yaml
     secrets:
-      - environments/prod/secrets.enc.yaml
+      - ../environments/prod/secrets.enc.yaml
 
 ---
 helmDefaults:
@@ -18,7 +13,7 @@ helmDefaults:
   cleanupOnFail: true
 
 helmfiles:
-  - path: helmfiles/core.yaml.gotmpl
+  - path: helmfiles/mlops.yaml.gotmpl
     values:
       - {{ toYaml .Values | nindent 8 }}
   - path: helmfiles/apps.yaml.gotmpl

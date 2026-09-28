@@ -12,7 +12,7 @@ services:
           cpus: "${GATEWAY_CPU_RESERVATION:-0.05}"
           memory: ${GATEWAY_MEMORY_RESERVATION:-64M}
     build:
-      context: ./gateway
+      context: ../gateway
       args:
         NGINX_IMAGE: ${NGINX_IMAGE:-nginx:1.30.4-alpine}
     image: ai-platform-gateway:${IMAGE_TAG:-dev}
@@ -55,7 +55,7 @@ services:
           cpus: "${POSTGRES_CPU_RESERVATION:-0.25}"
           memory: ${POSTGRES_MEMORY_RESERVATION:-512M}
     build:
-      context: ./postgres
+      context: ../postgres
       args:
         POSTGRES_IMAGE: ${POSTGRES_IMAGE:-postgres:17-alpine}
     image: ai-platform-postgres:${IMAGE_TAG:-dev}
@@ -107,7 +107,7 @@ services:
           cpus: "${MINIO_INIT_CPU_RESERVATION:-0.05}"
           memory: ${MINIO_INIT_MEMORY_RESERVATION:-64M}
     build:
-      context: ./minio
+      context: ../minio
       args:
         MINIO_MC_IMAGE: ${MINIO_MC_IMAGE:-quay.io/minio/mc:RELEASE.2025-08-13T08-35-41Z}
     image: ai-platform-minio-init:${IMAGE_TAG:-dev}
@@ -163,7 +163,7 @@ services:
           cpus: "${PREFECT_WORKER_CPU_RESERVATION:-0.1}"
           memory: ${PREFECT_WORKER_MEMORY_RESERVATION:-256M}
     build:
-      context: ../..
+      context: ../../..
       dockerfile: deploy/compose/prefect-worker/Dockerfile
       args:
         PREFECT_IMAGE: ${PREFECT_IMAGE:-prefecthq/prefect:3.8.5-python3.12}
@@ -254,7 +254,7 @@ services:
           cpus: "${API_CPU_RESERVATION:-0.1}"
           memory: ${API_MEMORY_RESERVATION:-128M}
     build:
-      context: ../../services/api
+      context: ../../../services/api
     image: ai-platform-api:${IMAGE_TAG:-dev}
     restart: unless-stopped
     depends_on:
@@ -290,7 +290,7 @@ services:
           cpus: "${WEB_CPU_RESERVATION:-0.1}"
           memory: ${WEB_MEMORY_RESERVATION:-128M}
     build:
-      context: ../../services/web
+      context: ../../../services/web
       args:
         NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://api.ai.internal:28080}
     image: ai-platform-web:${IMAGE_TAG:-dev}

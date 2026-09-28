@@ -22,7 +22,7 @@ jobs:
         run: >-
           docker compose
           --env-file deploy/environments/local/compose.env.example
-          -f deploy/compose/compose.yaml
+          -f deploy/compose/stacks/mlops.yaml
           config --quiet
       - name: Validate local gateway image
         run: |
@@ -64,9 +64,9 @@ jobs:
           - name: API
             path: services/api
           - name: data-ingestion workflow
-            path: workflows/data-ingestion
+            path: workflows/mlops/data-ingestion
           - name: training workflow
-            path: workflows/training
+            path: workflows/mlops/training
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

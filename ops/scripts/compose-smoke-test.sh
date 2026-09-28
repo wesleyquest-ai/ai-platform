@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 ENV_FILE="${1:-${ROOT_DIR}/deploy/environments/local/compose.env}"
-COMPOSE_FILE="${ROOT_DIR}/deploy/compose/compose.yaml"
+COMPOSE_FILE="${2:-${ROOT_DIR}/deploy/compose/stacks/mlops.yaml}"
 
 if [[ ! -f "${ENV_FILE}" ]]; then
   echo "Compose env file not found: ${ENV_FILE}" >&2
