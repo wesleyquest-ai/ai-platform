@@ -1,0 +1,67 @@
+---
+- name: Gather prospective server facts
+  ansible.builtin.setup:
+
+- name: Check Linux, systemd and host capacity
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.system == 'Linux'
+      - ansible_facts.service_mgr == 'systemd'
+      - ansible_facts.architecture in ['x86_64', 'aarch64']
+      - ansible_facts.processor_vcpus | int >= 2
+      - ansible_facts.memtotal_mb | int >= 1900
+    fail_msg: >-
+      Expected Linux with systemd, x86_64 or aarch64, 2 vCPUs and at least 1900 MiB of OS-visible RAM.
+      Detected {{ ansible_facts.system }}, {{ ansible_facts.service_mgr }},
+      {{ ansible_facts.architecture }}, {{ ansible_facts.processor_vcpus | default('unknown') }} vCPUs,
+      {{ ansible_facts.memtotal_mb | default('unknown') }} MiB.
+
+- name: Check network routing and disk threshold configuration
+  ansible.builtin.assert:
+    that:
+      - >-
+        ansible_facts.get('default_ipv4', {}).get('address', '') | length > 0 or
+        ansible_facts.get('default_ipv6', {}).get('address', '') | length > 0
+      - foundation_min_disk_gib | default(10) | int > 0
+    fail_msg: Configure a default IPv4 or IPv6 route, install iproute2 and use a positive disk threshold.
+
+- name: Read available disk space on the intended filesystem
+  ansible.builtin.command:
+    argv: [df, --output=avail, -B1, --, "{{ foundation_storage_path | default('/var/lib') }}"]
+  register: foundation_disk_free
+  changed_when: false
+  check_mode: false
+
+- name: Check free disk space
+  vars:
+    disk_min_gib: "{{ foundation_min_disk_gib | default(10) | int }}"
+    disk_free_bytes: "{{ foundation_disk_free.stdout_lines[-1] | trim | int }}"
+  ansible.builtin.assert:
+    that:
+      - disk_free_bytes | int >= (disk_min_gib | int) * 1024 ** 3
+    fail_msg: >-
+      {{ foundation_storage_path | default('/var/lib') }} has {{ disk_free_bytes }} free bytes.
+      At least {{ disk_min_gib }} GiB is required by this preflight.
+
+- name: Read service inventory
+  ansible.builtin.service_facts:
+
+- name: Check for an existing standard K3s service
+  ansible.builtin.assert:
+    that:
+      - "'k3s.service' not in ansible_facts.services"
+      - "'k3s-agent.service' not in ansible_facts.services"
+    fail_msg: A K3s server or agent service exists. Review it before treating this host as a new server.
+
+- name: Look for a listener on the default Kubernetes API port
+  ansible.builtin.command:
+    argv: [ss, -H, -ltn, 'sport = :6443']
+  register: foundation_api_listener
+  changed_when: false
+  check_mode: false
+
+- name: Check that TCP port 6443 is available
+  ansible.builtin.assert:
+    that:
+      - foundation_api_listener.stdout | trim == ''
+    fail_msg: "TCP port 6443 is already in use: {{ foundation_api_listener.stdout }}"

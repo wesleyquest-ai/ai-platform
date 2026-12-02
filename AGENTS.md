@@ -1,10 +1,5 @@
-# Repository instructions
+설계문서는 초기문서라 수정 가능
 
-- Respect the boundaries between `services`, `workflows`, `packages`, `deploy`, `infrastructure`, and `ops`.
-- Do not commit credentials, tokens, kubeconfig files, or decrypted secrets.
-- Add or update tests whenever behavior changes.
-- Do not add a dependency without a concrete use case and a short justification in the change description.
-- Keep deployment configuration environment-neutral; put environment differences under `deploy/environments`.
-- Do not manually edit generated code. Run the owning generator instead.
-- Preserve unrelated user changes and do not perform destructive Git operations.
+## 파일명 규칙
 
+- YAML 파일은 `.yaml` 확장자를 사용한다. 도구가 파일명을 지정하는 경우 해당 이름을 따른다.

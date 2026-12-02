@@ -1,0 +1,53 @@
+---
+- name: Read K3s server version, nodes and configured classes
+  become: "{{ foundation_k3s_become | default(true) | bool }}"
+  ansible.builtin.command:
+    argv: "{{ ['k3s', 'kubectl', '--request-timeout=15s'] + item.args }}"
+  loop:
+    - name: Server version
+      args: [version, -o, json]
+    - name: Nodes
+      args: [get, nodes, -o, json]
+    - name: IngressClass
+      args: [get, ingressclass]
+    - name: StorageClass
+      args: [get, storageclass]
+  loop_control:
+    label: "{{ item.name }}"
+  register: foundation_cluster_queries
+  changed_when: false
+  check_mode: false
+
+- name: Report cluster details and check node readiness
+  vars:
+    server_version: "{{ (foundation_cluster_queries.results[0].stdout | from_json).serverVersion.gitVersion }}"
+    cluster_nodes: "{{ (foundation_cluster_queries.results[1].stdout | from_json)['items'] }}"
+  block:
+    - name: Report server version and classes
+      ansible.builtin.debug:
+        msg:
+          server_version: "{{ server_version }}"
+          node_count: "{{ cluster_nodes | length }}"
+          ingress_classes: "{{ foundation_cluster_queries.results[2].stdout_lines }}"
+          storage_classes: "{{ foundation_cluster_queries.results[3].stdout_lines }}"
+
+    - name: Check that at least one node is registered
+      ansible.builtin.assert:
+        that:
+          - cluster_nodes | length > 0
+        fail_msg: The Kubernetes API reported no registered nodes.
+
+    - name: Check that each node is Ready
+      vars:
+        ready_status: >-
+          {{ item.status.conditions | default([])
+             | selectattr('type', 'equalto', 'Ready')
+             | map(attribute='status') | first | default('Unknown') }}
+      ansible.builtin.assert:
+        that:
+          - ready_status == 'True'
+        fail_msg: "Node {{ item.metadata.name }} is not Ready (status: {{ ready_status }})."
+        success_msg: "Node {{ item.metadata.name }} is Ready ({{ item.status.nodeInfo.kubeletVersion }})."
+      loop: "{{ cluster_nodes }}"
+      loop_control:
+        label: "{{ item.metadata.name }}"

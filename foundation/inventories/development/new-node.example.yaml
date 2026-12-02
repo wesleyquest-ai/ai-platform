@@ -1,0 +1,12 @@
+---
+all:
+  hosts:
+    node-01:
+      ansible_host: node-01.example.invalid
+      ansible_port: 22
+      ansible_user: example-user
+      foundation_preflight_mode: new_server
+      foundation_storage_path: /var/lib
+      foundation_min_disk_gib: 10
+      # Required only by install-k3s.yaml. Set the exact release tag in the local inventory.
+      # foundation_k3s_version: "vX.Y.Z+k3sN"

@@ -1,6 +1,0 @@
-apiVersion: v2
-name: platform-config
-description: Shared secrets for the Phase 1 AI platform
-type: application
-version: 0.1.0
-

@@ -1,4 +1,0 @@
-# Replace the placeholder recipient before encrypting production secrets.
-creation_rules:
-  - path_regex: environments/prod/.*\.enc\.yaml$
-    age: REPLACE_WITH_PROD_AGE_PUBLIC_KEY

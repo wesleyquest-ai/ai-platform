@@ -1,0 +1,85 @@
+---
+- name: Install K3s on one new server
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Require one new server and an explicit K3s release
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 1
+          - foundation_preflight_mode | default('') == 'new_server'
+          - foundation_k3s_version | default('') is match('^v[0-9]+[.][0-9]+[.][0-9]+[+]k3s[0-9]+\Z')
+          - foundation_storage_path | default('/var/lib') == '/var/lib'
+        fail_msg: >-
+          Select exactly one new_server host, set foundation_k3s_version to a full release tag,
+          and use /var/lib for the default K3s data directory.
+
+    - name: Check server requirements before installation
+      ansible.builtin.import_tasks: preflight/new-server.yaml
+
+    - name: Download and run the K3s installer
+      when: not ansible_check_mode
+      block:
+        - name: Create a private temporary file for the installer
+          ansible.builtin.tempfile:
+            state: file
+            prefix: foundation-k3s-
+          register: foundation_k3s_installer
+
+        - name: Download the installer from the requested K3s release
+          ansible.builtin.get_url:
+            url: "https://raw.githubusercontent.com/k3s-io/k3s/{{ foundation_k3s_version | urlencode }}/install.sh"
+            dest: "{{ foundation_k3s_installer.path }}"
+            mode: '0600'
+            force: true
+
+        - name: Install the standalone K3s server under a host-local lock
+          ansible.builtin.command:
+            argv:
+              - flock
+              - --nonblock
+              - --close
+              - /run/lock/foundation-k3s-install.lock
+              - /bin/sh
+              - -eu
+              - -c
+              - |
+                for path in /usr/local/bin/k3s /etc/rancher/k3s /var/lib/rancher/k3s; do
+                  if [ -e "$path" ] || [ -L "$path" ]; then
+                    printf 'Existing K3s installation state at %s; review it before installing.\n' "$path" >&2
+                    exit 1
+                  fi
+                done
+                exec /bin/sh "$1"
+              - foundation-k3s-install
+              - "{{ foundation_k3s_installer.path }}"
+          environment:
+            INSTALL_K3S_VERSION: "{{ foundation_k3s_version }}"
+            INSTALL_K3S_EXEC: server
+            INSTALL_K3S_BIN_DIR: /usr/local/bin
+            INSTALL_K3S_SYMLINK: skip
+            K3S_KUBECONFIG_MODE: '0600'
+      always:
+        - name: Remove the temporary K3s installer
+          ansible.builtin.file:
+            path: "{{ foundation_k3s_installer.path }}"
+            state: absent
+          when: foundation_k3s_installer.path is defined
+
+    - name: Wait for the installed cluster to report exactly one Ready node
+      ansible.builtin.command:
+        argv: [/usr/local/bin/k3s, kubectl, '--request-timeout=5s', get, nodes, -o, json]
+      register: foundation_k3s_nodes
+      vars:
+        nodes: "{{ (foundation_k3s_nodes.stdout | from_json)['items'] }}"
+      until: >-
+        foundation_k3s_nodes.rc == 0 and
+        nodes | length == 1 and
+        (nodes[0].get('status', {}).get('conditions', [])
+        | selectattr('type', 'equalto', 'Ready')
+        | map(attribute='status') | first | default('Unknown')) == 'True'
+      retries: 24
+      delay: 5
+      changed_when: false
+      when: not ansible_check_mode
