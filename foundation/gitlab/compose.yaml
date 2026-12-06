@@ -1,4 +1,4 @@
-name: foundation-gitlab
+name: gitlab
 
 services:
   gitlab:
