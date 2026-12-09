@@ -1,0 +1,33 @@
+name: ai-platform-portal
+
+services:
+  backend:
+    build: ./backend
+    environment:
+      - PORTAL_REGISTRY_NAME
+      - PORTAL_SERVICE_URLS
+    healthcheck:
+      test:
+        - CMD
+        - /app/.venv/bin/python
+        - -c
+        - "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/v1/health', timeout=2).close()"
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+        restart: true
+    environment:
+      PORTAL_API_UPSTREAM: http://backend:8000
+    ports:
+      - "${PORTAL_PORT:-18080}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/api/v1/health"]
+      interval: 3s
+      timeout: 3s
+      retries: 10

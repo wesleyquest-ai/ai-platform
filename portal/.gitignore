@@ -1,0 +1,14 @@
+# Installed dependencies and build outputs
+node_modules/
+dist/
+.venv/
+
+# Python caches
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+
+# Local configuration
+.env
+.env.*
+!.env.example

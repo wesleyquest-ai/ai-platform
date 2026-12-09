@@ -1,0 +1,31 @@
+import { useQuery } from "@tanstack/react-query"
+import type { ColumnDef } from "@tanstack/react-table"
+import { Link } from "react-router"
+import { DataTable } from "@/components/common/data-table"
+import { ErrorState, LoadingState } from "@/components/common/feedback"
+import { PageHeading } from "@/components/common/page-heading"
+import { StatusBadge } from "@/components/common/status-badge"
+import { apiQuery, type DemoList } from "@/lib/api"
+
+type Workspace = { id: string; name: string; project: string; owner: string; template: string; status: string }
+const workspacesQuery = apiQuery<DemoList<Workspace>>("/workspaces")
+const columns: ColumnDef<Workspace>[] = [
+  { accessorKey: "name", header: "Workspace", cell: ({ row }) => <span className="font-semibold">{row.original.name}</span> },
+  { accessorKey: "project", header: "Project", cell: ({ row }) => (
+    <Link className="focus-ring text-primary underline-offset-4 hover:underline"
+      to={`/projects/${encodeURIComponent(row.original.project)}`}>{row.original.project}</Link>
+  ) },
+  { accessorKey: "owner", header: "Owner" },
+  { accessorKey: "template", header: "Template" },
+  { accessorKey: "status", header: "Status", filterFn: "equalsString", cell: ({ row }) => <StatusBadge status={row.original.status} /> },
+]
+
+export function Workspaces() {
+  const query = useQuery(workspacesQuery)
+  return <>
+    <PageHeading title="Workspaces" description="Browse development environments and their current status." />
+    {query.isPending && <LoadingState />}
+    {query.isError && <ErrorState error={query.error} retry={() => void query.refetch()} />}
+    {query.data && <DataTable data={query.data.items} columns={columns} noun="workspaces" />}
+  </>
+}

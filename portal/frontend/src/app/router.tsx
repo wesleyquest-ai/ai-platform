@@ -1,0 +1,32 @@
+import { Link, createBrowserRouter } from "react-router"
+import { PageHeading } from "@/components/common/page-heading"
+import { AppLayout } from "@/components/layout/app-layout"
+import { Card, CardContent } from "@/components/ui/card"
+import { navigation } from "@/config/navigation"
+import { Overview } from "@/features/overview/overview"
+import { ProjectDetail } from "@/features/projects/project-detail"
+import { Projects } from "@/features/projects/projects"
+import { Workspaces } from "@/features/workspaces/workspaces"
+
+const plannedRoutes = navigation.flatMap(group => group.items).filter(item => item.planned).map(item => ({
+  path: item.href.slice(1),
+  element: <>
+    <PageHeading title={item.label} description="Coming soon" demo={false} />
+    <Card className="shadow-none"><CardContent>
+      <item.icon className="mb-3 size-6 text-primary" aria-hidden="true" />
+      <p className="text-muted-foreground">This section is planned for a future release.</p>
+    </CardContent></Card>
+  </>,
+}))
+
+export const router = createBrowserRouter([{
+  element: <AppLayout />,
+  children: [
+    { index: true, element: <Overview /> },
+    { path: "projects", children: [{ index: true, element: <Projects /> }, { path: ":projectId", element: <ProjectDetail /> }] },
+    { path: "workspaces", element: <Workspaces /> },
+    ...plannedRoutes,
+    { path: "*", element: <PageHeading title="Page not found" description="This page could not be found."
+      demo={false} action={<Link to="/" className="font-medium text-primary hover:underline">Back to overview</Link>} /> },
+  ],
+}])
