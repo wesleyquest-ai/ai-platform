@@ -6,6 +6,7 @@ import { StatusBadge } from "@/components/common/status-badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { projectQuery, type Quota } from "./api"
+import { LiveProjectDetail } from "./live-project-detail"
 
 function QuotaCard({ title, usage }: { title: string; usage: Quota }) {
   return <Card className="shadow-none">
@@ -30,7 +31,8 @@ export function ProjectDetail() {
     <Link to="/projects" className="focus-ring inline-block text-sm font-medium text-primary hover:underline">All projects</Link>
     {query.isPending && <LoadingState />}
     {query.isError && <ErrorState error={query.error} retry={() => void query.refetch()} />}
-    {query.data && <>
+    {query.data && !query.data.demo && <LiveProjectDetail data={query.data} />}
+    {query.data?.demo && <>
       <PageHeading title={query.data.project.name}
         description={`Namespace ${query.data.project.namespace} · ${query.data.project.team} · ${query.data.project.environment}`}
         action={<StatusBadge status={query.data.project.status} />} />

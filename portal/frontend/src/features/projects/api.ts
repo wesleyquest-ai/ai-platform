@@ -1,11 +1,40 @@
 import { apiQuery, type DemoList } from "@/lib/api"
 
-export type Project = {
-  id: string; name: string; namespace: string; team: string; environment: string; status: string
+type ProjectIdentity = { id: string; name: string; namespace: string }
+type KubernetesProjectStatus = "Healthy" | "Needs attention" | "No workloads" | "Completed"
+
+export type Project = ProjectIdentity & { team: string; environment: string; status: string }
+export type KubernetesProject = ProjectIdentity & {
+  status: KubernetesProjectStatus | "Unavailable"
+  pod_count: number | null
 }
 export type Quota = { requested: number; quota: number; actual: number; unit: string }
 type Workload = { name: string; ready: number; desired: number; status: string; reason: string | null }
-type ProjectDetail = { demo: true; project: Project; cpu: Quota; memory: Quota; workloads: Workload[] }
+export type KubernetesProjectDetail = {
+  demo: false
+  namespace: string
+  status: KubernetesProjectStatus
+  pods: { name: string; phase: string; ready: number; total: number; reason: string | null }[]
+  quotas: {
+    name: string
+    entries: { resource: string; used: string | null; hard: string }[]
+  }[]
+}
+type ProjectDetail =
+  | { demo: true; project: Project; cpu: Quota; memory: Quota; workloads: Workload[] }
+  | KubernetesProjectDetail
 
-export const projectsQuery = apiQuery<DemoList<Project>>("/projects")
+export const projectsQuery = apiQuery<DemoList<Project> | { demo: false; items: KubernetesProject[] }>("/projects")
 export const projectQuery = (id: string) => apiQuery<ProjectDetail>(`/projects/${encodeURIComponent(id)}`)
+
+export type UsageReading = {
+  status: "available" | "no_data" | "unavailable" | "not_configured"
+  value: number | null
+}
+type ProjectUsage = {
+  evaluated_at: string | null
+  cpu_cores: UsageReading
+  memory_bytes: UsageReading
+}
+export const projectUsageQuery = (id: string) =>
+  apiQuery<ProjectUsage>(`/projects/${encodeURIComponent(id)}/usage`)

@@ -1,0 +1,86 @@
+from unittest.mock import AsyncMock
+
+import httpx
+import pytest
+from httpx import ASGITransport, AsyncClient
+from pydantic import HttpUrl
+
+from app.integrations import prometheus
+from app.main import Settings, create_app
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+def prom_response(values):
+    return httpx.Response(
+        200, json={"status": "success", "data": {"resultType": "vector", "result": values}}
+    )
+
+
+async def test_usage_queries_are_namespaced_and_share_evaluation_time(monkeypatch):
+    requests = []
+
+    async def http_get(client, url, *, params):
+        requests.append(params)
+        assert url == "api/v1/query"
+        assert client.base_url == httpx.URL("http://prometheus.test/")
+        assert 'namespace="project-a"' in params["query"]
+        assert 'container!="POD"' in params["query"]
+        values = []
+        if "container_cpu_usage_seconds_total" in params["query"]:
+            assert "[5m]" in params["query"]
+            values = [{"value": [params["time"], "0"]}]
+        response = prom_response(values)
+        response.request = httpx.Request("GET", "http://prometheus.test/api/v1/query")
+        return response
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", http_get)
+    usage = await prometheus.read_usage(HttpUrl("http://prometheus.test"), "project-a")
+    assert usage.cpu_cores.model_dump() == {"status": "available", "value": 0.0}
+    assert usage.memory_bytes.model_dump() == {"status": "no_data", "value": None}
+    assert len(requests) == 2
+    assert {request["time"] for request in requests} == {usage.evaluated_at.timestamp()}
+
+
+@pytest.mark.parametrize("value", ["NaN", "+Inf", "-1"])
+async def test_invalid_metric_is_unavailable(value):
+    def upstream(request):
+        response = prom_response([{"value": [1, value]}])
+        response.request = request
+        return response
+
+    async with AsyncClient(
+        transport=httpx.MockTransport(upstream), base_url="http://prometheus.test"
+    ) as client:
+        reading = await prometheus._read_metric(client, "metric", 1)
+    assert reading.status == "unavailable"
+    assert reading.value is None
+
+
+async def test_upstream_http_failure_is_unavailable():
+    transport = httpx.MockTransport(lambda request: httpx.Response(503, request=request))
+    async with AsyncClient(transport=transport, base_url="http://prometheus.test") as client:
+        reading = await prometheus._read_metric(client, "metric", 1)
+    assert reading.status == "unavailable"
+
+
+async def test_usage_endpoint_requires_an_allowed_live_namespace(monkeypatch):
+    read_usage = AsyncMock(wraps=prometheus.read_usage)
+    monkeypatch.setattr(prometheus, "read_usage", read_usage)
+    for mode, project, expected in [
+        ("demo", "project-a", 404),
+        ("kubeconfig", "other", 404),
+        ("kubeconfig", "project-a", 200),
+    ]:
+        app = create_app(Settings(_env_file=None, kubernetes_mode=mode))
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.get(f"/api/v1/projects/{project}/usage")
+        assert response.status_code == expected
+        if expected == 200:
+            assert response.json()["cpu_cores"] == {"status": "not_configured", "value": None}
+    read_usage.assert_awaited_once_with(None, "project-a")

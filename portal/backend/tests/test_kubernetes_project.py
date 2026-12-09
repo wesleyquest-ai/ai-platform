@@ -1,0 +1,185 @@
+from contextlib import asynccontextmanager
+from unittest.mock import Mock
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from kubernetes import client
+from kubernetes.client.exceptions import ApiException
+
+from app.integrations import kubernetes
+from app.main import Settings, create_app
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+@asynccontextmanager
+async def live_client(**settings_overrides):
+    settings = Settings(
+        _env_file=None, kubernetes_mode="kubeconfig", kubeconfig="/reader", **settings_overrides
+    )
+    async with AsyncClient(
+        transport=ASGITransport(app=create_app(settings)), base_url="http://test"
+    ) as api:
+        yield api
+
+
+@pytest.mark.parametrize("namespace", ["project-a", "project-b"])
+async def test_live_project_detail_uses_its_namespace(monkeypatch, namespace):
+    api = Mock()
+    pod = client.V1Pod(
+        metadata=client.V1ObjectMeta(name="worker"),
+        spec=client.V1PodSpec(containers=[client.V1Container(name="worker")]),
+        status=client.V1PodStatus(
+            phase="Pending",
+            conditions=[client.V1PodCondition(type="PodScheduled", status="False", reason="Unschedulable")],
+        ),
+    )
+    api.list_namespaced_pod.side_effect = [
+        client.V1PodList(metadata=client.V1ListMeta(_continue="next"), items=[]),
+        client.V1PodList(metadata=client.V1ListMeta(), items=[pod]),
+    ]
+    quota = client.V1ResourceQuota(
+        metadata=client.V1ObjectMeta(name="project-capacity"),
+        spec=client.V1ResourceQuotaSpec(hard={"requests.cpu": "1", "requests.memory": "1Gi"}),
+        status=client.V1ResourceQuotaStatus(
+            hard={"requests.cpu": "1", "requests.memory": "1Gi"}, used={"requests.cpu": "0"}
+        ),
+    )
+    api.list_namespaced_resource_quota.return_value = client.V1ResourceQuotaList(
+        metadata=client.V1ListMeta(), items=[quota]
+    )
+    load_config = Mock()
+    monkeypatch.setattr(kubernetes.config, "load_kube_config", load_config)
+    monkeypatch.setattr(kubernetes.client, "CoreV1Api", lambda _: api)
+
+    async with live_client() as portal:
+        response = await portal.get(f"/api/v1/projects/{namespace}")
+        assert response.status_code == 200
+        assert response.json() == {
+            "demo": False,
+            "namespace": namespace,
+            "status": "Needs attention",
+            "pods": [
+                {
+                    "name": "worker",
+                    "phase": "Pending",
+                    "ready": 0,
+                    "total": 1,
+                    "is_ready": False,
+                    "reason": "Unschedulable",
+                }
+            ],
+            "quotas": [
+                {
+                    "name": "project-capacity",
+                    "entries": [
+                        {"resource": "requests.cpu", "used": "0", "hard": "1"},
+                        {"resource": "requests.memory", "used": None, "hard": "1Gi"},
+                    ],
+                }
+            ],
+        }
+        assert (await portal.get("/api/v1/projects/default")).status_code == 404
+
+    requests = api.list_namespaced_pod.call_args_list
+    assert [(call.kwargs["namespace"], call.kwargs["_continue"]) for call in requests] == [
+        (namespace, None),
+        (namespace, "next"),
+    ]
+    assert api.list_namespaced_resource_quota.call_args.kwargs["namespace"] == namespace
+    assert load_config.call_args.kwargs["config_file"] == "/reader"
+    assert load_config.call_args.kwargs["persist_config"] is False
+
+
+async def test_live_detail_respects_configured_namespaces(monkeypatch):
+    read_project = Mock()
+    monkeypatch.setattr(kubernetes, "read_project", read_project)
+    async with live_client(kubernetes_namespaces={"project-a"}) as portal:
+        assert (await portal.get("/api/v1/projects/project-b")).json()["demo"] is True
+        assert (await portal.get("/api/v1/projects/default")).status_code == 404
+    read_project.assert_not_called()
+
+
+async def test_live_permission_failure_does_not_fall_back_to_demo(monkeypatch):
+    read_project = Mock(side_effect=ApiException(status=403))
+    monkeypatch.setattr(kubernetes, "read_project", read_project)
+    async with live_client() as portal:
+        response = await portal.get("/api/v1/projects/project-a")
+    assert response.status_code == 503
+    assert response.json()["detail"] == "The portal lacks Kubernetes read access for this project."
+
+
+async def test_live_projects_report_empty_and_unavailable_separately(monkeypatch):
+    api = Mock()
+    api.list_namespaced_pod.side_effect = [
+        client.V1PodList(metadata=client.V1ListMeta(), items=[]),
+        ApiException(status=403),
+    ]
+    monkeypatch.setattr(kubernetes.config, "load_kube_config", Mock())
+    monkeypatch.setattr(kubernetes.client, "CoreV1Api", lambda _: api)
+
+    async with live_client() as portal:
+        response = await portal.get("/api/v1/projects")
+    assert response.status_code == 200
+    assert response.json() == {
+        "demo": False,
+        "items": [
+            {
+                "id": "project-a",
+                "name": "project-a",
+                "namespace": "project-a",
+                "status": "No workloads",
+                "pod_count": 0,
+            },
+            {
+                "id": "project-b",
+                "name": "project-b",
+                "namespace": "project-b",
+                "status": "Unavailable",
+                "pod_count": None,
+            },
+        ],
+    }
+    assert [call.kwargs["namespace"] for call in api.list_namespaced_pod.call_args_list] == [
+        "project-a",
+        "project-b",
+    ]
+    api.list_namespaced_resource_quota.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("phase", "ready", "expected"),
+    [
+        ("Running", "True", "Healthy"),
+        ("Running", "False", "Needs attention"),
+        ("Pending", "False", "Needs attention"),
+        ("Failed", "False", "Needs attention"),
+        ("Succeeded", "False", "Completed"),
+    ],
+)
+async def test_project_list_and_detail_share_pod_status(monkeypatch, phase, ready, expected):
+    api = Mock()
+    pod = client.V1Pod(
+        metadata=client.V1ObjectMeta(name="worker"),
+        spec=client.V1PodSpec(containers=[client.V1Container(name="worker")]),
+        status=client.V1PodStatus(
+            phase=phase, conditions=[client.V1PodCondition(type="Ready", status=ready)]
+        ),
+    )
+    api.list_namespaced_pod.return_value = client.V1PodList(metadata=client.V1ListMeta(), items=[pod])
+    api.list_namespaced_resource_quota.return_value = client.V1ResourceQuotaList(
+        metadata=client.V1ListMeta(), items=[]
+    )
+    monkeypatch.setattr(kubernetes.config, "load_kube_config", Mock())
+    monkeypatch.setattr(kubernetes.client, "CoreV1Api", lambda _: api)
+    async with live_client(kubernetes_namespaces={"project-a"}) as portal:
+        listing = (await portal.get("/api/v1/projects")).json()
+        detail = (await portal.get("/api/v1/projects/project-a")).json()
+    assert len(listing["items"]) == 1
+    assert listing["items"][0]["pod_count"] == 1
+    assert listing["items"][0]["status"] == detail["status"] == expected

@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, HttpUrl
 
 ProjectStatus = Literal["Healthy", "Needs attention", "Provisioning"]
+KubernetesProjectStatus = Literal["Healthy", "Needs attention", "No workloads", "Completed"]
 WorkspaceStatus = Literal["Running", "Stopped", "Starting"]
 ServiceStatus = Literal["Operational", "Degraded", "Not connected"]
 
@@ -78,6 +79,19 @@ class Projects(DemoResponse):
     items: list[Project]
 
 
+class KubernetesProject(BaseModel):
+    id: str
+    name: str
+    namespace: str
+    status: KubernetesProjectStatus | Literal["Unavailable"]
+    pod_count: int | None
+
+
+class KubernetesProjects(BaseModel):
+    demo: Literal[False] = False
+    items: list[KubernetesProject]
+
+
 class Quota(BaseModel):
     requested: float
     quota: float
@@ -98,6 +112,45 @@ class ProjectDetail(DemoResponse):
     cpu: Quota
     memory: Quota
     workloads: list[Workload]
+
+
+class Pod(BaseModel):
+    name: str
+    phase: str
+    ready: int
+    total: int
+    is_ready: bool
+    reason: str | None = None
+
+
+class ResourceQuotaEntry(BaseModel):
+    resource: Literal["requests.cpu", "requests.memory", "limits.cpu", "limits.memory", "cpu", "memory"]
+    used: str | None = None
+    hard: str
+
+
+class ResourceQuota(BaseModel):
+    name: str
+    entries: list[ResourceQuotaEntry]
+
+
+class KubernetesProjectDetail(BaseModel):
+    demo: Literal[False] = False
+    namespace: str
+    status: KubernetesProjectStatus
+    pods: list[Pod]
+    quotas: list[ResourceQuota]
+
+
+class UsageReading(BaseModel):
+    status: Literal["available", "no_data", "unavailable", "not_configured"]
+    value: float | None = None
+
+
+class ProjectUsage(BaseModel):
+    evaluated_at: datetime | None = None
+    cpu_cores: UsageReading
+    memory_bytes: UsageReading
 
 
 class Workspace(BaseModel):

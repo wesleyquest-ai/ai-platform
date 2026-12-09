@@ -1,6 +1,6 @@
 # AI Platform Portal
 
-A read-only preview of the AI Platform console. Overview shows platform resources and service status. Projects lets you inspect namespace quotas and workloads. Workspaces shows development environment status. All values come from the FastAPI demo API.
+A read-only preview of the AI Platform console. Overview shows platform resources and service status. Projects lets you inspect namespace quotas and workloads. Workspaces shows development environment status. FastAPI serves demo data by default. You can enable live Kubernetes reads for Projects and optional Prometheus metrics on project detail pages.
 
 ## Preview with Docker Compose
 
@@ -68,4 +68,4 @@ uv run pytest
 
 The two Docker images can be deployed independently. For a future Kubernetes deployment, configure the Nginx upstream to point to the FastAPI Service and manage the deployment from the separate GitOps repository.
 
-Authentication, project permissions, persistence, live Kubernetes and Prometheus data, Coder, and application deployment are future work. The organization selector, search, notifications, and user menu are labeled previews. See [frontend notes](frontend/README.md) and [backend settings](backend/README.md).
+Authentication, project permissions, persistence, additional Kubernetes views, platform-wide Prometheus metrics, Coder, and application deployment are future work. The organization selector, search, notifications, and user menu are labeled previews. See [frontend notes](frontend/README.md) and [backend settings](backend/README.md).
