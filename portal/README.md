@@ -19,6 +19,15 @@ If the server already uses port 18080, start with `PORTAL_PORT=18081 docker comp
 
 The Compose preview starts with built-in defaults. To use settings from `backend/.env`, run `docker compose --env-file backend/.env up -d --wait`.
 
+## Publish development images
+
+After the workflow is available on the default branch, open **Actions → Publish portal images → Run workflow** and select the branch to build. The workflow publishes these `linux/amd64` images to GHCR using the full commit SHA as the tag:
+
+- `ghcr.io/wesleyquest-ai/portal-frontend:<commit-sha>`
+- `ghcr.io/wesleyquest-ai/portal-backend:<commit-sha>`
+
+Check that both publish jobs succeeded before referencing the tag in GitOps. The workflow uses GitHub's built-in `GITHUB_TOKEN`. To deploy private images, configure a registry pull secret in the target namespace.
+
 ## Run in development mode
 
 In separate terminals, from the repository root:
