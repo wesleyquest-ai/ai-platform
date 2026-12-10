@@ -1,19 +1,22 @@
 import type { ReactNode } from "react"
 import { Badge } from "@/components/ui/badge"
 
-export function PageHeading({ title, description, demo = true, action }: {
-  title: string; description: string; demo?: boolean; action?: ReactNode
+export function PageHeading({ title, description, demo = true, action, status }: {
+  title: string; description: ReactNode; demo?: boolean; action?: ReactNode; status?: ReactNode
 }) {
   return (
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div className="space-y-1">
-        <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
-        <p className="text-muted-foreground">{description}</p>
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+      <div className="min-w-0 space-y-1.5">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <h1 className="text-2xl leading-tight font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-[1.875rem]">{title}</h1>
+          {status}
+        </div>
+        <p className="max-w-2xl text-sm text-muted-foreground sm:text-[15px]">{description}</p>
       </div>
-      <div className="flex items-center gap-2">
-        {demo && <Badge variant="outline" className="border-primary/25 bg-accent px-2.5 py-1 text-accent-foreground">Demo Data</Badge>}
+      {(demo || action) && <div className="flex items-center gap-2">
+        {demo && <Badge variant="outline" className="bg-card px-2.5 py-1 text-muted-foreground">Demo Data</Badge>}
         {action}
-      </div>
+      </div>}
     </div>
   )
 }

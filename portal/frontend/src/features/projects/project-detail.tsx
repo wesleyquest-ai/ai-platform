@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { Link, useParams } from "react-router"
+import { useParams } from "react-router"
 import { EmptyState, ErrorState, LoadingState } from "@/components/common/feedback"
 import { PageHeading } from "@/components/common/page-heading"
 import { StatusBadge } from "@/components/common/status-badge"
@@ -7,6 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { projectQuery, type Quota } from "./api"
 import { LiveProjectDetail } from "./live-project-detail"
+import { ProjectSections } from "./project-sections"
 
 function QuotaCard({ title, usage }: { title: string; usage: Quota }) {
   return <Card className="shadow-none">
@@ -17,7 +18,7 @@ function QuotaCard({ title, usage }: { title: string; usage: Quota }) {
         <div><dt className="text-muted-foreground">Quota</dt><dd className="mt-1 font-semibold">{usage.quota} {usage.unit}</dd></div>
         <div><dt className="text-muted-foreground">Actual usage</dt><dd className="mt-1 font-semibold">{usage.actual} {usage.unit}</dd></div>
       </dl>
-      <progress className="mt-4 block h-2 w-full rounded-full accent-primary" aria-label={`${title} requested against quota`}
+      <progress className="capacity-progress mt-4" aria-label={`${title} requested against quota`}
         value={usage.requested} max={usage.quota} />
     </CardContent>
   </Card>
@@ -28,24 +29,24 @@ export function ProjectDetail() {
   const query = useQuery({ ...projectQuery(projectId ?? ""), enabled: !!projectId })
 
   return <>
-    <Link to="/projects" className="focus-ring inline-block text-sm font-medium text-primary hover:underline">All projects</Link>
     {query.isPending && <LoadingState />}
     {query.isError && <ErrorState error={query.error} retry={() => void query.refetch()} />}
     {query.data && !query.data.demo && <LiveProjectDetail data={query.data} />}
     {query.data?.demo && <>
       <PageHeading title={query.data.project.name}
-        description={`Namespace ${query.data.project.namespace} · ${query.data.project.team} · ${query.data.project.environment}`}
-        action={<StatusBadge status={query.data.project.status} />} />
-      <div className="grid gap-5 md:grid-cols-2">
-        <QuotaCard title="CPU" usage={query.data.cpu} />
-        <QuotaCard title="Memory" usage={query.data.memory} />
-      </div>
-      <Card className="shadow-none">
+        description={<>Namespace <code className="break-all">{query.data.project.namespace}</code> · {query.data.project.team} · {query.data.project.environment}</>}
+        status={<StatusBadge status={query.data.project.status} />} />
+      <ProjectSections workloadLabel="Workloads" count={query.data.workloads.length} resources={
+        <div className="grid gap-4 @[36rem]/main:grid-cols-2">
+          <QuotaCard title="CPU" usage={query.data.cpu} />
+          <QuotaCard title="Memory" usage={query.data.memory} />
+        </div>
+      } workloads={<Card className="shadow-none">
         <CardHeader><CardTitle>Workloads</CardTitle><CardDescription>Readiness and scheduling status</CardDescription></CardHeader>
         <CardContent>
           {query.data.workloads.length === 0 && <EmptyState message="No workloads in this namespace." />}
           {query.data.workloads.length > 0 && <Table>
-            <TableHeader><TableRow>
+            <TableHeader className="bg-muted/55"><TableRow>
               <TableHead scope="col">Workload</TableHead><TableHead scope="col">Replicas ready</TableHead><TableHead scope="col">Status</TableHead>
             </TableRow></TableHeader>
             <TableBody>{query.data.workloads.map(item => <TableRow key={item.name}>
@@ -56,7 +57,7 @@ export function ProjectDetail() {
             </TableRow>)}</TableBody>
           </Table>}
         </CardContent>
-      </Card>
+      </Card>} />
     </>}
   </>
 }

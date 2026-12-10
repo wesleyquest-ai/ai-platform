@@ -1,54 +1,45 @@
-import { ChevronsUpDown, Layers3 } from "lucide-react"
+import { Layers3 } from "lucide-react"
 import { NavLink } from "react-router"
 import { navigation } from "@/config/navigation"
 import {
-  Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel,
-  SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar,
+  Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarGroupLabel,
+  SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarRail, useSidebar,
 } from "@/components/ui/sidebar"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 
+// The collapsible navigation follows sidebar-07.
 export function AppSidebar() {
   const { isMobile, setOpenMobile } = useSidebar()
+  function closeMobileMenu() {
+    if (isMobile) setOpenMobile(false)
+  }
 
   return (
     <Sidebar collapsible="icon" aria-label="Primary navigation">
-      <SidebarHeader className="gap-3 p-3">
+      <SidebarHeader className="border-b border-sidebar-border px-3 py-2 group-data-[collapsible=icon]:px-2">
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton size="lg" asChild tooltip="AI Platform">
-              <NavLink to="/" onClick={() => { if (isMobile) setOpenMobile(false) }}>
-                <span className="grid size-8 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
-                  <Layers3 className="size-4" />
+            <SidebarMenuButton size="lg" asChild tooltip="AI Platform" className="h-10">
+              <NavLink to="/" onClick={closeMobileMenu} aria-label="AI Platform home">
+                <span className="flex aspect-square size-8 shrink-0 items-center justify-center rounded-[9px] bg-sidebar-primary text-sidebar-primary-foreground">
+                  <Layers3 className="size-[17px]" aria-hidden="true" />
                 </span>
-                <span className="truncate text-base font-semibold">AI Platform</span>
+                <span className="truncate text-[15px] font-semibold tracking-tight">AI Platform</span>
               </NavLink>
             </SidebarMenuButton>
           </SidebarMenuItem>
-          <SidebarMenuItem className="group-data-[collapsible=icon]:hidden">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <SidebarMenuButton className="h-10 border" aria-label="Organization, Demo Organization">
-                  <span className="flex-1 truncate">Demo Organization</span>
-                  <ChevronsUpDown className="text-muted-foreground" />
-                </SidebarMenuButton>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                <DropdownMenuLabel>Demo Organization · preview only</DropdownMenuLabel>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
-      <SidebarContent className="px-1">
+      <SidebarContent className="gap-4 px-2 py-3 group-data-[collapsible=icon]:px-0">
         {navigation.map(group => (
-          <SidebarGroup key={group.label}>
-            <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+          <SidebarGroup key={group.label} className="py-0">
+            <SidebarGroupLabel className="h-7 text-xs font-medium text-[var(--sidebar-muted)]">{group.label}</SidebarGroupLabel>
             <SidebarGroupContent>
-              <SidebarMenu>
-                {group.items.map(({ label, href, icon: Icon }) => (
+              <SidebarMenu className="gap-1">
+                {group.items.map(({ label, href, icon: Icon, planned }) => (
                   <SidebarMenuItem key={href}>
-                    <SidebarMenuButton asChild tooltip={label} className="h-9 aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-semibold aria-[current=page]:text-sidebar-accent-foreground">
-                      <NavLink to={href} end={href === "/"} onClick={() => { if (isMobile) setOpenMobile(false) }}>
+                    <SidebarMenuButton asChild tooltip={label} data-planned={planned || undefined}
+                      className="h-9 gap-2.5 text-sidebar-foreground data-[planned=true]:text-[var(--sidebar-muted)] aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-semibold aria-[current=page]:text-sidebar-accent-foreground">
+                      <NavLink to={href} end={href === "/"} onClick={closeMobileMenu}>
                         <Icon aria-hidden="true" />
                         <span>{label}</span>
                       </NavLink>
@@ -60,23 +51,7 @@ export function AppSidebar() {
           </SidebarGroup>
         ))}
       </SidebarContent>
-      <SidebarFooter className="border-t p-3">
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <SidebarMenuButton size="lg" tooltip="Demo User">
-                  <span className="grid size-8 shrink-0 place-items-center rounded-full bg-muted text-xs font-semibold">DU</span>
-                  <span className="truncate font-medium">Demo User</span>
-                </SidebarMenuButton>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" side="top">
-                <DropdownMenuLabel>Demo profile · no sign-in required</DropdownMenuLabel>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarFooter>
+      <SidebarRail />
     </Sidebar>
   )
 }

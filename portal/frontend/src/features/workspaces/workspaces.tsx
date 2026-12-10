@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
+import { Terminal } from "lucide-react"
 import { Link } from "react-router"
 import { DataTable } from "@/components/common/data-table"
 import { ErrorState, LoadingState } from "@/components/common/feedback"
@@ -10,7 +11,14 @@ import { apiQuery, type DemoList } from "@/lib/api"
 type Workspace = { id: string; name: string; project: string; owner: string; template: string; status: string }
 const workspacesQuery = apiQuery<DemoList<Workspace>>("/workspaces")
 const columns: ColumnDef<Workspace>[] = [
-  { accessorKey: "name", header: "Workspace", cell: ({ row }) => <span className="font-semibold">{row.original.name}</span> },
+  { accessorKey: "name", header: "Workspace", cell: ({ row }) => (
+    <span className="inline-flex items-center gap-2.5 font-semibold">
+      <span className="grid size-8 place-items-center rounded-lg border bg-muted/50 text-muted-foreground">
+        <Terminal className="size-4" aria-hidden="true" />
+      </span>
+      {row.original.name}
+    </span>
+  ) },
   { accessorKey: "project", header: "Project", cell: ({ row }) => (
     <Link className="focus-ring text-primary underline-offset-4 hover:underline"
       to={`/projects/${encodeURIComponent(row.original.project)}`}>{row.original.project}</Link>

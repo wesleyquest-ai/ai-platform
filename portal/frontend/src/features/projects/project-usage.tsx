@@ -29,7 +29,7 @@ function Metric({ label, reading, format }: {
   const value = reading.status === "available" ? reading.value : null
   return <div className="space-y-1">
     <dt className="text-sm text-muted-foreground">{label}</dt>
-    <dd className="font-semibold tabular-nums">{value !== null ? format(value) : "Unavailable"}</dd>
+    <dd className="text-2xl font-semibold tracking-tight tabular-nums">{value !== null ? format(value) : "Unavailable"}</dd>
     {reading.status !== "available" && <dd className="text-sm text-muted-foreground">{explanations[reading.status]}</dd>}
   </div>
 }
@@ -48,7 +48,7 @@ export function ProjectUsage({ namespace, hasPods }: { namespace: string; hasPod
       {hasPods && query.isPending && <LoadingState />}
       {hasPods && query.isError && <ErrorState error={query.error} retry={() => void query.refetch()} />}
       {hasPods && !query.isError && usage && <>
-        <dl className="grid grid-cols-2 gap-4">
+        <dl className="grid grid-cols-2 gap-4 rounded-lg border bg-muted/35 p-3.5">
           <Metric label="CPU" reading={usage.cpu_cores} format={cpuLabel} />
           <Metric label="Memory" reading={usage.memory_bytes} format={memoryLabel} />
         </dl>

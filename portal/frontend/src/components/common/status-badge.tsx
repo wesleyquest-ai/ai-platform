@@ -1,24 +1,31 @@
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 
+const positive = "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+const active = "bg-accent text-accent-foreground"
+const pending = "bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+const error = "bg-rose-50 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300"
+
 const tones: Record<string, string> = {
-  Healthy: "text-emerald-800 dark:text-emerald-300",
-  Operational: "text-emerald-800 dark:text-emerald-300",
-  Completed: "text-emerald-800 dark:text-emerald-300",
-  Succeeded: "text-emerald-800 dark:text-emerald-300",
-  Ready: "text-emerald-800 dark:text-emerald-300",
-  Running: "text-indigo-800 dark:text-indigo-300",
-  Created: "text-indigo-800 dark:text-indigo-300",
-  Starting: "text-amber-800 dark:text-amber-300",
-  Pending: "text-amber-800 dark:text-amber-300",
-  Provisioning: "text-amber-800 dark:text-amber-300",
-  "Needs attention": "text-amber-800 dark:text-amber-300",
-  Unavailable: "text-rose-800 dark:text-rose-300",
-  Degraded: "text-rose-800 dark:text-rose-300",
+  Healthy: positive,
+  Operational: positive,
+  Completed: positive,
+  Succeeded: positive,
+  Ready: positive,
+  Running: active,
+  Created: active,
+  Starting: pending,
+  Pending: pending,
+  Provisioning: pending,
+  "Needs attention": pending,
+  Unavailable: error,
+  Degraded: error,
+  Failed: error,
 }
 
 export function StatusBadge({ status }: { status: string }) {
-  return <Badge variant="outline" className={cn("gap-1.5 bg-card text-sm font-medium", tones[status] ?? "text-muted-foreground")}>
+  return <Badge variant="secondary" className={cn("gap-1.5 px-2 py-0.5 text-xs font-medium",
+    tones[status] ?? "bg-muted text-muted-foreground")}>
     <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />{status}
   </Badge>
 }

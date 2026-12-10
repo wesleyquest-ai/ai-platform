@@ -1,6 +1,7 @@
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { App } from "@/app/App"
+import "@fontsource-variable/geist/wght.css"
 import "./index.css"
 
 const preference = localStorage.getItem("portal-theme")
