@@ -208,3 +208,13 @@ class Workspace(BaseModel):
 
 class Workspaces(DemoResponse):
     items: list[Workspace]
+
+
+class MembershipUsage(BaseModel):
+    project_count: int
+    usage: ComputeResources
+    limits: ComputeResources
+
+
+class OverviewUsage(InfrastructureTotals):
+    membership: MembershipUsage | None

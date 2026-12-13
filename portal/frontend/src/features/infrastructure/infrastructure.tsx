@@ -12,6 +12,8 @@ import {
   infrastructureQuery, type ComputeResources, type InfrastructureMetrics, type InfrastructureNode, type UsageGroup,
 } from "./api"
 
+import { metrics, percentage, Utilization } from "./utilization"
+
 const groupLabels: Record<UsageGroup["name"], string> = {
   platform: "Platform services",
   projects: "Projects",
@@ -26,27 +28,35 @@ function ComputeValue({ value, format }: { value: number | null; format: (amount
   return <span className="tabular-nums">{format(value)}</span>
 }
 
-function ResourceCard({ title, description, resources }: {
-  title: string; description: string; resources: ComputeResources
-}) {
-  return (
-    <Card className="gap-4 py-4 shadow-none">
-      <CardHeader className="px-4">
-        <CardTitle><h2>{title}</h2></CardTitle>
-        <CardDescription>{description}</CardDescription>
-      </CardHeader>
-      <CardContent className="mt-auto px-4">
-        <dl className="grid grid-cols-2 gap-3">
-          <div><dt className="text-xs text-muted-foreground">CPU</dt>
-            <dd className="mt-1 text-xl font-semibold"><ComputeValue value={resources.cpu_cores} format={cpuLabel} /></dd>
-          </div>
-          <div><dt className="text-xs text-muted-foreground">Memory</dt>
-            <dd className="mt-1 text-xl font-semibold"><ComputeValue value={resources.memory_bytes} format={memoryLabel} /></dd>
-          </div>
-        </dl>
-      </CardContent>
-    </Card>
-  )
+const groupColors = {
+  platform: "bg-blue-500", projects: "bg-teal-500", system: "bg-amber-500", other: "bg-slate-400",
+}
+
+function Distribution({ groups }: { groups: UsageGroup[] }) {
+  return <Card className="gap-5 p-5 shadow-none">
+    <div>
+      <CardTitle><h2>Resource distribution</h2></CardTitle>
+      <CardDescription className="mt-1">Share of measured container usage by namespace group</CardDescription>
+    </div>
+    {metrics.map(({ key, title }) => {
+      const total = groups.reduce((sum, group) => sum + (group.usage[key] ?? 0), 0)
+      return <div key={key} className="space-y-2.5">
+        <h3 className="text-sm font-medium">{title}</h3>
+        {total > 0 && <div aria-hidden="true" className="flex h-3 overflow-hidden rounded-full">
+          {groups.map(group => <span key={group.name} className={groupColors[group.name]}
+            style={{ width: `${(group.usage[key] ?? 0) / total * 100}%` }} />)}
+        </div>}
+        <ul className="grid gap-2 text-xs text-muted-foreground @md/main:grid-cols-2 @4xl/main:grid-cols-4">
+          {groups.map(({ name, usage }) => <li key={name} className="flex items-center gap-1.5">
+            <span className={`size-2 rounded-full ${groupColors[name]}`} />{groupLabels[name]}
+            <span className="font-medium text-foreground tabular-nums">
+              {usage[key] === null ? "No data" : total ? percentage(usage[key] / total * 100) : "0"}
+            </span>
+          </li>)}
+        </ul>
+      </div>
+    })}
+  </Card>
 }
 
 function Nodes({ nodes }: { nodes: InfrastructureNode[] }) {
@@ -124,14 +134,33 @@ function ClusterMetrics({ data }: { data: InfrastructureMetrics }) {
     ? data.platform_usage
     : data.usage_groups.find(group => group.name === "platform")?.usage ?? missingResources
 
+  const rows = [
+    { name: "Total capacity", value: data.capacity },
+    { name: "Allocatable", value: data.allocatable },
+    { name: "Cluster usage", value: data.usage },
+    { name: "Platform usage", value: platformUsage },
+  ]
   return <>
-    <section aria-label="Cluster and platform summary" className="grid gap-4 @xl/main:grid-cols-2 @5xl/main:grid-cols-4">
-      <ResourceCard title="Cluster capacity" description="Total resources reported by nodes" resources={data.capacity} />
-      <ResourceCard title="Allocatable" description="Total resources assignable to Pods" resources={data.allocatable} />
-      <ResourceCard title="Cluster usage" description="Measured usage of Kubernetes containers" resources={data.usage} />
-      <ResourceCard title="Platform usage" description="Usage of shared platform services" resources={platformUsage} />
+    <section aria-label="Cluster and platform summary" className="grid min-w-0 gap-4 @xl/main:grid-cols-2">
+      {metrics.map(metric => <Card key={metric.key} className="p-5 shadow-none">
+        <Utilization metric={metric} usage={data.usage} limit={data.allocatable} large />
+      </Card>)}
+      <Card className="col-span-full min-w-0 gap-4 overflow-hidden py-5 shadow-none">
+        <CardHeader className="px-5">
+          <CardTitle><h2>Resource summary</h2></CardTitle>
+          <CardDescription>Container usage compared with allocatable capacity · CPU 5m average · Memory working set</CardDescription>
+        </CardHeader>
+        <Table aria-label="Resource summary">
+          <TableHeader><TableRow><TableHead className="pl-5">Resource</TableHead><TableHead>CPU</TableHead><TableHead>Memory</TableHead></TableRow></TableHeader>
+          <TableBody>{rows.map(({ name, value }) => <TableRow key={name}>
+            <TableCell className="pl-5 font-medium whitespace-normal">{name}</TableCell>
+            {metrics.map(metric => <TableCell key={metric.key}><ComputeValue value={value[metric.key]} format={metric.format} /></TableCell>)}
+          </TableRow>)}</TableBody>
+        </Table>
+      </Card>
     </section>
-    {"nodes" in data && <section aria-label="Cluster details" className="grid gap-4">
+    {"nodes" in data && <section aria-label="Cluster details" className="grid min-w-0 gap-4">
+      <Distribution groups={data.usage_groups} />
       <Nodes nodes={data.nodes} />
       <WorkloadUsage groups={data.usage_groups} />
     </section>}

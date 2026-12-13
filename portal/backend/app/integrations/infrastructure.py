@@ -10,6 +10,7 @@ from ..schemas import (
     InfrastructureNode,
     InfrastructureSnapshot,
     InfrastructureUsageGroup,
+    MembershipUsage,
     NamespaceUsage,
     UsageGroupName,
 )
@@ -124,4 +125,45 @@ async def read_snapshot(url: HttpUrl, projects: Set[str], platform: Set[str]) ->
         usage=_total(group.usage for group in usage_groups),
         nodes=nodes,
         usage_groups=usage_groups,
+    )
+
+
+async def membership_usage(
+    snapshot: InfrastructureSnapshot, projects: Set[str], url: HttpUrl
+) -> MembershipUsage:
+    # Use the same evaluation time as the cluster totals. Select only the platform's
+    # namespace-wide quota, never add overlapping scoped quotas.
+    query = (
+        'max by (namespace,resource,type) (kube_resourcequota{resourcequota="project-capacity",'
+        'resource=~"limits[.]cpu|limits[.]memory|pods",type=~"hard|used"})'
+    )
+    async with httpx.AsyncClient(base_url=str(url).rstrip("/") + "/", timeout=5.0) as client:
+        samples = await query_vector(client, query, snapshot.evaluated_at.timestamp())
+    quotas = _index(samples, "namespace", "resource", "type")
+    readings = {
+        row.namespace: row.usage
+        for group in snapshot.usage_groups
+        if group.name == "projects"
+        for row in group.namespaces
+    }
+    usage, limits = [], []
+    for name in projects:
+        reading = readings.get(name, ComputeResources())
+        # Only infer zero when the quota confirms no active pods.
+        if quotas.get((name, "pods", "used")) == 0:
+            reading = ComputeResources(
+                cpu_cores=reading.cpu_cores if reading.cpu_cores is not None else 0,
+                memory_bytes=reading.memory_bytes if reading.memory_bytes is not None else 0,
+            )
+        usage.append(reading)
+        limits.append(
+            ComputeResources(
+                cpu_cores=quotas.get((name, "limits.cpu", "hard")),
+                memory_bytes=quotas.get((name, "limits.memory", "hard")),
+            )
+        )
+    return MembershipUsage(
+        project_count=len(projects),
+        usage=_total(usage, require_all=True),
+        limits=_total(limits, require_all=True),
     )

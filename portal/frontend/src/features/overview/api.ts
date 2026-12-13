@@ -1,3 +1,4 @@
+import type { ComputeResources } from "@/features/infrastructure/api"
 import { apiQuery, type DemoList } from "@/lib/api"
 
 type Resources = {
@@ -11,3 +12,11 @@ type Activity = { id: string; title: string; project: string; kind: string; stat
 export const resourcesQuery = apiQuery<Resources>("/overview/resources")
 export const servicesQuery = apiQuery<DemoList<Service>>("/overview/services")
 export const activitiesQuery = apiQuery<DemoList<Activity>>("/overview/activities")
+
+export const overviewUsageQuery = apiQuery<{
+  status: "live"
+  evaluated_at: string
+  usage: ComputeResources
+  allocatable: ComputeResources
+  membership: { project_count: number; usage: ComputeResources; limits: ComputeResources } | null
+} | { status: "disabled" }>("/overview/usage")

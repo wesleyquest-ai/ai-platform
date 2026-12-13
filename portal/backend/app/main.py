@@ -17,12 +17,15 @@ from .auth import Authentication, OIDCSettings, Principal
 from .integrations import infrastructure, kubernetes, prometheus
 from .schemas import (
     Activities,
+    ComputeResources,
     Health,
     InfrastructureDisabled,
     InfrastructureSnapshot,
     InfrastructureSummary,
     KubernetesProjectDetail,
     KubernetesProjects,
+    MembershipUsage,
+    OverviewUsage,
     ProjectDetail,
     Projects,
     ProjectUsage,
@@ -125,6 +128,33 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(
                 status_code=503, detail="Infrastructure metrics are temporarily unavailable."
             ) from exc
+
+    @api.get("/overview/usage")
+    async def overview_usage(user: Viewer) -> OverviewUsage | InfrastructureDisabled:
+        snapshot = await read_infrastructure()
+        if isinstance(snapshot, InfrastructureDisabled):
+            return snapshot
+        membership = None
+        if user is not None and settings.kubernetes_mode != "demo":
+            projects = settings.kubernetes_namespaces.intersection(user.projects)
+            if not projects:
+                membership = MembershipUsage(
+                    project_count=0, usage=ComputeResources(), limits=ComputeResources()
+                )
+            elif settings.prometheus_url:
+                try:
+                    membership = await infrastructure.membership_usage(
+                        snapshot, projects, settings.prometheus_url
+                    )
+                except (httpx.HTTPError, ValueError) as exc:
+                    logger.warning("Project quota metrics unavailable (%s)", type(exc).__name__)
+        return OverviewUsage(
+            evaluated_at=snapshot.evaluated_at,
+            capacity=snapshot.capacity,
+            allocatable=snapshot.allocatable,
+            usage=snapshot.usage,
+            membership=membership,
+        )
 
     @api.get("/infrastructure")
     async def infrastructure_snapshot(user: Viewer) -> InfrastructureSnapshot | InfrastructureDisabled:

@@ -135,3 +135,73 @@ def test_invalid_oidc_configuration_and_unsolicited_callback():
     result = client.get(f"{API}/auth/callback?code=unexpected", follow_redirects=False)
     assert result.headers["location"] == "/?auth=failed"
     assert client.get(f"{API}/auth/session").json()["status"] == "signed_out"
+
+
+def test_overview_uses_memberships_even_for_admins(monkeypatch):
+    from app.integrations.prometheus import PrometheusSample
+    from app.schemas import NamespaceUsage
+
+    totals = ComputeResources(cpu_cores=10, memory_bytes=100)
+    snapshot = InfrastructureSnapshot(
+        evaluated_at=datetime.now(UTC),
+        capacity=totals,
+        allocatable=totals,
+        usage=totals,
+        nodes=[],
+        usage_groups=[
+            InfrastructureUsageGroup(
+                name="projects",
+                usage=totals,
+                namespaces=[
+                    NamespaceUsage(
+                        namespace="project-a", usage=ComputeResources(cpu_cores=1, memory_bytes=20)
+                    ),
+                    NamespaceUsage(
+                        namespace="project-b", usage=ComputeResources(cpu_cores=9, memory_bytes=80)
+                    ),
+                ],
+            )
+        ],
+    )
+    monkeypatch.setattr(infrastructure, "read_snapshot", AsyncMock(return_value=snapshot))
+    samples = [
+        PrometheusSample(metric={"namespace": name, "resource": resource, "type": kind}, value=(1, value))
+        for name, resource, kind, value in [
+            ("project-a", "limits.cpu", "hard", "2"),
+            ("project-a", "limits.memory", "hard", "40"),
+            ("project-b", "limits.cpu", "hard", "10"),
+        ]
+    ]
+    monkeypatch.setattr(infrastructure, "query_vector", AsyncMock(return_value=samples))
+    client = TestClient(
+        configured_app(
+            infrastructure_enabled=True,
+            prometheus_url="http://prometheus.test",
+            kubernetes_mode="in-cluster",
+        ),
+        base_url=ORIGIN,
+    )
+    url = f"{API}/overview/usage"
+    assert client.get(url).status_code == 401
+    sign_in(client, ["/platform-admin"])
+    assert client.get(url).json()["membership"]["project_count"] == 0
+    sign_in(client, ["/platform-admin", "/projects/project-a", "/projects/not-configured"])
+    result = client.get(url).json()
+    assert "usage_groups" not in result and "nodes" not in result
+    assert result["membership"] == {
+        "project_count": 1,
+        "usage": {"cpu_cores": 1, "memory_bytes": 20},
+        "limits": {"cpu_cores": 2, "memory_bytes": 40},
+    }
+    sign_in(client, ["/projects/project-a", "/projects/project-b"])
+    both = client.get(url).json()["membership"]
+    assert both["limits"] == {"cpu_cores": 12, "memory_bytes": None}
+    assert both["usage"] == totals.model_dump()
+    snapshot.usage_groups[0].namespaces.pop()
+    assert client.get(url).json()["membership"]["usage"]["cpu_cores"] is None
+    samples.append(
+        PrometheusSample(
+            metric={"namespace": "project-b", "resource": "pods", "type": "used"}, value=(1, "0")
+        )
+    )
+    assert client.get(url).json()["membership"]["usage"]["cpu_cores"] == 1

@@ -1,6 +1,18 @@
 # AI Platform Portal
 
-A read-only preview of the AI Platform console. Overview shows project status and a summary of cluster usage. Projects opens the project's development environment with its Pod status, quotas, and usage. Infrastructure shows cluster and shared platform service usage, with node and namespace details for administrators. FastAPI serves demo data by default. Live project and infrastructure data require Kubernetes and Prometheus configuration.
+A read-only preview of the AI Platform console. Overview shows project status and cluster usage and the combined usage of assigned projects. Projects opens the project's development environment with its Pod status, quotas, and usage. Infrastructure shows cluster and shared platform service usage, with node and namespace details for administrators. FastAPI serves demo data by default. Live project and infrastructure data require Kubernetes and Prometheus configuration.
+
+## Overview metrics
+
+With live project and infrastructure metrics enabled, `GET /api/v1/overview/usage` reports
+container usage against allocatable resources across all nodes. My resource usage covers
+configured projects in the signed-in user's Keycloak project groups, including for administrators.
+It includes all workloads in those projects. Each project's quota still applies independently.
+
+Check `kube_resourcequota{resourcequota="project-capacity",type="hard"}` in Prometheus
+for `limits.cpu` and `limits.memory` per namespace. A missing limit or reading in any
+assigned project suppresses that metric's percentage. A zero used Pod count in the same
+quota permits missing usage to count as zero. Measured five-minute CPU averages are preserved.
 
 ## Preview with Docker Compose
 

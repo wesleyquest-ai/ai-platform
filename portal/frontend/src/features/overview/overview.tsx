@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { ArrowRight, ArrowUpRight } from "lucide-react"
+import { ArrowRight, ArrowUpRight, RefreshCw } from "lucide-react"
 import { Link } from "react-router"
 import { EmptyState, ErrorState, LoadingState } from "@/components/common/feedback"
 import { PageHeading } from "@/components/common/page-heading"
@@ -7,17 +7,17 @@ import { StatusBadge } from "@/components/common/status-badge"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { metrics, Utilization } from "../infrastructure/utilization"
 import { projectsQuery } from "@/features/projects/api"
 import { ProjectTable } from "@/features/projects/projects"
-import { activitiesQuery, servicesQuery } from "./api"
-import { CapacityPanel, ResourceTrend } from "./resource-panel"
+import { activitiesQuery, overviewUsageQuery, servicesQuery } from "./api"
+import { ResourceTrend } from "./resource-panel"
 
 const activityTime = new Intl.DateTimeFormat("en", {
   month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC", hour12: false,
 })
 
-function OverviewProjects() {
-  const query = useQuery(projectsQuery)
+function OverviewProjects({ query }: { query: ReturnType<typeof useProjects> }) {
   const projectCount = query.data?.items.length
 
   return <Card className="min-w-0 gap-0 overflow-hidden py-0 shadow-none">
@@ -35,7 +35,7 @@ function OverviewProjects() {
       </CardAction>
     </CardHeader>
     {query.isPending && <LoadingState />}
-    {query.isError && <ErrorState error={query.error} retry={() => void query.refetch()} />}
+    {query.isError && !query.data && <ErrorState error={query.error} retry={() => void query.refetch()} />}
     {query.data && <ProjectTable projects={query.data} preview />}
   </Card>
 }
@@ -49,7 +49,7 @@ function RecentActivity() {
       {query.data?.demo && <CardAction><Badge variant="outline">Demo data</Badge></CardAction>}
     </CardHeader>
     {query.isPending && <LoadingState />}
-    {query.isError && <ErrorState error={query.error} retry={() => void query.refetch()} />}
+    {query.isError && !query.data && <ErrorState error={query.error} retry={() => void query.refetch()} />}
     {query.data?.items.length === 0 && <EmptyState message="No recent activity." />}
     <CardContent className="px-4 sm:px-5">
       <ul className="divide-y">
@@ -76,7 +76,7 @@ function PlatformServices() {
       {query.data?.demo && <CardAction><Badge variant="outline">Demo data</Badge></CardAction>}
     </CardHeader>
     {query.isPending && <LoadingState />}
-    {query.isError && <ErrorState error={query.error} retry={() => void query.refetch()} />}
+    {query.isError && !query.data && <ErrorState error={query.error} retry={() => void query.refetch()} />}
     {query.data?.items.length === 0 && <EmptyState message="No services available." />}
     <CardContent className="p-3 sm:p-4">
       <ul className="grid gap-2 @xl/main:grid-cols-2 @4xl/main:grid-cols-3">
@@ -95,17 +95,72 @@ function PlatformServices() {
   </Card>
 }
 
+function useProjects() {
+  return useQuery({ ...projectsQuery, refetchInterval: 30_000 })
+}
+
 export function Overview() {
+  const projects = useProjects()
+  const items = projects.data?.items
+  const usage = useQuery({
+    ...overviewUsageQuery,
+    enabled: projects.data?.demo === false,
+    refetchInterval: query => query.state.data?.status === "disabled" ? false : 30_000,
+  })
+  const data = usage.data?.status === "live" ? usage.data : null
+  const mine = data?.membership
+  const busy = projects.isFetching || usage.isFetching
+  function refresh() {
+    void projects.refetch()
+    if (projects.data?.demo === false) void usage.refetch()
+  }
+
   return <>
-    <PageHeading title="Overview" description="Project health and cluster resources" demo={false} />
-    <div className="grid items-start gap-4 @3xl/main:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-      <OverviewProjects />
-      <CapacityPanel />
-    </div>
-    <div className="grid items-start gap-4 @3xl/main:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-      <ResourceTrend />
-      <RecentActivity />
-    </div>
-    <PlatformServices />
+    <PageHeading title="Overview" description="Project health and resource usage" demo={!!projects.data?.demo}
+      action={<Button variant="outline" onClick={refresh} disabled={busy}>
+        <RefreshCw className={busy ? "animate-spin motion-reduce:animate-none" : undefined} />Refresh
+      </Button>} />
+    {(projects.isRefetchError || usage.isRefetchError) &&
+      <p role="status" className="text-sm text-destructive">Refresh failed. Some values may be out of date.</p>}
+    {items && <section aria-label="Project summary" className="grid grid-cols-3 gap-2 sm:gap-4">
+      {[
+        { title: "Projects", count: items.length },
+        { title: "Needs attention", count: items.filter(p => ["Unavailable", "Needs attention", "Provisioning"].includes(p.status)).length },
+        { title: "No workloads", count: items.filter(p => p.status === "No workloads").length },
+      ].map(({ title, count }) => <Card key={title} className="justify-between gap-2 p-3 shadow-none sm:p-5">
+        <span className="text-xs font-medium text-muted-foreground sm:text-sm">{title}</span>
+        <strong className={`text-2xl font-semibold tracking-tight sm:text-3xl ${title === "Needs attention" && count ? "text-amber-600" : ""}`}>{count}</strong>
+      </Card>)}
+    </section>}
+    <OverviewProjects query={projects} />
+    {projects.data?.demo === false && usage.isPending && <LoadingState />}
+    {usage.isError && !usage.data && <ErrorState error={usage.error} retry={refresh} />}
+    {usage.data?.status === "disabled" && <EmptyState message="Live usage metrics are disabled." />}
+    {data && <>
+      <section aria-label="Resource usage" className="grid gap-4 @2xl/main:grid-cols-2">
+        {[
+          { title: "Cluster usage", path: "/infrastructure", description: "All containers / allocatable across nodes", values: data, limit: data.allocatable },
+          { title: "My resource usage", path: "/projects", description: "Member projects / combined quota limits", values: mine, limit: mine?.limits },
+        ].map(({ title, path, description, values, limit }) => <Card key={title} className="gap-5 p-5 shadow-none">
+          <div>
+            <h2 className="font-semibold"><Link className="focus-ring flex items-center justify-between hover:underline" to={path}>
+              {title}<ArrowUpRight className="size-4 text-muted-foreground" />
+            </Link></h2>
+            <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+          </div>
+          {!values || !limit ? <EmptyState message="Project metrics unavailable." />
+            : "project_count" in values && !values.project_count ? <EmptyState message="No assigned projects." />
+            : metrics.map(metric => <Utilization key={metric.key} metric={metric} usage={values.usage} limit={limit} />)}
+        </Card>)}
+      </section>
+      <p className="text-xs text-muted-foreground">CPU 5m average · Memory working set · Evaluated {new Date(data.evaluated_at).toLocaleString("en")} · Refreshes every 30s while visible</p>
+    </>}
+    {projects.data?.demo && <>
+      <div className="grid items-start gap-4 @3xl/main:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <ResourceTrend />
+        <RecentActivity />
+      </div>
+      <PlatformServices />
+    </>}
   </>
 }

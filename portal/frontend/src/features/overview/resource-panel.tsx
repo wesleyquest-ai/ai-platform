@@ -1,15 +1,11 @@
 import { useQuery } from "@tanstack/react-query"
-import { ArrowUpRight, Cpu, MemoryStick } from "lucide-react"
 import { useState } from "react"
-import { Link } from "react-router"
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts"
 import { EmptyState, ErrorState, LoadingState } from "@/components/common/feedback"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart"
 import { Badge } from "@/components/ui/badge"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { infrastructureQuery } from "@/features/infrastructure/api"
-import { cpuLabel, memoryLabel } from "@/lib/format-compute"
 import { resourcesQuery } from "./api"
 
 const chartConfig = {
@@ -71,48 +67,6 @@ export function ResourceTrend() {
           </AreaChart>
         </ChartContainer>
       </>)}
-    </CardContent>
-  </Card>
-}
-
-export function CapacityPanel() {
-  const resources = useQuery(infrastructureQuery(true))
-  const snapshot = resources.data?.status === "live" ? resources.data : null
-  const metrics = snapshot && [
-    { label: "CPU", icon: Cpu, usage: snapshot.usage.cpu_cores, allocatable: snapshot.allocatable.cpu_cores, format: cpuLabel },
-    { label: "Memory", icon: MemoryStick, usage: snapshot.usage.memory_bytes, allocatable: snapshot.allocatable.memory_bytes, format: memoryLabel },
-  ]
-
-  return <Card className="min-w-0 gap-0 overflow-hidden py-0 shadow-none">
-    <CardHeader className="gap-1.5 border-b px-4 pt-4 [.border-b]:pb-4 sm:px-5">
-      <CardTitle><h2>Cluster usage</h2></CardTitle>
-      <CardDescription>Measured container usage against allocatable resources</CardDescription>
-      <CardAction><Link to="/infrastructure"
-        className="focus-ring inline-flex items-center gap-1 rounded-sm text-xs font-medium text-primary hover:underline">
-        Infrastructure <ArrowUpRight className="size-3.5" aria-hidden="true" />
-      </Link></CardAction>
-    </CardHeader>
-    <CardContent className="px-4 pb-2 sm:px-5">
-      {resources.isPending && <LoadingState />}
-      {resources.isError && <ErrorState error={resources.error} retry={() => void resources.refetch()} />}
-      {resources.data?.status === "disabled" && <EmptyState message="Live cluster metrics are disabled." />}
-      {!resources.isError && metrics?.map(({ label, icon: Icon, usage, allocatable, format }) =>
-        <div key={label} className="space-y-2 border-b py-3 last:border-0">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-            <span className="flex items-center gap-2 font-medium">
-              <Icon className="size-4 text-muted-foreground" aria-hidden="true" />{label}
-            </span>
-            <span className="text-muted-foreground tabular-nums">
-              {usage === null || allocatable === null ? "No data" : <>
-                <strong className="font-semibold text-foreground">{format(usage)}</strong> / {format(allocatable)}
-              </>}
-            </span>
-          </div>
-          {usage !== null && allocatable !== null && allocatable > 0 && <progress
-            aria-label={`${label} usage against allocatable resources`}
-            className="capacity-progress" value={Math.min(usage, allocatable)} max={allocatable} />}
-        </div>
-      )}
     </CardContent>
   </Card>
 }
