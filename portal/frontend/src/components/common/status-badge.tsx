@@ -21,6 +21,7 @@ const tones: Record<string, string> = {
   Unavailable: error,
   Degraded: error,
   Failed: error,
+  "Not Ready": error,
 }
 
 export function StatusBadge({ status }: { status: string }) {

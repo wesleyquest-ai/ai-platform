@@ -13,13 +13,14 @@ from ..schemas import ProjectUsage, UsageReading
 logger = logging.getLogger(__name__)
 
 
-class _Sample(BaseModel):
+class PrometheusSample(BaseModel):
+    metric: dict[str, str] = {}
     value: tuple[float, str]
 
 
 class _Vector(BaseModel):
     resultType: Literal["vector"]
-    result: list[_Sample]
+    result: list[PrometheusSample]
 
 
 class _Response(BaseModel):
@@ -29,32 +30,46 @@ class _Response(BaseModel):
 
 
 def usage_queries(namespace: str) -> tuple[str, str]:
+    cpu, memory = workload_usage_expressions(f"namespace={json.dumps(namespace)}")
+    return f"sum({cpu})", f"sum({memory})"
+
+
+def workload_usage_expressions(namespace_matcher: str) -> tuple[str, str]:
     selector = (
-        f'namespace={json.dumps(namespace)},job="kubelet",metrics_path="/metrics/cadvisor",'
+        f'{namespace_matcher},job="kubelet",metrics_path="/metrics/cadvisor",'
         'pod!="",container!="",container!="POD"'
     )
     # Deduplicate repeated scrapes while preserving per-CPU series when present.
     cpu_rate = f"rate(container_cpu_usage_seconds_total{{{selector}}}[5m])"
-    cpu = f"sum(max by (namespace,pod,container,cpu) ({cpu_rate}))"
-    memory = f"sum(max by (namespace,pod,container) (container_memory_working_set_bytes{{{selector}}}))"
+    cpu = f"max by (namespace,pod,container,cpu) ({cpu_rate})"
+    memory = f"max by (namespace,pod,container) (container_memory_working_set_bytes{{{selector}}})"
     return cpu, memory
+
+
+async def query_vector(client: httpx.AsyncClient, query: str, timestamp: float) -> list[PrometheusSample]:
+    response = await client.get("api/v1/query", params={"query": query, "time": timestamp, "timeout": "3s"})
+    response.raise_for_status()
+    payload = _Response.model_validate_json(response.content)
+    if payload.warnings:
+        raise ValueError("Prometheus returned incomplete results")
+    return payload.data.result
+
+
+def sample_value(sample: PrometheusSample) -> float:
+    value = float(sample.value[1])
+    if not math.isfinite(value) or value < 0:
+        raise ValueError("Invalid metric value")
+    return value
 
 
 async def _read_metric(client: httpx.AsyncClient, query: str, timestamp: float) -> UsageReading:
     try:
-        response = await client.get(
-            "api/v1/query", params={"query": query, "time": timestamp, "timeout": "3s"}
-        )
-        response.raise_for_status()
-        payload = _Response.model_validate_json(response.content)
-        if payload.warnings or len(payload.data.result) > 1:
+        samples = await query_vector(client, query, timestamp)
+        if len(samples) > 1:
             raise ValueError("Unexpected Prometheus metric result")
-        if not payload.data.result:
+        if not samples:
             return UsageReading(status="no_data")
-        value = float(payload.data.result[0].value[1])
-        if not math.isfinite(value) or value < 0:
-            raise ValueError("Invalid metric value")
-        return UsageReading(status="available", value=value)
+        return UsageReading(status="available", value=sample_value(samples[0]))
     except (httpx.HTTPError, ValueError) as exc:
         logger.warning("Prometheus usage query failed (%s)", type(exc).__name__)
         return UsageReading(status="unavailable")

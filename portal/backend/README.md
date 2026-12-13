@@ -37,10 +37,8 @@ quotas can overlap. The quota table shows Kubernetes quota consumption. Configur
 CPU and memory in the Actual usage card.
 
 For future in-cluster use, set `PORTAL_KUBERNETES_MODE=in-cluster` and bind the
-backend Pod's service account to the same namespaced permissions. Overview, Workspaces,
-and demo project details outside the configured namespaces continue serving demo data.
-A Kubernetes connection or authorization failure returns an error to the page. Limit this
-preview to authorized operators while portal authentication is pending.
+backend Pod's service account to the same namespaced permissions. Overview and Workspaces
+continue serving demo data. Limit unauthenticated live previews to authorized operators.
 
 
 ## Read project usage from Prometheus
@@ -67,3 +65,35 @@ as instant queries at the card's evaluation time.
 An empty namespace shows `No workloads`. Missing samples and upstream query errors
 show `Unavailable` with separate explanations. Missing or failed metrics leave Pod
 status and ResourceQuota available.
+
+## Read cluster infrastructure metrics
+
+Infrastructure reports node readiness, total capacity, and allocatable CPU and memory
+from kube-state-metrics. Workload usage comes from kubelet cAdvisor and is grouped by
+namespace. The snapshot uses a single evaluation time for all queries. CPU is averaged
+over five minutes, and memory is the latest working set.
+
+Set `PORTAL_INFRASTRUCTURE_ENABLED=true` and `PORTAL_PROMETHEUS_URL` on an OIDC-enabled
+deployment or an operator-only preview. `PORTAL_INFRASTRUCTURE_PLATFORM_NAMESPACES` sets the Platform
+group, and `PORTAL_KUBERNETES_NAMESPACES` sets the Projects group. The API groups
+`kube-system` as System and other measured namespaces as Other.
+
+To verify, compare `GET /api/v1/infrastructure` with `kubectl get nodes -o json` and with
+the namespace-level cAdvisor CPU and memory queries in Prometheus at the response's
+`evaluated_at` timestamp. Compare `status.capacity` and `status.allocatable` separately.
+The workload figures cover measured Kubernetes containers. Host processes outside
+Kubernetes and Pod requests are outside this snapshot.
+
+## Authentication and project access
+
+Set all four OIDC variables from [the environment template](.env.example) to require sign-in. Use a confidential OIDC client with Authorization Code flow and PKCE S256. The backend validates the ID token and uses the full group paths in its `groups` claim.
+
+| Group path | Access |
+| --- | --- |
+| `/projects/<project-id>` | Assigned project details, usage, and project-scoped lists |
+| `/platform-admin` | All configured projects and detailed Infrastructure metrics |
+| Any signed-in user | Cluster totals and combined shared platform service usage |
+
+The UI and API share an origin. The browser receives an opaque HttpOnly cookie, marked Secure on HTTPS. The server-side session expires after 30 minutes and group changes take effect at the next sign-in. Sign-out revokes the portal session and uses the provider's end-session endpoint when it is advertised.
+
+For loopback development, FastAPI can store sessions in memory. Restarting that process ends those sessions. For a multi-replica deployment, set `PORTAL_SESSION_REDIS_URL` on each replica to the same private Redis 6.2 or newer service using a backend secret. Redis stores both the short-lived login transaction and the portal session, so a callback can reach any replica. FastAPI requires this setting for a non-loopback origin and returns HTTP 503 if the session store is unavailable. Use HTTPS for the portal and issuer outside loopback. If using a private CA, configure trust in the backend and browser.

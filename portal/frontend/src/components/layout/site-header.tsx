@@ -1,14 +1,18 @@
-import { Moon, Sun } from "lucide-react"
+import { useMutation } from "@tanstack/react-query"
+import { CircleUserRound, Moon, Sun } from "lucide-react"
 import { useState } from "react"
 import { Link, useLocation, useMatch } from "react-router"
 import { navigation } from "@/config/navigation"
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb"
 import { Button } from "@/components/ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger } from "@/components/ui/sidebar"
+import { signOut, type PortalUser } from "@/features/auth/api"
 
-export function SiteHeader() {
+export function SiteHeader({ user }: { user: PortalUser | null }) {
   const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"))
+  const logout = useMutation({ mutationFn: signOut })
   const { pathname } = useLocation()
   const projectId = useMatch("/projects/:projectId")?.params.projectId
   const section = navigation.flatMap(group => group.items)
@@ -38,6 +42,16 @@ export function SiteHeader() {
       <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" onClick={toggleTheme} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}>
         {dark ? <Sun /> : <Moon />}
       </Button>
+      {logout.isError && <span role="alert" className="text-xs text-destructive">Sign-out failed</span>}
+      {user && <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon" className="size-8" aria-label="Account"><CircleUserRound /></Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuLabel>{user.name}</DropdownMenuLabel>
+          <DropdownMenuItem disabled={logout.isPending} onSelect={() => logout.mutate()}>Sign out</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>}
     </header>
   )
 }

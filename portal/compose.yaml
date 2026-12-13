@@ -6,6 +6,11 @@ services:
     environment:
       - PORTAL_REGISTRY_NAME
       - PORTAL_SERVICE_URLS
+      - PORTAL_OIDC_ISSUER
+      - PORTAL_OIDC_CLIENT_ID
+      - PORTAL_OIDC_CLIENT_SECRET
+      - PORTAL_ORIGIN
+      - PORTAL_SESSION_REDIS_URL
     healthcheck:
       test:
         - CMD

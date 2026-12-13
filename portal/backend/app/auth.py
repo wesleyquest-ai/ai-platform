@@ -1,0 +1,304 @@
+import logging
+import re
+from collections import OrderedDict
+from collections.abc import Mapping
+from hashlib import sha256
+from secrets import token_urlsafe
+from time import monotonic
+from typing import Generic, Literal, TypeVar
+from urllib.parse import urlencode, urlsplit
+
+import httpx
+from authlib.integrations.base_client import OAuthError
+from authlib.integrations.starlette_client import OAuth
+from authlib.oidc.core import UserInfo
+from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.responses import RedirectResponse
+from joserfc.errors import JoseError
+from pydantic import BaseModel, HttpUrl, RedisDsn, SecretStr, TypeAdapter, ValidationError, model_validator
+from redis.asyncio import Redis
+
+logger = logging.getLogger(__name__)
+AUTH_PATH = "/api/v1/auth"
+CALLBACK_PATH = f"{AUTH_PATH}/callback"
+SESSION_TTL = 1800
+LOGIN_TTL = 300
+AUTH_HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+OIDC_ERRORS = (OAuthError, JoseError, httpx.HTTPError, ValueError, RuntimeError)
+PROJECT_GROUP = re.compile(r"/projects/([a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?)")
+
+LOOPBACK = {"localhost", "127.0.0.1", "::1", "[::1]"}
+SESSION_ID = re.compile(r"[A-Za-z0-9_-]{43}")
+
+T = TypeVar("T")
+
+
+class ExpiringStore(Generic[T]):
+    """Process-local storage for development."""
+
+    def __init__(self, ttl: int, capacity: int):
+        self.ttl = ttl
+        self.capacity = capacity
+        self.entries: OrderedDict[str, tuple[float, T]] = OrderedDict()
+
+    async def add(self, value: T) -> str:
+        now = monotonic()
+        while self.entries and next(iter(self.entries.values()))[0] <= now:
+            self.entries.popitem(last=False)
+        if len(self.entries) >= self.capacity:
+            self.entries.popitem(last=False)
+        key = token_urlsafe(32)
+        self.entries[key] = (now + self.ttl, value)
+        return key
+
+    async def get(self, key: str, *, consume: bool = False) -> T | None:
+        entry = self.entries.get(key)
+        if entry is None:
+            return None
+        expires, value = entry
+        if consume or expires <= monotonic():
+            self.entries.pop(key)
+        return value if expires > monotonic() else None
+
+
+class RedisStore(Generic[T]):
+    def __init__(self, client: Redis, prefix: str, ttl: int, schema: TypeAdapter[T]):
+        self.client = client
+        self.prefix = prefix
+        self.ttl = ttl
+        self.schema = schema
+
+    async def add(self, value: T) -> str:
+        token = token_urlsafe(32)
+        await self.client.set(self.prefix + token, self.schema.dump_json(value), ex=self.ttl)
+        return token
+
+    async def get(self, key: str, *, consume: bool = False) -> T | None:
+        if not SESSION_ID.fullmatch(key):
+            return None
+        key = self.prefix + key
+        raw = await (self.client.getdel(key) if consume else self.client.get(key))
+        return self.schema.validate_json(raw) if raw is not None else None
+
+
+class OIDCSettings(BaseModel):
+    oidc_issuer: HttpUrl | None = None
+    oidc_client_id: str | None = None
+    oidc_client_secret: SecretStr | None = None
+    origin: HttpUrl | None = None
+    session_redis_url: SecretStr | None = None
+
+    @model_validator(mode="after")
+    def validate_oidc(self):
+        fields = (self.oidc_issuer, self.oidc_client_id, self.oidc_client_secret, self.origin)
+        if any(field is not None for field in fields) and not all(fields):
+            raise ValueError("OIDC requires issuer, client ID, client secret, and portal origin.")
+        for url in (self.oidc_issuer, self.origin):
+            if url is None:
+                continue
+            parts = urlsplit(str(url))
+            if (
+                parts.username is not None
+                or parts.query
+                or parts.fragment
+                or (parts.scheme == "http" and parts.hostname not in LOOPBACK)
+            ):
+                raise ValueError("OIDC URLs must use HTTPS or loopback HTTP with no user info or query.")
+        if self.origin and self.origin.path != "/":
+            raise ValueError("The portal origin must contain only the scheme, host and optional port.")
+        if self.origin and self.origin.host not in LOOPBACK and not self.session_redis_url:
+            raise ValueError("A shared session Redis URL is required for a non-loopback portal origin.")
+        if self.session_redis_url:
+            try:
+                RedisDsn(self.session_redis_url.get_secret_value())
+            except ValidationError:
+                raise ValueError("The session store URL must be a Redis DSN.") from None
+        return self
+
+
+class Principal(BaseModel):
+    id: str
+    name: str
+    admin: bool
+    projects: list[str]
+
+    @classmethod
+    def from_claims(cls, claims: Mapping) -> "Principal":
+        subject = claims.get("sub")
+        if not isinstance(subject, str) or not subject:
+            raise ValueError("The identity has no subject.")
+        name = next(
+            (
+                value
+                for key in ("name", "preferred_username")
+                if isinstance(value := claims.get(key), str) and value.strip()
+            ),
+            subject,
+        )
+        groups = claims.get("groups")
+        paths = {group for group in groups if isinstance(group, str)} if isinstance(groups, list) else set()
+        return cls(
+            id=subject,
+            name=name,
+            admin="/platform-admin" in paths,
+            projects=sorted(match[1] for path in paths if (match := PROJECT_GROUP.fullmatch(path))),
+        )
+
+    def can_read(self, project: str) -> bool:
+        return self.admin or project in self.projects
+
+
+class SessionStatus(BaseModel):
+    status: Literal["disabled", "signed_out", "authenticated"]
+    user: Principal | None = None
+
+
+class Authentication:
+    def __init__(self, settings: OIDCSettings):
+        self.client = None
+        self.origin = ""
+        self.issuer = ""
+        self.secure = False
+        self.client_id = settings.oidc_client_id
+        self.redis: Redis | None = None
+        self.sessions: ExpiringStore[Principal] | RedisStore[Principal] = ExpiringStore(SESSION_TTL, 2048)
+        self.logins: ExpiringStore[dict] | RedisStore[dict] = ExpiringStore(LOGIN_TTL, 512)
+        if settings.oidc_issuer and settings.origin and settings.oidc_client_secret:
+            self.origin = str(settings.origin).rstrip("/")
+            self.issuer = str(settings.oidc_issuer).rstrip("/")
+            self.secure = settings.origin.scheme == "https"
+            self.client = OAuth().register(
+                "portal",
+                client_id=self.client_id,
+                client_secret=settings.oidc_client_secret.get_secret_value(),
+                server_metadata_url=f"{self.issuer}/.well-known/openid-configuration",
+                client_kwargs={"scope": "openid profile", "code_challenge_method": "S256", "timeout": 5},
+            )
+            if settings.session_redis_url:
+                self.redis = Redis.from_url(
+                    settings.session_redis_url.get_secret_value(),
+                    socket_connect_timeout=2,
+                    socket_timeout=2,
+                    protocol=2,
+                )
+                scope = sha256(f"{self.origin} {self.issuer} {self.client_id}".encode()).hexdigest()
+                self.sessions = RedisStore(
+                    self.redis, f"portal:{scope}:session:", SESSION_TTL, TypeAdapter(Principal)
+                )
+                self.logins = RedisStore(self.redis, f"portal:{scope}:login:", LOGIN_TTL, TypeAdapter(dict))
+        prefix = "__Host-" if self.secure else ""
+        self.session_cookie = f"{prefix}portal_session"
+        self.login_cookie = f"{prefix}portal_login"
+
+    async def user(self, request: Request) -> Principal | None:
+        return await self.sessions.get(request.cookies.get(self.session_cookie, ""))
+
+    async def require_user(self, request: Request) -> Principal | None:
+        user = await self.user(request)
+        if self.client is not None and user is None:
+            raise HTTPException(401, "Sign in to continue.", headers=AUTH_HEADERS)
+        return user
+
+    def set_cookie(self, response: Response, name: str, value: str, ttl: int, *, same_site: str):
+        response.set_cookie(name, value, max_age=ttl, secure=self.secure, httponly=True, samesite=same_site)
+
+    def clear_cookie(self, response: Response, name: str, *, same_site: str):
+        self.set_cookie(response, name, "", 0, same_site=same_site)
+
+    def router(self) -> APIRouter:
+        router = APIRouter(prefix=AUTH_PATH)
+
+        @router.get("/session")
+        async def session(request: Request, response: Response) -> SessionStatus:
+            response.headers.update(AUTH_HEADERS)
+            if self.client is None:
+                return SessionStatus(status="disabled")
+            user = await self.user(request)
+            return SessionStatus(status="authenticated" if user else "signed_out", user=user)
+
+        @router.get("/login", include_in_schema=False)
+        async def login(request: Request) -> Response:
+            if self.client is None:
+                raise HTTPException(404, "Sign-in is disabled.", headers=AUTH_HEADERS)
+            request.scope["session"] = {}
+            try:
+                metadata = await self.client.load_server_metadata()
+                if metadata.get("issuer") != self.issuer:
+                    raise ValueError("The configured issuer does not match OIDC discovery.")
+                response = await self.client.authorize_redirect(request, self.origin + CALLBACK_PATH)
+            except OIDC_ERRORS as exc:
+                logger.warning("OIDC sign-in unavailable (%s)", type(exc).__name__)
+                raise HTTPException(
+                    503, "Sign-in is temporarily unavailable.", headers=AUTH_HEADERS
+                ) from exc
+            await self.logins.get(request.cookies.get(self.login_cookie, ""), consume=True)
+            self.set_cookie(
+                response,
+                self.login_cookie,
+                await self.logins.add(request.session),
+                LOGIN_TTL,
+                same_site="lax",
+            )
+            response.headers.update(AUTH_HEADERS)
+            return response
+
+        @router.get("/callback", include_in_schema=False)
+        async def callback(request: Request) -> Response:
+            if self.client is None:
+                raise HTTPException(404, "Sign-in is disabled.", headers=AUTH_HEADERS)
+            pending = await self.logins.get(request.cookies.get(self.login_cookie, ""), consume=True)
+            response = RedirectResponse("/?auth=failed", status_code=303, headers=AUTH_HEADERS)
+            self.clear_cookie(response, self.login_cookie, same_site="lax")
+            if pending is None:
+                return response
+            request.scope["session"] = pending
+            try:
+                metadata = await self.client.load_server_metadata()
+                if metadata.get("issuer") != self.issuer:
+                    raise ValueError("The configured issuer does not match OIDC discovery.")
+                token = await self.client.authorize_access_token(
+                    request, claims_options={"iss": {"essential": True, "value": self.issuer}}, leeway=30
+                )
+                claims = token.get("userinfo")
+                if not isinstance(claims, UserInfo):
+                    raise ValueError("The provider did not return a verified ID token.")
+                principal = Principal.from_claims(claims)
+            except OIDC_ERRORS as exc:
+                logger.info("OIDC callback rejected (%s)", type(exc).__name__)
+                return response
+            await self.sessions.get(request.cookies.get(self.session_cookie, ""), consume=True)
+            self.set_cookie(
+                response,
+                self.session_cookie,
+                await self.sessions.add(principal),
+                SESSION_TTL,
+                same_site="lax",
+            )
+            response.headers["Location"] = "/"
+            return response
+
+        @router.post("/logout")
+        async def logout(request: Request, response: Response) -> dict[str, str]:
+            if self.client is None or request.headers.get("origin") != self.origin:
+                raise HTTPException(403, "Invalid sign-out request.", headers=AUTH_HEADERS)
+            user = await self.sessions.get(request.cookies.get(self.session_cookie, ""), consume=True)
+            await self.logins.get(request.cookies.get(self.login_cookie, ""), consume=True)
+            self.clear_cookie(response, self.session_cookie, same_site="lax")
+            self.clear_cookie(response, self.login_cookie, same_site="lax")
+            response.headers.update(AUTH_HEADERS)
+            if user is None:
+                return {"logout_url": "/"}
+            try:
+                metadata = await self.client.load_server_metadata()
+            except OIDC_ERRORS as exc:
+                logger.warning("OIDC provider sign-out unavailable (%s)", type(exc).__name__)
+                return {"logout_url": "/"}
+            endpoint = metadata.get("end_session_endpoint")
+            if endpoint and metadata.get("issuer") == self.issuer:
+                query = urlencode(
+                    {"client_id": self.client_id, "post_logout_redirect_uri": self.origin + "/"}
+                )
+                return {"logout_url": f"{endpoint}?{query}"}
+            return {"logout_url": "/"}
+
+        return router

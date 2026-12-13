@@ -13,7 +13,7 @@ docker compose ps
 
 Open `http://<server-ip>:18080` from a PC that can reach the Docker host. On the host itself, use http://127.0.0.1:18080. Nginx handles direct links such as `/projects/project-a` and forwards `/api/v1/` to the demo API.
 
-Docker publishes the frontend on the host interfaces. Allow TCP port 18080 on the network path if required. The preview has no sign-in, so limit access to the intended test network or client addresses.
+Docker publishes the frontend on the host interfaces. Allow TCP port 18080 on the network path if required. The preview starts with sign-in disabled, so limit access to the intended test network or client addresses.
 
 If the server already uses port 18080, start with `PORTAL_PORT=18081 docker compose up -d --build --wait` and use the new port in the browser. Stop the preview with `docker compose stop`.
 
@@ -46,6 +46,39 @@ npm run dev
 
 Open http://127.0.0.1:5173. Vite forwards `/api` to http://127.0.0.1:8000. Use `PORTAL_API_TARGET` in `frontend/.env` to override that target. Swagger is available at http://127.0.0.1:8000/docs. The API health check is at `/api/v1/health`.
 
+## Verify sign-in with local Keycloak
+
+From `portal/` on the development machine, run Keycloak on loopback and import the [development realm](dev/keycloak/ai-platform-realm.json). This example uses a disposable instance. Enter a password for its local admin console when prompted.
+
+```bash
+(
+  read -rsp 'Local Keycloak admin password: ' KC_BOOTSTRAP_ADMIN_PASSWORD
+  printf '\n'
+  test -n "$KC_BOOTSTRAP_ADMIN_PASSWORD" || exit 1
+  export KC_BOOTSTRAP_ADMIN_PASSWORD
+  docker run --rm --name portal-keycloak \
+    -p 127.0.0.1:18090:8080 \
+    -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD \
+    --mount "type=bind,source=$PWD/dev/keycloak,target=/opt/keycloak/data/import,readonly" \
+    quay.io/keycloak/keycloak:26.8.2 start-dev --import-realm
+)
+```
+
+1. Open http://127.0.0.1:18090/admin/ and select the `ai-platform` realm. Under **Clients → portal → Credentials**, copy the client secret.
+2. Create separate users, set their passwords under **Credentials**, and join each user to one of `/projects/project-a`, `/projects/project-b`, and `/platform-admin`. A user can join multiple project groups. Group names must match the project IDs used by the portal.
+3. Set these variables in `portal/backend/.env` or export them in the backend terminal. Use the client secret from step 1 and keep the file private.
+
+```dotenv
+PORTAL_ORIGIN=http://127.0.0.1:5173
+PORTAL_OIDC_ISSUER=http://127.0.0.1:18090/realms/ai-platform
+PORTAL_OIDC_CLIENT_ID=portal
+PORTAL_OIDC_CLIENT_SECRET=<client-secret-from-keycloak>
+```
+
+4. Run FastAPI and Vite as shown above. Open http://127.0.0.1:5173, select **Sign in**, and test the project accounts and administrator in separate browser sessions. Each project account sees its assigned projects. When infrastructure metrics are enabled, its Infrastructure page shows cluster totals and total platform usage. The administrator also sees node and namespace details. Sign out from the account menu.
+
+If using Compose with an OIDC provider, the issuer URL must be reachable from both the browser and the backend container. Register the exact portal URL plus `/api/v1/auth/callback` as the valid redirect URI and the portal URL plus `/` as the valid post-logout redirect URI. Use HTTPS outside loopback. OIDC settings and session behavior are described in the [backend README](backend/README.md).
+
 ## Verify
 
 From `frontend/`:
@@ -71,10 +104,10 @@ uv run pytest
 | `frontend/src/app/` | Router and TanStack Query provider |
 | `frontend/src/config/navigation.ts` | Sidebar groups and routes |
 | `frontend/src/components/` | shadcn/ui, dashboard layout, shared components |
-| `frontend/src/features/` | Overview, Projects, Workspaces and their API calls |
+| `frontend/src/features/` | Sign-in, Overview, Projects, Workspaces, Infrastructure and their API calls |
 | `backend/app/` | FastAPI routes, Pydantic schemas and demo data |
 | `backend/tests/` | API contract and behavior checks |
 
 The two Docker images can be deployed independently. For a future Kubernetes deployment, configure the Nginx upstream to point to the FastAPI Service and manage the deployment from the separate GitOps repository.
 
-Authentication, project permissions, persistence, additional Kubernetes views, platform-wide Prometheus metrics, Coder, and application deployment are future work. The organization selector, search, notifications, and user menu are labeled previews. See [frontend notes](frontend/README.md) and [backend settings](backend/README.md).
+Live workspace operations, Coder, and application deployment are future work. See [frontend notes](frontend/README.md) and [backend settings](backend/README.md).

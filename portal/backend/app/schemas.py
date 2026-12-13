@@ -7,6 +7,7 @@ ProjectStatus = Literal["Healthy", "Needs attention", "Provisioning"]
 KubernetesProjectStatus = Literal["Healthy", "Needs attention", "No workloads", "Completed"]
 WorkspaceStatus = Literal["Running", "Stopped", "Starting"]
 ServiceStatus = Literal["Operational", "Degraded", "Not connected"]
+UsageGroupName = Literal["platform", "projects", "system", "other"]
 
 
 class DemoResponse(BaseModel):
@@ -151,6 +152,49 @@ class ProjectUsage(BaseModel):
     evaluated_at: datetime | None = None
     cpu_cores: UsageReading
     memory_bytes: UsageReading
+
+
+class ComputeResources(BaseModel):
+    cpu_cores: float | None = None
+    memory_bytes: float | None = None
+
+
+class InfrastructureNode(BaseModel):
+    name: str
+    ready: bool | None
+    allocatable: ComputeResources
+
+
+class NamespaceUsage(BaseModel):
+    namespace: str
+    usage: ComputeResources
+
+
+class InfrastructureUsageGroup(BaseModel):
+    name: UsageGroupName
+    usage: ComputeResources
+    namespaces: list[NamespaceUsage]
+
+
+class InfrastructureTotals(BaseModel):
+    status: Literal["live"] = "live"
+    evaluated_at: datetime
+    capacity: ComputeResources
+    allocatable: ComputeResources
+    usage: ComputeResources
+
+
+class InfrastructureSnapshot(InfrastructureTotals):
+    nodes: list[InfrastructureNode]
+    usage_groups: list[InfrastructureUsageGroup]
+
+
+class InfrastructureSummary(InfrastructureTotals):
+    platform_usage: ComputeResources
+
+
+class InfrastructureDisabled(BaseModel):
+    status: Literal["disabled"] = "disabled"
 
 
 class Workspace(BaseModel):

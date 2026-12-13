@@ -1,0 +1,122 @@
+from datetime import datetime
+from unittest.mock import AsyncMock
+
+import httpx
+import pytest
+from httpx import ASGITransport, AsyncClient
+
+from app.integrations import infrastructure
+from app.main import Settings, create_app
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+async def test_disabled_infrastructure_does_not_query_prometheus(monkeypatch):
+    read_snapshot = AsyncMock()
+    monkeypatch.setattr(infrastructure, "read_snapshot", read_snapshot)
+    app = create_app(Settings(_env_file=None, prometheus_url="http://prometheus.test"))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/api/v1/infrastructure")
+
+    assert response.json() == {"status": "disabled"}
+    read_snapshot.assert_not_awaited()
+
+
+async def test_infrastructure_groups_namespace_usage_and_preserves_missing_measurements(monkeypatch):
+    requests = []
+
+    def sample(labels, value):
+        return {"metric": labels, "value": [1, str(value)]}
+
+    capacity = [
+        sample({"node": "node-a", "resource": "cpu"}, 8),
+        sample({"node": "node-b", "resource": "cpu"}, 16),
+        sample({"node": "node-b", "resource": "memory"}, 17179869184),
+    ]
+    results = {
+        infrastructure.CAPACITY_QUERY: capacity,
+        infrastructure.ALLOCATABLE_QUERY: [
+            sample({"node": "node-a", "resource": "cpu"}, 7),
+            sample({"node": "node-b", "resource": "cpu"}, 14),
+        ],
+        infrastructure.READY_QUERY: [sample({"node": "node-a"}, 1)],
+        "container_cpu_usage_seconds_total": [
+            sample({"namespace": "monitoring"}, 0.5),
+            sample({"namespace": "project-a"}, 0),
+            sample({"namespace": "kube-system"}, 0.25),
+            sample({"namespace": "experiments"}, 0.125),
+        ],
+        "container_memory_working_set_bytes": [
+            sample({"namespace": "monitoring"}, 100),
+            sample({"namespace": "experiments"}, 40),
+        ],
+    }
+
+    async def get_samples(client, url, *, params):
+        requests.append(params)
+        query = params["query"]
+        if query in results:
+            samples = results[query]
+        else:
+            assert query.startswith("sum by (namespace)")
+            assert 'container!="POD"' in query
+            key = next(key for key in results if key.startswith("container_") and key in query)
+            samples = results[key]
+        return httpx.Response(
+            200,
+            request=httpx.Request("GET", client.base_url.join(url)),
+            json={"status": "success", "data": {"resultType": "vector", "result": samples}},
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", get_samples)
+    settings = Settings(
+        _env_file=None, infrastructure_enabled=True, prometheus_url="http://prometheus.test"
+    )
+    async with AsyncClient(
+        transport=ASGITransport(app=create_app(settings)), base_url="http://test"
+    ) as client:
+        response = await client.request("GET", "/api/v1/infrastructure")
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["status"] == "live"
+    assert {query["time"] for query in requests} == {
+        datetime.fromisoformat(result["evaluated_at"]).timestamp()
+    }
+    assert len(requests) == 5
+    assert result["capacity"] == {"cpu_cores": 24.0, "memory_bytes": None}
+    assert result["allocatable"] == {"cpu_cores": 21.0, "memory_bytes": None}
+    assert result["usage"] == {"cpu_cores": 0.875, "memory_bytes": 140.0}
+    assert [(node["name"], node["ready"]) for node in result["nodes"]] == [
+        ("node-a", True),
+        ("node-b", None),
+    ]
+    groups = {group["name"]: group for group in result["usage_groups"]}
+    assert {group: row["usage"]["cpu_cores"] for group, row in groups.items()} == {
+        "platform": 0.5,
+        "projects": 0.0,
+        "system": 0.25,
+        "other": 0.125,
+    }
+    projects = {item["namespace"]: item["usage"] for item in groups["projects"]["namespaces"]}
+    assert projects["project-a"] == {"cpu_cores": 0.0, "memory_bytes": None}
+    assert projects["project-b"] == {"cpu_cores": None, "memory_bytes": None}
+
+
+async def test_infrastructure_uses_failed_refresh_response_for_upstream_errors(monkeypatch):
+    failure = httpx.ConnectError("connection failed")
+    monkeypatch.setattr(infrastructure, "read_snapshot", AsyncMock(side_effect=failure))
+    settings = Settings(
+        _env_file=None, infrastructure_enabled=True, prometheus_url="http://prometheus.test"
+    )
+
+    async with AsyncClient(
+        transport=ASGITransport(app=create_app(settings)), base_url="http://test"
+    ) as client:
+        response = await client.get("/api/v1/infrastructure")
+    assert response.status_code == 503

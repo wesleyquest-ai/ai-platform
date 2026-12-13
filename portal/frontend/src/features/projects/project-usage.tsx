@@ -1,24 +1,15 @@
 import { useQuery } from "@tanstack/react-query"
 import { ErrorState, LoadingState } from "@/components/common/feedback"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { cpuLabel, memoryLabel } from "@/lib/format-compute"
 import { projectUsageQuery, type UsageReading } from "./api"
 
-const number = new Intl.NumberFormat("en", { maximumSignificantDigits: 3 })
 const date = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "medium" })
 
 const explanations = {
   no_data: "No samples yet",
   unavailable: "Prometheus query failed",
   not_configured: "Prometheus is not configured",
-}
-
-function cpuLabel(cores: number) {
-  return cores < 1 ? `${number.format(cores * 1000)} mCPU` : `${number.format(cores)} cores`
-}
-
-function memoryLabel(bytes: number) {
-  const mib = bytes / 1024 ** 2
-  return mib < 1024 ? `${number.format(mib)} MiB` : `${number.format(mib / 1024)} GiB`
 }
 
 function Metric({ label, reading, format }: {

@@ -22,7 +22,7 @@ export const navigation: { label: string; items: NavigationItem[] }[] = [
     { label: "LLMOps", href: "/llmops", icon: Sparkles, planned: true },
   ] },
   { label: "Operations", items: [
-    { label: "Infrastructure", href: "/infrastructure", icon: Server, planned: true },
+    { label: "Infrastructure", href: "/infrastructure", icon: Server },
     { label: "Monitoring", href: "/monitoring", icon: Activity, planned: true },
     { label: "Administration", href: "/administration", icon: Settings2, planned: true },
   ] },

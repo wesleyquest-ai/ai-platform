@@ -1,0 +1,43 @@
+{
+  "realm": "ai-platform",
+  "enabled": true,
+  "registrationAllowed": false,
+  "groups": [
+    { "name": "platform-admin" },
+    {
+      "name": "projects",
+      "subGroups": [
+        { "name": "project-a" },
+        { "name": "project-b" }
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "portal",
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://127.0.0.1:5173/api/v1/auth/callback"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://127.0.0.1:5173/"
+      },
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "full.path": "true",
+            "claim.name": "groups",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ]
+}
