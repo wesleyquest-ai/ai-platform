@@ -1,26 +1,120 @@
 name: Publish portal images
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - portal/frontend/**
+      - portal/backend/**
   workflow_dispatch:
+    inputs:
+      component:
+        description: Portal component to publish
+        type: choice
+        options: [all, frontend, backend]
+        default: all
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
+  select:
+    name: Select portal components
+    runs-on: ubuntu-latest
+    outputs:
+      components: ${{ steps.select.outputs.components }}
+    steps:
+      - name: Check out the source
+        if: github.event_name == 'push'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Select changed or requested components
+        id: select
+        env:
+          BEFORE: ${{ github.event.before }}
+          COMPONENT: ${{ inputs.component }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+
+          components = ["frontend", "backend"]
+          if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
+              requested = os.environ["COMPONENT"]
+              components = [name for name in components if requested in {"all", name}]
+          else:
+              before = os.environ["BEFORE"]
+              has_previous_commit = subprocess.run(
+                  ["git", "cat-file", "-e", f"{before}^{{commit}}"],
+                  capture_output=True,
+              ).returncode == 0
+              if has_previous_commit:
+                  changes = subprocess.check_output(
+                      ["git", "diff", "--no-renames", "--name-only", "-z",
+                       before, os.environ["GITHUB_SHA"], "--", "portal/frontend/", "portal/backend/"],
+                  ).split(b"\0")
+                  components = [
+                      name for name in components
+                      if any(path.startswith(f"portal/{name}/".encode()) for path in changes)
+                  ]
+
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"components={json.dumps(components)}", file=output)
+          PY
+
   publish:
     name: Publish portal-${{ matrix.component }}
+    needs: select
+    if: needs.select.outputs.components != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
     strategy:
       fail-fast: false
       matrix:
-        component: [frontend, backend]
+        component: ${{ fromJSON(needs.select.outputs.components) }}
     steps:
       - name: Check out the source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Set up Node.js
+        if: matrix.component == 'frontend'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Check the frontend
+        if: matrix.component == 'frontend'
+        working-directory: portal/frontend
+        run: |
+          npm ci
+          npm run lint
+          npm run typecheck
+
+      - name: Set up uv
+        if: matrix.component == 'backend'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.12.0'
+          python-version: '3.12'
+          enable-cache: false
+
+      - name: Check the backend
+        if: matrix.component == 'backend'
+        working-directory: portal/backend
+        run: |
+          uv run --locked ruff check .
+          uv run --locked ruff format --check .
+          uv run --locked pytest
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1

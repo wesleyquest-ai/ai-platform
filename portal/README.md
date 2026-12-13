@@ -1,6 +1,6 @@
 # AI Platform Portal
 
-A read-only preview of the AI Platform console. Overview shows platform resources and service status. Projects lets you inspect namespace quotas and workloads. Workspaces shows development environment status. FastAPI serves demo data by default. You can enable live Kubernetes reads for Projects and optional Prometheus metrics on project detail pages.
+A read-only preview of the AI Platform console. Overview shows project status and a summary of cluster usage. Projects opens the project's development environment with its Pod status, quotas, and usage. Infrastructure shows cluster and shared platform service usage, with node and namespace details for administrators. FastAPI serves demo data by default. Live project and infrastructure data require Kubernetes and Prometheus configuration.
 
 ## Preview with Docker Compose
 
@@ -21,12 +21,12 @@ The Compose preview starts with built-in defaults. To use settings from `backend
 
 ## Publish development images
 
-After the workflow is available on the default branch, open **Actions → Publish portal images → Run workflow** and select the branch to build. The workflow publishes these `linux/amd64` images to GHCR using the full commit SHA as the tag:
+Changes under `portal/frontend/` or `portal/backend/` on `main` run **Publish portal images** automatically. The workflow checks the changed components and publishes only their images. To rebuild a specific version manually, open **Actions → Publish portal images → Run workflow**, select the branch, and choose `all`, `frontend`, or `backend`. The workflow publishes these `linux/amd64` images to GHCR using the full commit SHA as the tag:
 
 - `ghcr.io/wesleyquest-ai/ai-platform/portal-frontend:<commit-sha>`
 - `ghcr.io/wesleyquest-ai/ai-platform/portal-backend:<commit-sha>`
 
-Check that both publish jobs succeeded before referencing the tag in GitOps. The workflow uses GitHub's built-in `GITHUB_TOKEN`. To deploy private images, configure a registry pull secret in the target namespace.
+Check that each selected component's publish job succeeded. Open a GitOps PR updating the corresponding image tags in `apps/portal/kustomization.yaml`. Argo CD syncs the development portal after merge once its Application is configured for automated sync. The workflow uses GitHub's built-in `GITHUB_TOKEN` to publish to GHCR. To deploy private images, configure a registry pull secret in the target namespace.
 
 ## Run in development mode
 

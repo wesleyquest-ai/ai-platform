@@ -2,7 +2,7 @@ import { Layers3 } from "lucide-react"
 import { NavLink } from "react-router"
 import { navigation } from "@/config/navigation"
 import {
-  Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarGroupLabel,
+  Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent,
   SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarRail, useSidebar,
 } from "@/components/ui/sidebar"
 
@@ -14,7 +14,7 @@ export function AppSidebar() {
   }
 
   return (
-    <Sidebar collapsible="icon" aria-label="Primary navigation">
+    <Sidebar collapsible="icon">
       <SidebarHeader className="border-b border-sidebar-border px-3 py-2 group-data-[collapsible=icon]:px-2">
         <SidebarMenu>
           <SidebarMenuItem>
@@ -29,16 +29,15 @@ export function AppSidebar() {
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
-      <SidebarContent className="gap-4 px-2 py-3 group-data-[collapsible=icon]:px-0">
-        {navigation.map(group => (
-          <SidebarGroup key={group.label} className="py-0">
-            <SidebarGroupLabel className="h-7 text-xs font-medium text-[var(--sidebar-muted)]">{group.label}</SidebarGroupLabel>
-            <SidebarGroupContent>
+      <SidebarContent className="py-3">
+        <SidebarGroup>
+          <SidebarGroupContent>
+            <nav aria-label="Primary navigation">
               <SidebarMenu className="gap-1">
-                {group.items.map(({ label, href, icon: Icon, planned }) => (
+                {navigation.filter(item => item.showInSidebar).map(({ label, href, icon: Icon }) => (
                   <SidebarMenuItem key={href}>
-                    <SidebarMenuButton asChild tooltip={label} data-planned={planned || undefined}
-                      className="h-9 gap-2.5 text-sidebar-foreground data-[planned=true]:text-[var(--sidebar-muted)] aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-semibold aria-[current=page]:text-sidebar-accent-foreground">
+                    <SidebarMenuButton asChild tooltip={label}
+                      className="h-9 gap-2.5 text-sidebar-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-semibold aria-[current=page]:text-sidebar-accent-foreground">
                       <NavLink to={href} end={href === "/"} onClick={closeMobileMenu}>
                         <Icon aria-hidden="true" />
                         <span>{label}</span>
@@ -47,9 +46,9 @@ export function AppSidebar() {
                   </SidebarMenuItem>
                 ))}
               </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        ))}
+            </nav>
+          </SidebarGroupContent>
+        </SidebarGroup>
       </SidebarContent>
       <SidebarRail />
     </Sidebar>

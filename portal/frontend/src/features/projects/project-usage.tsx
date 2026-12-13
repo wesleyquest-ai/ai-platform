@@ -29,12 +29,12 @@ export function ProjectUsage({ namespace, hasPods }: { namespace: string; hasPod
   const query = useQuery({ ...projectUsageQuery(namespace), enabled: hasPods, refetchInterval: hasPods ? 30_000 : false })
   const usage = query.data
 
-  return <Card className="shadow-none">
-    <CardHeader>
-      <CardTitle>Actual usage</CardTitle>
+  return <Card className="gap-4 py-4 shadow-none">
+    <CardHeader className="px-4 sm:px-5">
+      <CardTitle><h2>Actual usage</h2></CardTitle>
       <CardDescription>Prometheus · CPU over 5 minutes and current memory working set</CardDescription>
     </CardHeader>
-    <CardContent>
+    <CardContent className="px-4 sm:px-5">
       {!hasPods && <p className="text-sm text-muted-foreground">No workloads</p>}
       {hasPods && query.isPending && <LoadingState />}
       {hasPods && query.isError && <ErrorState error={query.error} retry={() => void query.refetch()} />}

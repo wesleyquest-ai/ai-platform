@@ -8,22 +8,17 @@ export type NavigationItem = {
   href: string
   icon: LucideIcon
   planned?: boolean
+  showInSidebar?: boolean
 }
 
-export const navigation: { label: string; items: NavigationItem[] }[] = [
-  { label: "General", items: [
-    { label: "Overview", href: "/", icon: LayoutDashboard },
-    { label: "Projects", href: "/projects", icon: FolderKanban },
-    { label: "Workspaces", href: "/workspaces", icon: Terminal },
-  ] },
-  { label: "AI Platform", items: [
-    { label: "DataOps", href: "/dataops", icon: Database, planned: true },
-    { label: "MLOps", href: "/mlops", icon: Boxes, planned: true },
-    { label: "LLMOps", href: "/llmops", icon: Sparkles, planned: true },
-  ] },
-  { label: "Operations", items: [
-    { label: "Infrastructure", href: "/infrastructure", icon: Server },
-    { label: "Monitoring", href: "/monitoring", icon: Activity, planned: true },
-    { label: "Administration", href: "/administration", icon: Settings2, planned: true },
-  ] },
+export const navigation: NavigationItem[] = [
+  { label: "Overview", href: "/", icon: LayoutDashboard, showInSidebar: true },
+  { label: "Projects", href: "/projects", icon: FolderKanban, showInSidebar: true },
+  { label: "Infrastructure", href: "/infrastructure", icon: Server, showInSidebar: true },
+  { label: "Workspaces", href: "/workspaces", icon: Terminal },
+  { label: "DataOps", href: "/dataops", icon: Database, planned: true },
+  { label: "MLOps", href: "/mlops", icon: Boxes, planned: true },
+  { label: "LLMOps", href: "/llmops", icon: Sparkles, planned: true },
+  { label: "Monitoring", href: "/monitoring", icon: Activity, planned: true },
+  { label: "Administration", href: "/administration", icon: Settings2, planned: true },
 ]

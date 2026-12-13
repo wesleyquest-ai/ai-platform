@@ -9,7 +9,7 @@ import { ProjectDetail } from "@/features/projects/project-detail"
 import { Projects } from "@/features/projects/projects"
 import { Workspaces } from "@/features/workspaces/workspaces"
 
-const plannedRoutes = navigation.flatMap(group => group.items).filter(item => item.planned).map(item => ({
+const plannedRoutes = navigation.filter(item => item.planned).map(item => ({
   path: item.href.slice(1),
   element: <>
     <PageHeading title={item.label} description="Coming soon" demo={false} />

@@ -13,12 +13,13 @@ import {
 } from "./api"
 
 const groupLabels: Record<UsageGroup["name"], string> = {
-  platform: "Platform",
+  platform: "Platform services",
   projects: "Projects",
   system: "System",
   other: "Other",
 }
 const timestamp = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "medium" })
+const missingResources: ComputeResources = { cpu_cores: null, memory_bytes: null }
 
 function ComputeValue({ value, format }: { value: number | null; format: (amount: number) => string }) {
   if (value === null) return <span className="text-sm font-normal text-muted-foreground">No data</span>
@@ -34,7 +35,7 @@ function ResourceCard({ title, description, resources }: {
         <CardTitle><h2>{title}</h2></CardTitle>
         <CardDescription>{description}</CardDescription>
       </CardHeader>
-      <CardContent className="px-4">
+      <CardContent className="mt-auto px-4">
         <dl className="grid grid-cols-2 gap-3">
           <div><dt className="text-xs text-muted-foreground">CPU</dt>
             <dd className="mt-1 text-xl font-semibold"><ComputeValue value={resources.cpu_cores} format={cpuLabel} /></dd>
@@ -84,7 +85,7 @@ function WorkloadUsage({ groups }: { groups: UsageGroup[] }) {
   return (
     <Card className="min-w-0 gap-0 overflow-hidden py-0 shadow-none">
       <CardHeader className="gap-1.5 border-b px-4 py-4 [.border-b]:pb-4 sm:px-5">
-        <CardTitle><h2>Workload usage</h2></CardTitle>
+        <CardTitle><h2>Namespace usage</h2></CardTitle>
         <CardDescription>CPU averaged over 5 minutes and the latest memory working set</CardDescription>
       </CardHeader>
       <div className="divide-y">
@@ -98,14 +99,14 @@ function WorkloadUsage({ groups }: { groups: UsageGroup[] }) {
                 <span>Memory <ComputeValue value={group.usage.memory_bytes} format={memoryLabel} /></span>
               </span>
             </summary>
-            {group.namespaces.length ? <Table aria-label={`${groupLabels[group.name]} namespaces`}>
+            {group.namespaces.length ? <Table aria-label={`${groupLabels[group.name]} namespaces`} className="max-sm:table-fixed">
               <TableHeader><TableRow>
                 <TableHead className="pl-4" scope="col">Namespace</TableHead>
                 <TableHead scope="col">CPU</TableHead><TableHead scope="col">Memory</TableHead>
               </TableRow></TableHeader>
               <TableBody>{group.namespaces.map(({ namespace, usage }) => (
                 <TableRow key={namespace}>
-                  <TableCell className="py-3 pl-4">{namespace}</TableCell>
+                  <TableCell className="py-3 pl-4 whitespace-normal [overflow-wrap:anywhere]">{namespace}</TableCell>
                   <TableCell><ComputeValue value={usage.cpu_cores} format={cpuLabel} /></TableCell>
                   <TableCell><ComputeValue value={usage.memory_bytes} format={memoryLabel} /></TableCell>
                 </TableRow>
@@ -119,16 +120,21 @@ function WorkloadUsage({ groups }: { groups: UsageGroup[] }) {
 }
 
 function ClusterMetrics({ data }: { data: InfrastructureMetrics }) {
+  const platformUsage = "platform_usage" in data
+    ? data.platform_usage
+    : data.usage_groups.find(group => group.name === "platform")?.usage ?? missingResources
+
   return <>
-    <div className="grid gap-4 @3xl/main:grid-cols-3">
+    <section aria-label="Cluster and platform summary" className="grid gap-4 @xl/main:grid-cols-2 @5xl/main:grid-cols-4">
       <ResourceCard title="Cluster capacity" description="Total resources reported by nodes" resources={data.capacity} />
-      <ResourceCard title="Allocatable" description="Allocatable resources reported by all nodes" resources={data.allocatable} />
-      <ResourceCard title="Measured usage" description="Container usage across namespaces" resources={data.usage} />
-    </div>
-    {"nodes" in data ? <>
+      <ResourceCard title="Allocatable" description="Total resources assignable to Pods" resources={data.allocatable} />
+      <ResourceCard title="Cluster usage" description="Measured usage of Kubernetes containers" resources={data.usage} />
+      <ResourceCard title="Platform usage" description="Usage of shared platform services" resources={platformUsage} />
+    </section>
+    {"nodes" in data && <section aria-label="Cluster details" className="grid gap-4">
       <Nodes nodes={data.nodes} />
       <WorkloadUsage groups={data.usage_groups} />
-    </> : <ResourceCard title="Platform usage" description="Combined usage of shared platform services" resources={data.platform_usage} />}
+    </section>}
   </>
 }
 
@@ -142,7 +148,7 @@ export function Infrastructure() {
   })
   const data = query.data
   return <>
-    <PageHeading title="Infrastructure" description={restricted ? "Cluster capacity and platform usage" : "Cluster capacity, nodes, and workload usage"} demo={false}
+    <PageHeading title="Infrastructure" description="Cluster capacity and usage across the platform" demo={false}
       action={data?.status !== "disabled" && <Button variant="outline" onClick={() => void query.refetch()} disabled={query.isFetching}>
         <RefreshCw className={query.isFetching ? "animate-spin motion-reduce:animate-none" : undefined} aria-hidden="true" />
         Refresh

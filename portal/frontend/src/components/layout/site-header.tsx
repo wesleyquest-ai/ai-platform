@@ -15,8 +15,7 @@ export function SiteHeader({ user }: { user: PortalUser | null }) {
   const logout = useMutation({ mutationFn: signOut })
   const { pathname } = useLocation()
   const projectId = useMatch("/projects/:projectId")?.params.projectId
-  const section = navigation.flatMap(group => group.items)
-    .find(item => item.href === pathname || (item.href !== "/" && pathname.startsWith(`${item.href}/`)))
+  const section = navigation.find(item => item.href === pathname || (item.href !== "/" && pathname.startsWith(`${item.href}/`)))
 
   function toggleTheme() {
     document.documentElement.classList.toggle("dark", !dark)
