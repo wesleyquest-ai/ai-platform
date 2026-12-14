@@ -139,15 +139,6 @@ class ResourceQuota(BaseModel):
     entries: list[ResourceQuotaEntry]
 
 
-class ProjectCommit(BaseModel):
-    sha: str
-    url: HttpUrl
-    title: str
-    author: str
-    recorded_subject: str | None = None
-    committed_at: datetime
-
-
 class KubernetesProjectDetail(BaseModel):
     coder_url: HttpUrl | None = Field(default=None, exclude_if=lambda value: value is None)
     demo: Literal[False] = False

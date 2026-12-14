@@ -4,7 +4,6 @@ import asyncio
 import base64
 import json
 import logging
-import re
 
 import httpx
 import yaml
@@ -15,7 +14,6 @@ from .. import project_renderer as renderer
 from ..catalog import Change, Definition, adapter
 from ..pool import Reserve, ReserveChange
 from ..quota import check_minimum, container_defaults
-from ..schemas import ProjectCommit
 
 LIMIT_RANGE = "projects/base/policies/limit-range.yaml"
 CATALOG = renderer.CATALOG
@@ -244,43 +242,3 @@ async def commit(
             raise HTTPException(
                 502, "Could not confirm the commit. Check GitOps main before retrying."
             ) from exc
-
-
-async def history(repository: str, token: SecretStr) -> list[ProjectCommit]:
-    """Show Git records, including non-portal changes. Commit text is not proof of identity."""
-    try:
-        async with httpx.AsyncClient(timeout=8) as client:
-            response = await client.get(
-                f"https://api.github.com/repos/{repository}/commits",
-                params={"sha": "main", "path": "projects/definitions", "per_page": 20},
-                headers={"Authorization": f"Bearer {token.get_secret_value()}"},
-            )
-        items = []
-        for item in response.raise_for_status().json():
-            sha = item["sha"]
-            if not re.fullmatch("[0-9a-f]{40}", sha):
-                raise ValueError("Invalid Git revision")
-            commit = item["commit"]
-            lines = commit["message"].splitlines()
-            subject = None
-            prefix = "Portal administrator (OIDC sub): "
-            if len(lines) == 3 and lines[2].startswith(prefix):
-                try:
-                    recorded = json.loads(lines[2][len(prefix) :])
-                    if isinstance(recorded, str):
-                        subject = recorded[:160]
-                except ValueError:
-                    pass
-            items.append(
-                ProjectCommit(
-                    sha=sha,
-                    url=f"https://github.com/{repository}/commit/{sha}",
-                    title=lines[0][:200] if lines else sha[:8],
-                    author=(item.get("author") or {}).get("login") or commit["author"]["name"],
-                    committed_at=commit["committer"]["date"],
-                    recorded_subject=subject,
-                )
-            )
-        return items
-    except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
-        raise HTTPException(503, "Project change history is unavailable.") from exc

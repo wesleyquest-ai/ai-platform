@@ -514,8 +514,7 @@ def test_quota_reduction(tmp_path, monkeypatch, field, used, minimum):
     post.assert_awaited_once()
 
 
-def test_history_operator_and_project_coder_access(tmp_path, monkeypatch):
-    from app.integrations import gitops
+def test_project_coder_access(tmp_path, monkeypatch):
     from app.schemas import KubernetesProjectDetail
 
     path = tmp_path / "projects.json"
@@ -526,13 +525,9 @@ def test_history_operator_and_project_coder_access(tmp_path, monkeypatch):
     app = configured_app(
         projects_file=path,
         kubernetes_mode="in-cluster",
-        gitops_repository="example/gitops",
-        gitops_write_token="fake",
         coder_project_urls={"project-a": link},
     )
     client = TestClient(app, base_url=ORIGIN)
-    history = AsyncMock(return_value=[])
-    monkeypatch.setattr(gitops, "history", history)
     monkeypatch.setattr(
         kubernetes,
         "read_project",
@@ -542,16 +537,9 @@ def test_history_operator_and_project_coder_access(tmp_path, monkeypatch):
             )
         ),
     )
-    url = f"{API}/admin/projects/history"
-    assert client.get(url).status_code == 401
     sign_in(client, ["/projects/project-b"])
-    assert client.get(url).status_code == 403
     assert client.get(f"{API}/projects/project-a").status_code == 403
-    history.assert_not_awaited()
     sign_in(client, ["/projects/project-a"])
     assert client.get(f"{API}/projects/project-a").json()["coder_url"] == link
-    sign_in(client, ["/platform-admin"])
-    assert client.get(url).json() == []
-    history.assert_awaited_once()
     with pytest.raises(ValidationError):
         Settings(_env_file=None, coder_project_urls={"project-a": link + "?token=secret"})

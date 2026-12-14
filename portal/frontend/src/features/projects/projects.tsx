@@ -1,5 +1,3 @@
-import { useState } from "react"
-import { ProjectHistory } from "./project-history"
 import { useNavigate } from "react-router"
 import { Button } from "@/components/ui/button"
 import { sessionQuery } from "../auth/api"
@@ -101,21 +99,17 @@ export function Projects() {
   const query = useQuery({ ...projectsQuery, refetchInterval: 30_000 })
   const usage = useProjectResources(query.data?.demo === false)
   const projects = query.data
-  const [historyOpen, setHistoryOpen] = useState(false)
   const operator = projects?.demo === false && session.data?.user?.admin
   return <>
     <PageHeading title="Projects" description={projects?.demo ? "Browse projects and workloads." : "Development usage / quota limits · Refreshes every 30s"}
       demo={projects?.demo ?? false}
       action={<>
-        {operator && <Button variant="outline" aria-expanded={historyOpen} aria-controls="project-history"
-          onClick={() => setHistoryOpen(open => !open)}>History</Button>}
         {operator && <Button onClick={() => navigate("/projects/new")}>
           <Plus /> New project
         </Button>}
         <Refresh busy={query.isFetching || usage.isFetching} updated={query.dataUpdatedAt}
         refresh={() => { void query.refetch(); if (projects?.demo === false) void usage.refetch() }} />
       </>} />
-    {operator && historyOpen && <ProjectHistory />}
     {query.isPending && <LoadingState />}
     {query.isError && <ErrorState error={query.error} retry={() => void query.refetch()} />}
     {usage.isError && <p role="status">Resource measurements may be unavailable or out of date.</p>}

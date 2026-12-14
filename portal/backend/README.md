@@ -192,10 +192,7 @@ incompatible format changes. A missing or unsupported version returns HTTP 409 o
 project writes. Source comments and compatible refactors do not block writes.
 The API never runs remote Python.
 
-## Project history and Coder
+## Coder
 
-Admins can open Projects → History to request up to 20 main commits touching
-`projects/definitions`. The GitHub client reuses the configured GitOps credential.
-The operator ID is taken from commit text. This is an activity view, not a verified audit trail.
 Configure `PORTAL_CODER_PROJECT_URLS` with a JSON map of project IDs to HTTPS Coder links.
 Only authenticated project readers receive their link. Coder controls access and provisioning.

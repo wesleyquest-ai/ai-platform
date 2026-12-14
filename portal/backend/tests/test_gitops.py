@@ -214,30 +214,3 @@ def test_missing_defaults_fail_closed(policy):
     with pytest.raises(HTTPException) as error:
         container_defaults(policy)
     assert error.value.status_code == 503
-
-
-@pytest.mark.anyio
-async def test_project_history_scopes_and_sanitizes_commits(monkeypatch):
-    async def get(client, url, *, params, headers):
-        assert params == {"path": "projects/definitions", "sha": "main", "per_page": 20}
-        assert headers["Authorization"] == "Bearer fake"
-        return httpx.Response(
-            200,
-            request=httpx.Request("GET", url),
-            json=[
-                {
-                    "sha": "a" * 40,
-                    "author": {"login": "bot"},
-                    "commit": {
-                        "message": 'update project-a\n\nPortal administrator (OIDC sub): "operator"',
-                        "committer": {"date": "2026-01-01T00:00:00Z"},
-                    },
-                }
-            ],
-        )
-
-    monkeypatch.setattr(httpx.AsyncClient, "get", get)
-    (item,) = await gitops.history("example/gitops", SecretStr("fake"))
-    assert item.recorded_subject == "operator"
-    assert item.title == "update project-a"
-    assert str(item.url) == "https://github.com/example/gitops/commit/" + "a" * 40
