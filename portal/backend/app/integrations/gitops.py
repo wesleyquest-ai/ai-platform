@@ -4,7 +4,9 @@ import asyncio
 import base64
 import json
 import logging
+import ssl
 
+import certifi
 import httpx
 import yaml
 from fastapi import HTTPException
@@ -101,13 +103,43 @@ def render(change: Change, projects: dict[str, Definition], files: dict[str, str
     return {path: value for path, value in updates.items() if files[path] != value}
 
 
+def github_tls() -> ssl.SSLContext:
+    # SSL_CERT_FILE supplies the platform CA for OIDC. GitHub also needs public roots.
+    context = ssl.create_default_context()
+    context.load_verify_locations(cafile=certifi.where())
+    return context
+
+
+def defaults_error(exc: httpx.HTTPError) -> str:
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        if status == 401:
+            return "GitHub rejected the GitOps token (401). Check its expiration and validity."
+        if status == 429 or (status == 403 and exc.response.headers.get("x-ratelimit-remaining") == "0"):
+            return "GitHub API rate limit reached. Try again later."
+        if status == 403:
+            return "GitHub denied access (403). Check repository permissions and organization approval."
+        if status == 404:
+            return f"GitHub could not find or access {LIMIT_RANGE} on main (404)."
+        return f"GitHub returned HTTP {status} while reading container defaults."
+    if isinstance(exc, httpx.TimeoutException):
+        return "GitHub timed out while reading container defaults. Retry or check network access."
+    if isinstance(exc, httpx.ConnectError):
+        if isinstance(exc.__cause__, ssl.SSLCertVerificationError) or "CERTIFICATE_VERIFY_FAILED" in str(
+            exc
+        ):
+            return "GitHub TLS certificate verification failed. Check the backend CA configuration."
+        return "Cannot connect to api.github.com. Check backend DNS and HTTPS access."
+    return "Could not read GitOps container defaults."
+
+
 async def read_defaults(repository: str, token: SecretStr) -> dict[str, int]:
     headers = {
         "Authorization": f"Bearer {token.get_secret_value()}",
         "Accept": "application/vnd.github.raw+json",
     }
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
+        async with httpx.AsyncClient(timeout=10, verify=github_tls()) as client:
             response = await client.get(
                 f"https://api.github.com/repos/{repository}/contents/{LIMIT_RANGE}",
                 params={"ref": "main"},
@@ -115,7 +147,9 @@ async def read_defaults(repository: str, token: SecretStr) -> dict[str, int]:
             )
             return container_defaults(response.raise_for_status().text)
     except httpx.HTTPError as exc:
-        raise HTTPException(503, "Could not read GitOps container defaults.") from exc
+        detail = defaults_error(exc)
+        logging.getLogger(__name__).warning("GitOps defaults failed (%s): %s", type(exc).__name__, detail)
+        raise HTTPException(503, detail) from exc
 
 
 async def commit(
@@ -153,7 +187,10 @@ async def commit(
         paths.append(POOL)
     headers = {"Authorization": f"Bearer {token.get_secret_value()}"}
     async with httpx.AsyncClient(
-        base_url=f"https://api.github.com/repos/{repository}/", headers=headers, timeout=10
+        base_url=f"https://api.github.com/repos/{repository}/",
+        headers=headers,
+        timeout=10,
+        verify=github_tls(),
     ) as client:
         try:
             head = (await client.get("git/ref/heads/main")).raise_for_status().json()["object"]["sha"]

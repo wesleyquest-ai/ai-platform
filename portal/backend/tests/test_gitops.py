@@ -214,3 +214,33 @@ def test_missing_defaults_fail_closed(policy):
     with pytest.raises(HTTPException) as error:
         container_defaults(policy)
     assert error.value.status_code == 503
+
+
+def test_github_trusts_public_roots_with_custom_ca(monkeypatch, tmp_path):
+    import ssl
+
+    import certifi
+
+    bundle = certifi.contents()
+    first = bundle.split("-----END CERTIFICATE-----", 1)[0] + "-----END CERTIFICATE-----\n"
+    ca = tmp_path / "platform.pem"
+    ca.write_text(first)
+    monkeypatch.setenv("SSL_CERT_FILE", str(ca))
+    monkeypatch.setenv("SSL_CERT_DIR", str(tmp_path / "empty"))
+    assert len(ssl.create_default_context().get_ca_certs()) == 1
+    context = gitops.github_tls()
+    assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
+    assert len(context.get_ca_certs()) > 1
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("status", [401, 403, 404, 500])
+async def test_defaults_github_error_is_sanitized(monkeypatch, status, caplog):
+    async def denied(client, url, **kwargs):
+        return httpx.Response(status, text="private response", request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", denied)
+    with pytest.raises(HTTPException) as caught:
+        await gitops.read_defaults("example/gitops", SecretStr("private token"))
+    assert str(status) in caught.value.detail
+    assert "private" not in caught.value.detail + caplog.text
