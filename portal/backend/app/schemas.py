@@ -159,13 +159,23 @@ class ComputeResources(BaseModel):
     memory_bytes: float | None = None
 
 
-class InfrastructureNode(BaseModel):
+class WorkloadAllocation(BaseModel):
+    requests: ComputeResources = ComputeResources()
+    limits: ComputeResources = ComputeResources()
+
+
+class InfrastructureNode(WorkloadAllocation):
+    capacity: ComputeResources = ComputeResources()
+    usage: ComputeResources = ComputeResources()
+    host_usage: ComputeResources = ComputeResources()
+    memory_pressure: bool | None = None
+    disk_pressure: bool | None = None
     name: str
     ready: bool | None
     allocatable: ComputeResources
 
 
-class NamespaceUsage(BaseModel):
+class NamespaceUsage(WorkloadAllocation):
     namespace: str
     usage: ComputeResources
 
@@ -184,7 +194,10 @@ class InfrastructureTotals(BaseModel):
     usage: ComputeResources
 
 
-class InfrastructureSnapshot(InfrastructureTotals):
+class InfrastructureSnapshot(InfrastructureTotals, WorkloadAllocation):
+    namespace_count: int | None = None
+    running_pods: int | None = None
+    pending_pods: int | None = None
     nodes: list[InfrastructureNode]
     usage_groups: list[InfrastructureUsageGroup]
 
@@ -216,5 +229,11 @@ class MembershipUsage(BaseModel):
     limits: ComputeResources
 
 
+class ProjectResources(BaseModel):
+    usage: ComputeResources
+    limits: ComputeResources
+
+
 class OverviewUsage(InfrastructureTotals):
+    projects: dict[str, ProjectResources]
     membership: MembershipUsage | None

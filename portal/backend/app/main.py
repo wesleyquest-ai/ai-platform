@@ -17,14 +17,12 @@ from .auth import Authentication, OIDCSettings, Principal
 from .integrations import infrastructure, kubernetes, prometheus
 from .schemas import (
     Activities,
-    ComputeResources,
     Health,
     InfrastructureDisabled,
     InfrastructureSnapshot,
     InfrastructureSummary,
     KubernetesProjectDetail,
     KubernetesProjects,
-    MembershipUsage,
     OverviewUsage,
     ProjectDetail,
     Projects,
@@ -112,7 +110,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ]
         )
 
-    async def read_infrastructure() -> InfrastructureSnapshot | InfrastructureDisabled:
+    async def read_infrastructure(
+        *, detailed: bool = False
+    ) -> InfrastructureSnapshot | InfrastructureDisabled:
         if not settings.infrastructure_enabled:
             return InfrastructureDisabled()
         if settings.prometheus_url is None:
@@ -122,6 +122,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 settings.prometheus_url,
                 settings.kubernetes_namespaces,
                 settings.infrastructure_platform_namespaces,
+                detailed=detailed,
             )
         except (httpx.HTTPError, ValueError) as exc:
             logger.warning("Infrastructure metrics query failed (%s)", type(exc).__name__)
@@ -135,20 +136,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if isinstance(snapshot, InfrastructureDisabled):
             return snapshot
         membership = None
-        if user is not None and settings.kubernetes_mode != "demo":
-            projects = settings.kubernetes_namespaces.intersection(user.projects)
-            if not projects:
-                membership = MembershipUsage(
-                    project_count=0, usage=ComputeResources(), limits=ComputeResources()
-                )
-            elif settings.prometheus_url:
-                try:
-                    membership = await infrastructure.membership_usage(
-                        snapshot, projects, settings.prometheus_url
+        resources = {}
+        if settings.kubernetes_mode != "demo" and settings.prometheus_url:
+            visible = {
+                name for name in settings.kubernetes_namespaces if user is None or user.can_read(name)
+            }
+            try:
+                if visible:
+                    resources = await infrastructure.project_resources(
+                        snapshot, visible, settings.prometheus_url
                     )
-                except (httpx.HTTPError, ValueError) as exc:
-                    logger.warning("Project quota metrics unavailable (%s)", type(exc).__name__)
+                if user is not None:
+                    membership = infrastructure.membership_usage(
+                        resources, visible.intersection(user.projects)
+                    )
+            except (httpx.HTTPError, ValueError) as exc:
+                logger.warning("Project quota metrics unavailable (%s)", type(exc).__name__)
         return OverviewUsage(
+            projects=resources,
             evaluated_at=snapshot.evaluated_at,
             capacity=snapshot.capacity,
             allocatable=snapshot.allocatable,
@@ -160,7 +165,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def infrastructure_snapshot(user: Viewer) -> InfrastructureSnapshot | InfrastructureDisabled:
         if user is not None and not user.admin:
             raise HTTPException(403, "Administrator access is required.")
-        return await read_infrastructure()
+        return await read_infrastructure(detailed=True)
 
     @api.get("/infrastructure/summary")
     async def infrastructure_summary() -> InfrastructureSummary | InfrastructureDisabled:

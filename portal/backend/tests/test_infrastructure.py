@@ -39,6 +39,7 @@ async def test_infrastructure_groups_namespace_usage_and_preserves_missing_measu
         sample({"node": "node-b", "resource": "memory"}, 17179869184),
     ]
     results = {
+        **{query: [] for query, _ in infrastructure.DETAIL_QUERIES.values()},
         infrastructure.CAPACITY_QUERY: capacity,
         infrastructure.ALLOCATABLE_QUERY: [
             sample({"node": "node-a", "resource": "cpu"}, 7),
@@ -46,7 +47,8 @@ async def test_infrastructure_groups_namespace_usage_and_preserves_missing_measu
         ],
         infrastructure.READY_QUERY: [sample({"node": "node-a"}, 1)],
         "container_cpu_usage_seconds_total": [
-            sample({"namespace": "monitoring"}, 0.5),
+            sample({"namespace": "monitoring", "node": "node-a"}, 0.375),
+            sample({"namespace": "monitoring", "node": "node-b"}, 0.125),
             sample({"namespace": "project-a"}, 0),
             sample({"namespace": "kube-system"}, 0.25),
             sample({"namespace": "experiments"}, 0.125),
@@ -57,13 +59,30 @@ async def test_infrastructure_groups_namespace_usage_and_preserves_missing_measu
         ],
     }
 
+    allocations = [
+        sample({"node": "node-a", "namespace": "monitoring", "resource": "cpu"}, 1),
+        sample({"node": "node-b", "namespace": "monitoring", "resource": "cpu"}, 2),
+        sample({"node": "node-b", "namespace": "project-b", "resource": "memory"}, 1024),
+    ]
+    for key, rows in {
+        "requests": allocations,
+        "limits": [sample({"node": "node-b", "namespace": "monitoring", "resource": "cpu"}, 4)],
+        "host_cpu": [sample({"nodename": "node-b"}, 3)],
+        "pressure": [sample({"node": "node-b", "condition": "MemoryPressure"}, 1)],
+        "namespaces": [sample({"namespace": "empty"}, 1)],
+        "pods": [sample({"phase": "Pending"}, 0), sample({"phase": "Running"}, 4)],
+    }.items():
+        results[infrastructure.DETAIL_QUERIES[key][0]] = rows
+
     async def get_samples(client, url, *, params):
         requests.append(params)
         query = params["query"]
+        if query == infrastructure.DETAIL_QUERIES["host_memory"][0]:
+            raise httpx.ReadTimeout("exporter unavailable")
         if query in results:
             samples = results[query]
         else:
-            assert query.startswith("sum by (namespace)")
+            assert query.startswith("sum by (namespace,node)")
             assert 'container!="POD"' in query
             key = next(key for key in results if key.startswith("container_") and key in query)
             samples = results[key]
@@ -88,7 +107,16 @@ async def test_infrastructure_groups_namespace_usage_and_preserves_missing_measu
     assert {query["time"] for query in requests} == {
         datetime.fromisoformat(result["evaluated_at"]).timestamp()
     }
-    assert len(requests) == 5
+    assert len(requests) == 5 + len(infrastructure.DETAIL_QUERIES)
+    assert result["running_pods"] == 4 and result["pending_pods"] == 0
+    assert result["requests"] == {"cpu_cores": 3, "memory_bytes": 1024}
+    assert result["limits"]["cpu_cores"] == 4
+    node = result["nodes"][1]
+    assert node["memory_pressure"] is True and node["disk_pressure"] is None
+    assert node["host_usage"] == {"cpu_cores": 3, "memory_bytes": None}
+    assert node["usage"]["cpu_cores"] == 0.125
+    assert node["capacity"]["cpu_cores"] == 16
+    assert node["requests"]["cpu_cores"] == 2
     assert result["capacity"] == {"cpu_cores": 24.0, "memory_bytes": None}
     assert result["allocatable"] == {"cpu_cores": 21.0, "memory_bytes": None}
     assert result["usage"] == {"cpu_cores": 0.875, "memory_bytes": 140.0}
@@ -103,6 +131,9 @@ async def test_infrastructure_groups_namespace_usage_and_preserves_missing_measu
         "system": 0.25,
         "other": 0.125,
     }
+    monitoring = next(row for row in groups["platform"]["namespaces"] if row["namespace"] == "monitoring")
+    assert monitoring["requests"]["cpu_cores"] == 3
+    assert "empty" in {item["namespace"] for item in groups["other"]["namespaces"]}
     projects = {item["namespace"]: item["usage"] for item in groups["projects"]["namespaces"]}
     assert projects["project-a"] == {"cpu_cores": 0.0, "memory_bytes": None}
     assert projects["project-b"] == {"cpu_cores": None, "memory_bytes": None}

@@ -18,5 +18,6 @@ export const overviewUsageQuery = apiQuery<{
   evaluated_at: string
   usage: ComputeResources
   allocatable: ComputeResources
+  projects?: Record<string, { usage: ComputeResources; limits: ComputeResources }>
   membership: { project_count: number; usage: ComputeResources; limits: ComputeResources } | null
 } | { status: "disabled" }>("/overview/usage")

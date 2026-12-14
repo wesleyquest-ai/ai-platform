@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from collections.abc import Iterable, Set
 from datetime import UTC, datetime
 
@@ -12,6 +13,7 @@ from ..schemas import (
     InfrastructureUsageGroup,
     MembershipUsage,
     NamespaceUsage,
+    ProjectResources,
     UsageGroupName,
 )
 from .prometheus import PrometheusSample, query_vector, sample_value, workload_usage_expressions
@@ -62,32 +64,112 @@ def _group_name(namespace: str, projects: Set[str], platform: Set[str]) -> Usage
     return "other"
 
 
-async def read_snapshot(url: HttpUrl, projects: Set[str], platform: Set[str]) -> InfrastructureSnapshot:
+def _allocation_query(kind: str) -> str:
+    # Sum only scheduled, non-terminal regular containers. Deduplicate HA scrapes first.
+    return (
+        "sum by (node,namespace,resource) ("
+        f"max by (node,namespace,pod,uid,container,resource) (kube_pod_container_resource_{kind}"
+        '{node!="",resource=~"cpu|memory"}) '
+        'and on (namespace,pod,uid) (kube_pod_status_phase{phase=~"Running|Pending|Unknown"} == 1))'
+    )
+
+
+def _host_query(expr: str) -> str:
+    # Node exporter instances are endpoints, not Kubernetes node names.
+    return (
+        f"max by (nodename) (({expr}) * on (job,instance) group_left(nodename) "
+        'max by (job,instance,nodename) (node_uname_info{nodename!=""}))'
+    )
+
+
+DETAIL_QUERIES = {
+    "requests": (_allocation_query("requests"), ("node", "namespace", "resource")),
+    "limits": (_allocation_query("limits"), ("node", "namespace", "resource")),
+    "host_cpu": (
+        _host_query(
+            'sum by (job,instance) (clamp_min(1 - rate(node_cpu_seconds_total{mode="idle"}[5m]), 0))'
+        ),
+        ("nodename",),
+    ),
+    "host_memory": (
+        _host_query("node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes"),
+        ("nodename",),
+    ),
+    "pressure": (
+        'max by (node,condition) (kube_node_status_condition{condition=~"MemoryPressure|DiskPressure",'
+        'status="true"}) unless on (node,condition) (kube_node_status_condition{status="unknown"} == 1)',
+        ("node", "condition"),
+    ),
+    "namespaces": ("max by (namespace) (kube_namespace_created)", ("namespace",)),
+    "pods": (
+        "sum by (phase) (max by (namespace,pod,uid,phase) "
+        '(kube_pod_status_phase{phase=~"Running|Pending"}))',
+        ("phase",),
+    ),
+}
+
+
+def _allocations(values: dict, axis: int) -> dict[str, ComputeResources]:
+    totals: dict[str, ComputeResources] = {}
+    for (node, namespace, resource), value in values.items():
+        row = totals.setdefault((node, namespace)[axis], ComputeResources())
+        if resource == "cpu":
+            row.cpu_cores = (row.cpu_cores or 0) + value
+        elif resource == "memory":
+            row.memory_bytes = (row.memory_bytes or 0) + value
+    return totals
+
+
+async def read_snapshot(
+    url: HttpUrl, projects: Set[str], platform: Set[str], *, detailed: bool = False
+) -> InfrastructureSnapshot:
     evaluated_at = datetime.now(UTC)
     timestamp = evaluated_at.timestamp()
-    cpu, memory = workload_usage_expressions('namespace!=""')
+    cpu, memory = workload_usage_expressions('namespace!=""', by_node=detailed)
+    scope = "namespace,node" if detailed else "namespace"
     queries = (
         CAPACITY_QUERY,
         ALLOCATABLE_QUERY,
         READY_QUERY,
-        f"sum by (namespace) ({cpu})",
-        f"sum by (namespace) ({memory})",
+        f"sum by ({scope}) ({cpu})",
+        f"sum by ({scope}) ({memory})",
     )
+    if detailed:
+        queries += tuple(query for query, _ in DETAIL_QUERIES.values())
     async with httpx.AsyncClient(base_url=str(url).rstrip("/") + "/", timeout=5.0) as client:
         results = await asyncio.gather(
             *(query_vector(client, query, timestamp) for query in queries), return_exceptions=True
         )
-        for result in results:
-            if isinstance(result, BaseException):
-                raise result
-    capacity, allocatable, ready, cpu_usage, memory_usage = (
-        _index(samples, *labels)
-        for samples, labels in zip(
-            results,
-            (("node", "resource"), ("node", "resource"), ("node",), ("namespace",), ("namespace",)),
-            strict=True,
-        )
-    )
+    for result in results[:5]:
+        if isinstance(result, BaseException):
+            raise result
+    capacity = _index(results[0], "node", "resource")
+    allocatable = _index(results[1], "node", "resource")
+    ready = _index(results[2], "node")
+    extra = {key: {} for key in DETAIL_QUERIES}
+    if detailed:
+        for (key, (_, labels)), result in zip(DETAIL_QUERIES.items(), results[5:], strict=True):
+            try:
+                if isinstance(result, BaseException):
+                    raise result
+                extra[key] = _index(result, *labels)
+            except (ValueError, httpx.HTTPError) as exc:
+                logging.getLogger(__name__).warning("Missing %s metrics (%s)", key, type(exc).__name__)
+
+    by_namespace: dict[str, list[ComputeResources]] = {}
+    by_node: dict[str, list[ComputeResources]] = {}
+    for samples, field in zip(results[3:5], ("cpu_cores", "memory_bytes"), strict=True):
+        for sample in samples:
+            namespace = sample.metric.get("namespace")
+            if not namespace:
+                raise ValueError("Missing namespace")
+            reading = ComputeResources(**{field: sample_value(sample)})
+            by_namespace.setdefault(namespace, []).append(reading)
+            if node := sample.metric.get("node"):
+                by_node.setdefault(node, []).append(reading)
+
+    requests, limits = (_allocations(extra[key], 0) for key in ("requests", "limits"))
+    ns_requests, ns_limits = (_allocations(extra[key], 1) for key in ("requests", "limits"))
     if any(value not in {0, 1} for value in ready.values()):
         raise ValueError("Unexpected Kubernetes node readiness value")
     node_names = sorted({name for name, *_ in capacity.keys() | allocatable.keys() | ready.keys()})
@@ -95,6 +177,15 @@ async def read_snapshot(url: HttpUrl, projects: Set[str], platform: Set[str]) ->
         InfrastructureNode(
             name=name,
             ready=bool(ready[(name,)]) if (name,) in ready else None,
+            capacity=_node_resources(capacity, name),
+            requests=requests.get(name, ComputeResources()),
+            limits=limits.get(name, ComputeResources()),
+            usage=_total(by_node.get(name, [])),
+            host_usage=ComputeResources(
+                cpu_cores=extra["host_cpu"].get((name,)), memory_bytes=extra["host_memory"].get((name,))
+            ),
+            memory_pressure=extra["pressure"].get((name, "MemoryPressure")),
+            disk_pressure=extra["pressure"].get((name, "DiskPressure")),
             allocatable=_node_resources(allocatable, name),
         )
         for name in node_names
@@ -105,10 +196,17 @@ async def read_snapshot(url: HttpUrl, projects: Set[str], platform: Set[str]) ->
         "system": [],
         "other": [],
     }
-    namespaces = {name for (name,) in cpu_usage.keys() | memory_usage.keys()}
+    inventory = {name for (name,) in extra["namespaces"]}
+    namespaces = inventory | by_namespace.keys() | ns_requests.keys() | ns_limits.keys()
     for name in sorted(namespaces | projects | platform | {"kube-system"}):
-        usage = ComputeResources(cpu_cores=cpu_usage.get((name,)), memory_bytes=memory_usage.get((name,)))
-        groups[_group_name(name, projects, platform)].append(NamespaceUsage(namespace=name, usage=usage))
+        groups[_group_name(name, projects, platform)].append(
+            NamespaceUsage(
+                namespace=name,
+                usage=_total(by_namespace.get(name, [])),
+                requests=ns_requests.get(name, ComputeResources()),
+                limits=ns_limits.get(name, ComputeResources()),
+            )
+        )
 
     usage_groups = [
         InfrastructureUsageGroup(
@@ -120,7 +218,12 @@ async def read_snapshot(url: HttpUrl, projects: Set[str], platform: Set[str]) ->
     ]
     return InfrastructureSnapshot(
         evaluated_at=evaluated_at,
-        capacity=_total((_node_resources(capacity, name) for name in node_names), require_all=True),
+        capacity=_total((node.capacity for node in nodes), require_all=True),
+        namespace_count=len(inventory) or None,
+        running_pods=extra["pods"].get(("Running",)),
+        pending_pods=extra["pods"].get(("Pending",)),
+        requests=_total(requests.values()),
+        limits=_total(limits.values()),
         allocatable=_total((node.allocatable for node in nodes), require_all=True),
         usage=_total(group.usage for group in usage_groups),
         nodes=nodes,
@@ -128,9 +231,9 @@ async def read_snapshot(url: HttpUrl, projects: Set[str], platform: Set[str]) ->
     )
 
 
-async def membership_usage(
+async def project_resources(
     snapshot: InfrastructureSnapshot, projects: Set[str], url: HttpUrl
-) -> MembershipUsage:
+) -> dict[str, ProjectResources]:
     # Use the same evaluation time as the cluster totals. Select only the platform's
     # namespace-wide quota, never add overlapping scoped quotas.
     query = (
@@ -146,7 +249,7 @@ async def membership_usage(
         if group.name == "projects"
         for row in group.namespaces
     }
-    usage, limits = [], []
+    resources = {}
     for name in projects:
         reading = readings.get(name, ComputeResources())
         # Only infer zero when the quota confirms no active pods.
@@ -155,15 +258,19 @@ async def membership_usage(
                 cpu_cores=reading.cpu_cores if reading.cpu_cores is not None else 0,
                 memory_bytes=reading.memory_bytes if reading.memory_bytes is not None else 0,
             )
-        usage.append(reading)
-        limits.append(
-            ComputeResources(
+        resources[name] = ProjectResources(
+            usage=reading,
+            limits=ComputeResources(
                 cpu_cores=quotas.get((name, "limits.cpu", "hard")),
                 memory_bytes=quotas.get((name, "limits.memory", "hard")),
-            )
+            ),
         )
+    return resources
+
+
+def membership_usage(resources: dict[str, ProjectResources], projects: Set[str]) -> MembershipUsage:
     return MembershipUsage(
         project_count=len(projects),
-        usage=_total(usage, require_all=True),
-        limits=_total(limits, require_all=True),
+        usage=_total((resources[name].usage for name in projects), require_all=True),
+        limits=_total((resources[name].limits for name in projects), require_all=True),
     )

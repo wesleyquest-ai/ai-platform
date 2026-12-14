@@ -34,15 +34,16 @@ def usage_queries(namespace: str) -> tuple[str, str]:
     return f"sum({cpu})", f"sum({memory})"
 
 
-def workload_usage_expressions(namespace_matcher: str) -> tuple[str, str]:
+def workload_usage_expressions(namespace_matcher: str, *, by_node: bool = False) -> tuple[str, str]:
     selector = (
         f'{namespace_matcher},job="kubelet",metrics_path="/metrics/cadvisor",'
         'pod!="",container!="",container!="POD"'
     )
     # Deduplicate repeated scrapes while preserving per-CPU series when present.
+    labels = "namespace,node,pod,container" if by_node else "namespace,pod,container"
     cpu_rate = f"rate(container_cpu_usage_seconds_total{{{selector}}}[5m])"
-    cpu = f"max by (namespace,pod,container,cpu) ({cpu_rate})"
-    memory = f"max by (namespace,pod,container) (container_memory_working_set_bytes{{{selector}}})"
+    cpu = f"max by ({labels},cpu) ({cpu_rate})"
+    memory = f"max by ({labels}) (container_memory_working_set_bytes{{{selector}}})"
     return cpu, memory
 
 

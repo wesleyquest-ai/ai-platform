@@ -1,0 +1,54 @@
+import { ChevronDown } from "lucide-react"
+import { StatusBadge } from "@/components/common/status-badge"
+import { Card } from "@/components/ui/card"
+import type { InfrastructureNode } from "./api"
+import { metrics, Utilization } from "./utilization"
+
+const missing = { cpu_cores: null, memory_bytes: null }
+
+function pressure(value?: boolean | null) {
+  return value == null ? "Unknown" : value ? "Detected" : "Normal"
+}
+
+export function Nodes({ nodes }: { nodes: InfrastructureNode[] }) {
+  return <Card className="min-w-0 gap-0 divide-y py-0 shadow-none">
+    <div className="p-5">
+      <h2 className="font-semibold">Nodes</h2>
+      <p className="mt-1 text-sm text-muted-foreground">{nodes.length
+        ? `${nodes.filter(node => node.ready).length} of ${nodes.length} ready · Kubernetes usage / allocatable`
+        : "No node metrics available"}</p>
+    </div>
+    {nodes.map(node => <details key={node.name} className="group" open={nodes.length === 1}>
+      <summary className="focus-ring grid cursor-pointer list-none items-center gap-4 p-5 hover:bg-muted/40 @3xl/main:grid-cols-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <ChevronDown className="size-4 -rotate-90 group-open:rotate-0" />
+          <span className="text-sm font-semibold [overflow-wrap:anywhere]">{node.name}</span>
+          <StatusBadge status={node.ready === null ? "Unknown" : node.ready ? "Ready" : "Not Ready"} />
+        </div>
+        {metrics.map(metric => <Utilization key={metric.key} metric={metric} usage={node.usage ?? missing} limit={node.allocatable} />)}
+      </summary>
+      <div className="grid gap-4 bg-muted/30 p-5 @xl/main:grid-cols-2">
+        {metrics.map(metric => {
+          const { key, format } = metric
+          const values = [
+            ["Capacity", node.capacity?.[key]], ["Allocatable", node.allocatable[key]],
+            ["Requests", node.requests?.[key]], ["Limits", node.limits?.[key]],
+          ] as const
+          return <div key={key} className="space-y-4 rounded-lg border bg-card p-4">
+            <Utilization metric={metric} label={`Host ${metric.title} / capacity`} usage={node.host_usage ?? missing} limit={node.capacity ?? missing} />
+            <dl className="space-y-2 text-sm">
+              {values.map(([label, value]) => <div key={label} className="flex justify-between gap-2">
+                <dt className="text-muted-foreground">{label}</dt><dd className="tabular-nums">{value == null ? "No data" : format(value)}</dd>
+              </div>)}
+            </dl>
+          </div>
+        })}
+        <div className="col-span-full flex flex-wrap gap-4 text-sm">
+          <span className={node.memory_pressure ? "text-destructive" : ""}>Memory pressure · {pressure(node.memory_pressure)}</span>
+          <span className={node.disk_pressure ? "text-destructive" : ""}>Disk pressure · {pressure(node.disk_pressure)}</span>
+        </div>
+        <p className="col-span-full text-xs text-muted-foreground">Host usage includes Kubernetes. Requests and limits cover scheduled regular containers.</p>
+      </div>
+    </details>)}
+  </Card>
+}

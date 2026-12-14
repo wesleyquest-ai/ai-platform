@@ -14,7 +14,8 @@ export function SiteHeader({ user }: { user: PortalUser | null }) {
   const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"))
   const logout = useMutation({ mutationFn: signOut })
   const { pathname } = useLocation()
-  const projectId = useMatch("/projects/:projectId")?.params.projectId
+  const projectId = useMatch("/projects/:projectId/*")?.params.projectId
+  const child = pathname.split("/")[projectId ? 3 : 2]
   const section = navigation.find(item => item.href === pathname || (item.href !== "/" && pathname.startsWith(`${item.href}/`)))
 
   function toggleTheme() {
@@ -31,7 +32,16 @@ export function SiteHeader({ user }: { user: PortalUser | null }) {
         <BreadcrumbList className="flex-nowrap">
           <BreadcrumbItem className="hidden sm:inline-flex"><BreadcrumbLink asChild><Link to="/">Platform</Link></BreadcrumbLink></BreadcrumbItem>
           <BreadcrumbSeparator className="hidden sm:block" />
-          {projectId ? <>
+          {child && section ? <>
+            <BreadcrumbItem><BreadcrumbLink asChild><Link to={section.href}>{section.label}</Link></BreadcrumbLink></BreadcrumbItem>
+            {projectId && <>
+              <BreadcrumbSeparator />
+              <BreadcrumbItem className="min-w-0"><BreadcrumbLink asChild>
+                <Link className="truncate" to={`/projects/${encodeURIComponent(projectId)}`}>{projectId}</Link>
+              </BreadcrumbLink></BreadcrumbItem>
+            </>}
+            <BreadcrumbSeparator /><BreadcrumbItem><BreadcrumbPage className="capitalize">{child}</BreadcrumbPage></BreadcrumbItem>
+          </> : projectId ? <>
             <BreadcrumbItem><BreadcrumbLink asChild><Link to="/projects">Projects</Link></BreadcrumbLink></BreadcrumbItem>
             <BreadcrumbSeparator />
             <BreadcrumbItem className="min-w-0"><BreadcrumbPage className="truncate">{projectId}</BreadcrumbPage></BreadcrumbItem>
@@ -48,6 +58,11 @@ export function SiteHeader({ user }: { user: PortalUser | null }) {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuLabel>{user.name}</DropdownMenuLabel>
+          <DropdownMenuLabel className="text-xs text-muted-foreground">{user.admin ? "Platform administrator" : "Member"}</DropdownMenuLabel>
+          <DropdownMenuLabel className="text-xs text-muted-foreground">Assigned projects · {user.projects.length}</DropdownMenuLabel>
+          {user.projects.map(id => <DropdownMenuItem key={id} asChild>
+            <Link to={`/projects/${encodeURIComponent(id)}`}>{id}</Link>
+          </DropdownMenuItem>)}
           <DropdownMenuItem disabled={logout.isPending} onSelect={() => logout.mutate()}>Sign out</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>}

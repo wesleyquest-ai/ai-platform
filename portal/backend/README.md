@@ -81,8 +81,28 @@ group, and `PORTAL_KUBERNETES_NAMESPACES` sets the Projects group. The API group
 To verify, compare `GET /api/v1/infrastructure` with `kubectl get nodes -o json` and with
 the namespace-level cAdvisor CPU and memory queries in Prometheus at the response's
 `evaluated_at` timestamp. Compare `status.capacity` and `status.allocatable` separately.
-The workload figures cover measured Kubernetes containers. Host processes outside
-Kubernetes and Pod requests are outside this snapshot.
+The administrator view adds three tabs. The summary endpoint and the main portal
+Overview keep their existing access scope and skip the extra queries.
+
+- **Overview** shows node readiness, namespace inventory from `kube_namespace_created`,
+  Pod phases and resource distribution. Capacity includes all reporting nodes, even
+  when they are not ready. The ratios use allocatable as the denominator.
+- **Nodes** groups cAdvisor samples by `node`. Host CPU sums non-idle time over
+  five minutes. Host memory is total minus available. Host figures include Kubernetes
+  and use node capacity as the denominator. Check `node_uname_info` for a `nodename`
+  matching the Kubernetes node and the same `job` and `instance` as the exporter metrics.
+  Memory and disk pressure come from `kube_node_status_condition`.
+- **Namespaces** ranks measured usage against the largest namespace before filtering.
+  The table also retains configured namespaces without samples. These entries do not
+  increase the namespace inventory count.
+
+Requests and limits sum `kube_pod_container_resource_requests` and
+`kube_pod_container_resource_limits` for scheduled regular containers in nonterminal
+Pods, matched to `kube_pod_status_phase` by namespace, Pod and UID. These figures
+exclude init containers and Pod overhead. They cannot guarantee scheduling capacity.
+Missing series appear as **No data**. A partial scrape can understate totals.
+For troubleshooting, compare the same evaluation time in Grafana Explore and check
+the labels above. A failed optional query leaves the other panels available.
 
 ## Authentication and project access
 

@@ -2,7 +2,8 @@ import {
   flexRender, getCoreRowModel, getFilteredRowModel, getPaginationRowModel, useReactTable, type ColumnDef,
 } from "@tanstack/react-table"
 import { ChevronLeft, ChevronRight, ListFilter, Search } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useUrlFilter } from "@/hooks/use-url-filter"
+import { useMemo } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -10,12 +11,14 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils"
 import { EmptyState } from "./feedback"
 
-export function DataTable<T extends { id: string; status: string }>({ data, columns, noun, preview = false, secondaryColumns }: {
-  data: T[]; columns: ColumnDef<T>[]; noun: string; preview?: boolean; secondaryColumns?: string[]
+export function DataTable<T extends { id: string; status: string }>({ data, columns, noun, preview = false, secondaryColumns, extraStatuses = [] }: {
+  data: T[]; columns: ColumnDef<T>[]; noun: string; preview?: boolean; secondaryColumns?: string[]; extraStatuses?: string[]
 }) {
-  const [search, setSearch] = useState("")
-  const [status, setStatus] = useState("")
-  const statuses = Array.from(new Set(data.map(row => row.status))).sort()
+  const [term, setSearch] = useUrlFilter("q")
+  const [filter, setStatus] = useUrlFilter("status")
+  const search = preview ? "" : term
+  const status = preview ? "" : filter
+  const statuses = Array.from(new Set([...data.map(row => row.status), ...extraStatuses, ...(status ? [status] : [])])).sort()
   const columnFilters = useMemo(() => status ? [{ id: "status", value: status }] : [], [status])
   const table = useReactTable({
     data, columns, getRowId: row => row.id,
@@ -41,7 +44,7 @@ export function DataTable<T extends { id: string; status: string }>({ data, colu
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="*">All statuses</SelectItem>
-            {statuses.map(value => <SelectItem value={value} key={value}>{value}</SelectItem>)}
+            {statuses.map(value => <SelectItem value={value} key={value}>{value === "attention" ? "All requiring attention" : value}</SelectItem>)}
           </SelectContent>
         </Select>
       </div>}

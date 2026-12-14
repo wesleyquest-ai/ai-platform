@@ -6,7 +6,9 @@ import { DataTable } from "@/components/common/data-table"
 import { ErrorState, LoadingState } from "@/components/common/feedback"
 import { PageHeading } from "@/components/common/page-heading"
 import { StatusBadge } from "@/components/common/status-badge"
-import { Badge } from "@/components/ui/badge"
+import { Refresh } from "@/components/common/refresh"
+import { metrics } from "../infrastructure/utilization"
+import { ProjectResource, useProjectResources } from "./project-resources"
 import { projectsQuery, type KubernetesProject, type Project, type ProjectDirectory } from "./api"
 
 type ProjectRow = Project | KubernetesProject
@@ -25,7 +27,8 @@ const projectColumn: ColumnDef<ProjectRow> = {
 
 const namespaceColumn: ColumnDef<ProjectRow> = { accessorKey: "namespace", header: "Namespace" }
 const statusColumn: ColumnDef<ProjectRow> = {
-  accessorKey: "status", header: "Status", filterFn: "equalsString",
+  accessorKey: "status", header: "Status", filterFn: (row, _, value) =>
+    value === "attention" ? attentionStatuses.has(row.original.status) : row.original.status === value,
   cell: ({ row }) => <StatusBadge status={row.original.status} />,
 }
 
@@ -41,37 +44,40 @@ const podColumn: ColumnDef<ProjectRow> = { accessorKey: "pod_count", header: "Po
   "pod_count" in row.original ? row.original.pod_count ?? "Unavailable" : null
 ) }
 
-const liveColumns: ColumnDef<ProjectRow>[] = [
-  projectColumn,
-  statusColumn,
-  podColumn,
-  namespaceColumn,
-]
-
 const demoPreviewColumns = [projectColumn, statusColumn]
-const livePreviewColumns = [projectColumn, statusColumn, podColumn]
-const secondaryColumns = ["team", "environment", "namespace", "pod_count"]
+const secondaryColumns = ["team", "environment", "namespace", "pod_count", "cpu_cores", "memory_bytes"]
 const attentionStatuses = new Set(["Needs attention", "Unavailable", "Provisioning"])
 
-export function ProjectTable({ projects, preview = false }: { projects: ProjectDirectory; preview?: boolean }) {
-  const columns = projects.demo
-    ? (preview ? demoPreviewColumns : demoColumns)
-    : (preview ? livePreviewColumns : liveColumns)
+export function ProjectTable({ projects, preview = false, usage }: {
+  projects: ProjectDirectory; preview?: boolean; usage: ReturnType<typeof useProjectResources>
+}) {
+  const liveColumns: ColumnDef<ProjectRow>[] = [projectColumn, statusColumn, podColumn]
+  if (!preview) liveColumns.splice(1, 0, { id: "environment", header: "Environment", cell: () => "Development" })
+  for (const metric of metrics) {
+    liveColumns.push({
+      id: metric.key, header: metric.title,
+      cell: ({ row }) => <ProjectResource query={usage} id={row.original.id} metric={metric} />,
+    })
+  }
+  const columns = projects.demo ? (preview ? demoPreviewColumns : demoColumns) : liveColumns
   const data = preview ? [...projects.items].sort((a, b) =>
     Number(attentionStatuses.has(b.status)) - Number(attentionStatuses.has(a.status)),
   ).slice(0, 5) : projects.items
-  return <DataTable data={data} columns={columns} noun="projects" preview={preview} secondaryColumns={secondaryColumns} />
+  return <DataTable data={data} columns={columns} noun="projects" preview={preview} extraStatuses={["attention"]} secondaryColumns={secondaryColumns} />
 }
 
 export function Projects() {
-  const query = useQuery(projectsQuery)
+  const query = useQuery({ ...projectsQuery, refetchInterval: 30_000 })
+  const usage = useProjectResources(query.data?.demo === false)
   const projects = query.data
   return <>
-    <PageHeading title="Projects" description="Browse project namespaces, workloads, and resource quotas."
+    <PageHeading title="Projects" description={projects?.demo ? "Browse projects and workloads." : "Development usage / quota limits · Refreshes every 30s"}
       demo={projects?.demo ?? false}
-      action={projects && !projects.demo ? <Badge variant="outline">Kubernetes</Badge> : undefined} />
+      action={<Refresh busy={query.isFetching || usage.isFetching} updated={query.dataUpdatedAt}
+        refresh={() => { void query.refetch(); if (projects?.demo === false) void usage.refetch() }} />} />
     {query.isPending && <LoadingState />}
     {query.isError && <ErrorState error={query.error} retry={() => void query.refetch()} />}
-    {projects && <ProjectTable projects={projects} />}
+    {usage.isError && <p role="status">Resource measurements may be unavailable or out of date.</p>}
+    {projects && <ProjectTable projects={projects} usage={usage} />}
   </>
 }

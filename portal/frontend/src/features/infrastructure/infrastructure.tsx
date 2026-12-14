@@ -1,25 +1,20 @@
 import { useQuery } from "@tanstack/react-query"
-import { ChevronDown, RefreshCw } from "lucide-react"
+import { Navigate, useLocation, useNavigate } from "react-router"
 import { ErrorState, LoadingState } from "@/components/common/feedback"
 import { PageHeading } from "@/components/common/page-heading"
-import { StatusBadge } from "@/components/common/status-badge"
-import { Button } from "@/components/ui/button"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Refresh } from "@/components/common/refresh"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { sessionQuery } from "@/features/auth/api"
-import { cpuLabel, memoryLabel } from "@/lib/format-compute"
+import { Namespaces, groupLabels } from "./namespaces"
+import { Nodes } from "./nodes"
 import {
-  infrastructureQuery, type ComputeResources, type InfrastructureMetrics, type InfrastructureNode, type UsageGroup,
+  infrastructureQuery, type ComputeResources, type InfrastructureMetrics, type UsageGroup,
 } from "./api"
 
 import { metrics, percentage, Utilization } from "./utilization"
 
-const groupLabels: Record<UsageGroup["name"], string> = {
-  platform: "Platform services",
-  projects: "Projects",
-  system: "System",
-  other: "Other",
-}
 const timestamp = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "medium" })
 const missingResources: ComputeResources = { cpu_cores: null, memory_bytes: null }
 
@@ -59,77 +54,7 @@ function Distribution({ groups }: { groups: UsageGroup[] }) {
   </Card>
 }
 
-function Nodes({ nodes }: { nodes: InfrastructureNode[] }) {
-  const ready = nodes.filter(node => node.ready === true).length
-  const unknown = nodes.filter(node => node.ready === null).length
-
-  return (
-    <Card className="min-w-0 gap-0 overflow-hidden py-0 shadow-none">
-      <CardHeader className="gap-1.5 border-b px-4 py-4 [.border-b]:pb-4 sm:px-5">
-        <CardTitle><h2>Nodes</h2></CardTitle>
-        <CardDescription>{nodes.length
-          ? `${ready} of ${nodes.length} ready${unknown ? ` · ${unknown} unknown` : ""} · Allocatable CPU and memory`
-          : "No node metrics available"}</CardDescription>
-      </CardHeader>
-      {nodes.length > 0 && <Table aria-label="Cluster nodes" className="max-sm:table-fixed">
-        <TableHeader><TableRow>
-          <TableHead className="pl-4" scope="col">Node</TableHead>
-          <TableHead scope="col">Status</TableHead>
-          <TableHead scope="col" className="max-sm:w-[4.75rem]" aria-label="Allocatable CPU">CPU</TableHead>
-          <TableHead scope="col" className="max-sm:w-[4.75rem]" aria-label="Allocatable memory">Memory</TableHead>
-        </TableRow></TableHeader>
-        <TableBody>{nodes.map(node => (
-          <TableRow key={node.name}>
-            <TableCell className="py-3 pl-4 font-medium whitespace-normal [overflow-wrap:anywhere]">{node.name}</TableCell>
-            <TableCell><StatusBadge status={node.ready === null ? "Unknown" : node.ready ? "Ready" : "Not Ready"} /></TableCell>
-            <TableCell><ComputeValue value={node.allocatable.cpu_cores} format={cpuLabel} /></TableCell>
-            <TableCell><ComputeValue value={node.allocatable.memory_bytes} format={memoryLabel} /></TableCell>
-          </TableRow>
-        ))}</TableBody>
-      </Table>}
-    </Card>
-  )
-}
-
-function WorkloadUsage({ groups }: { groups: UsageGroup[] }) {
-  return (
-    <Card className="min-w-0 gap-0 overflow-hidden py-0 shadow-none">
-      <CardHeader className="gap-1.5 border-b px-4 py-4 [.border-b]:pb-4 sm:px-5">
-        <CardTitle><h2>Namespace usage</h2></CardTitle>
-        <CardDescription>CPU averaged over 5 minutes and the latest memory working set</CardDescription>
-      </CardHeader>
-      <div className="divide-y">
-        {groups.map(group => (
-          <details key={group.name} className="group">
-            <summary className="focus-ring grid cursor-pointer grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 px-4 py-3.5 text-sm hover:bg-muted/50 sm:grid-cols-[1rem_minmax(0,1fr)_auto] sm:px-5">
-              <ChevronDown className="size-4 shrink-0 -rotate-90 text-muted-foreground transition-transform group-open:rotate-0" aria-hidden="true" />
-              <span className="font-medium">{groupLabels[group.name]}</span>
-              <span className="col-start-2 flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground sm:col-start-auto">
-                <span>CPU <ComputeValue value={group.usage.cpu_cores} format={cpuLabel} /></span>
-                <span>Memory <ComputeValue value={group.usage.memory_bytes} format={memoryLabel} /></span>
-              </span>
-            </summary>
-            {group.namespaces.length ? <Table aria-label={`${groupLabels[group.name]} namespaces`} className="max-sm:table-fixed">
-              <TableHeader><TableRow>
-                <TableHead className="pl-4" scope="col">Namespace</TableHead>
-                <TableHead scope="col">CPU</TableHead><TableHead scope="col">Memory</TableHead>
-              </TableRow></TableHeader>
-              <TableBody>{group.namespaces.map(({ namespace, usage }) => (
-                <TableRow key={namespace}>
-                  <TableCell className="py-3 pl-4 whitespace-normal [overflow-wrap:anywhere]">{namespace}</TableCell>
-                  <TableCell><ComputeValue value={usage.cpu_cores} format={cpuLabel} /></TableCell>
-                  <TableCell><ComputeValue value={usage.memory_bytes} format={memoryLabel} /></TableCell>
-                </TableRow>
-              ))}</TableBody>
-            </Table> : <p className="px-5 pb-3 text-sm text-muted-foreground">No namespaces with samples.</p>}
-          </details>
-        ))}
-      </div>
-    </Card>
-  )
-}
-
-function ClusterMetrics({ data }: { data: InfrastructureMetrics }) {
+function Summary({ data }: { data: InfrastructureMetrics }) {
   const platformUsage = "platform_usage" in data
     ? data.platform_usage
     : data.usage_groups.find(group => group.name === "platform")?.usage ?? missingResources
@@ -137,6 +62,10 @@ function ClusterMetrics({ data }: { data: InfrastructureMetrics }) {
   const rows = [
     { name: "Total capacity", value: data.capacity },
     { name: "Allocatable", value: data.allocatable },
+    ...("nodes" in data ? [
+      { name: "Requests", value: data.requests ?? missingResources },
+      { name: "Limits", value: data.limits ?? missingResources },
+    ] : []),
     { name: "Cluster usage", value: data.usage },
     { name: "Platform usage", value: platformUsage },
   ]
@@ -144,11 +73,15 @@ function ClusterMetrics({ data }: { data: InfrastructureMetrics }) {
     <section aria-label="Cluster and platform summary" className="grid min-w-0 gap-4 @xl/main:grid-cols-2">
       {metrics.map(metric => <Card key={metric.key} className="p-5 shadow-none">
         <Utilization metric={metric} usage={data.usage} limit={data.allocatable} large />
+        {"nodes" in data && <div className="border-t pt-3">
+          <Utilization metric={metric} label="Requests / allocatable" usage={data.requests ?? missingResources} limit={data.allocatable} />
+        </div>}
       </Card>)}
       <Card className="col-span-full min-w-0 gap-4 overflow-hidden py-5 shadow-none">
         <CardHeader className="px-5">
           <CardTitle><h2>Resource summary</h2></CardTitle>
           <CardDescription>Container usage compared with allocatable capacity · CPU 5m average · Memory working set</CardDescription>
+          {"nodes" in data && <CardDescription>Requests and limits sum scheduled regular containers. Limits can exceed allocatable.</CardDescription>}
         </CardHeader>
         <Table aria-label="Resource summary">
           <TableHeader><TableRow><TableHead className="pl-5">Resource</TableHead><TableHead>CPU</TableHead><TableHead>Memory</TableHead></TableRow></TableHeader>
@@ -159,12 +92,39 @@ function ClusterMetrics({ data }: { data: InfrastructureMetrics }) {
         </Table>
       </Card>
     </section>
-    {"nodes" in data && <section aria-label="Cluster details" className="grid min-w-0 gap-4">
-      <Distribution groups={data.usage_groups} />
-      <Nodes nodes={data.nodes} />
-      <WorkloadUsage groups={data.usage_groups} />
-    </section>}
+    {"nodes" in data && <Distribution groups={data.usage_groups} />}
   </>
+}
+
+function ClusterMetrics({ data }: { data: InfrastructureMetrics }) {
+  const navigate = useNavigate()
+  const path = useLocation().pathname
+  const tab = path.split("/")[2] || "overview"
+  if (!("nodes" in data)) return tab === "overview" ? <Summary data={data} /> : <Navigate replace to="/infrastructure" />
+  const counts = [
+    ["Ready nodes", data.nodes.length ? `${data.nodes.filter(node => node.ready).length} / ${data.nodes.length}` : null],
+    ["Namespaces", data.namespace_count],
+    ["Running pods", data.running_pods],
+    ["Pending pods", data.pending_pods],
+  ] as const
+  return <Tabs value={tab} onValueChange={value => navigate(value === "overview" ? "/infrastructure" : "/infrastructure/" + value)} className="min-w-0 gap-4">
+    <TabsList variant="line" aria-label="Infrastructure views" className="max-w-full">
+      <TabsTrigger value="overview">Overview</TabsTrigger>
+      <TabsTrigger value="nodes">Nodes</TabsTrigger>
+      <TabsTrigger value="namespaces">Namespaces</TabsTrigger>
+    </TabsList>
+    <TabsContent value="overview" className="grid min-w-0 gap-4">
+      <dl className="grid grid-cols-2 gap-3 @2xl/main:grid-cols-4">
+        {counts.map(([label, count]) => <div key={label} className="rounded-xl border bg-card p-4">
+          <dt className="text-sm text-muted-foreground">{label}</dt>
+          <dd className="mt-2 text-2xl font-semibold tabular-nums">{count ?? "No data"}</dd>
+        </div>)}
+      </dl>
+      <Summary data={data} />
+    </TabsContent>
+    <TabsContent value="nodes" className="min-w-0"><Nodes nodes={data.nodes} /></TabsContent>
+    <TabsContent value="namespaces" className="min-w-0"><Namespaces groups={data.usage_groups} /></TabsContent>
+  </Tabs>
 }
 
 export function Infrastructure() {
@@ -178,10 +138,7 @@ export function Infrastructure() {
   const data = query.data
   return <>
     <PageHeading title="Infrastructure" description="Cluster capacity and usage across the platform" demo={false}
-      action={data?.status !== "disabled" && <Button variant="outline" onClick={() => void query.refetch()} disabled={query.isFetching}>
-        <RefreshCw className={query.isFetching ? "animate-spin motion-reduce:animate-none" : undefined} aria-hidden="true" />
-        Refresh
-      </Button>} />
+      action={data?.status !== "disabled" && <Refresh busy={query.isFetching} refresh={() => void query.refetch()} />} />
     {query.isPending && <LoadingState />}
     {query.isError && !data && <ErrorState error={query.error} retry={() => void query.refetch()} />}
     {data?.status === "disabled" && <Card className="shadow-none"><CardContent>

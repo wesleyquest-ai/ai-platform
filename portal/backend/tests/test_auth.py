@@ -184,7 +184,13 @@ def test_overview_uses_memberships_even_for_admins(monkeypatch):
     url = f"{API}/overview/usage"
     assert client.get(url).status_code == 401
     sign_in(client, ["/platform-admin"])
-    assert client.get(url).json()["membership"]["project_count"] == 0
+    admin = client.get(url).json()
+    assert admin["membership"]["project_count"] == 0
+    assert set(admin["projects"]) == {"project-a", "project-b"}
+    sign_in(client, ["/projects/project-a"])
+    member = client.get(url).json()
+    assert set(member["projects"]) == {"project-a"}
+    assert member["projects"]["project-a"]["limits"]["cpu_cores"] == 2
     sign_in(client, ["/platform-admin", "/projects/project-a", "/projects/not-configured"])
     result = client.get(url).json()
     assert "usage_groups" not in result and "nodes" not in result

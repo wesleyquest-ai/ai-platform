@@ -24,9 +24,16 @@ export const router = createBrowserRouter([{
   element: <AppLayout />,
   children: [
     { index: true, element: <Overview /> },
-    { path: "projects", children: [{ index: true, element: <Projects /> }, { path: ":projectId", element: <ProjectDetail /> }] },
+    { path: "projects", children: [
+      { index: true, element: <Projects /> },
+      { path: ":projectId", element: <ProjectDetail /> },
+      { path: ":projectId/development", element: <ProjectDetail /> },
+      { path: ":projectId/production", element: <ProjectDetail /> },
+    ] },
     { path: "workspaces", element: <Workspaces /> },
     { path: "infrastructure", element: <Infrastructure /> },
+    { path: "infrastructure/nodes", element: <Infrastructure /> },
+    { path: "infrastructure/namespaces", element: <Infrastructure /> },
     ...plannedRoutes,
     { path: "*", element: <PageHeading title="Page not found" description="This page could not be found."
       demo={false} action={<Link to="/" className="font-medium text-primary hover:underline">Back to overview</Link>} /> },
