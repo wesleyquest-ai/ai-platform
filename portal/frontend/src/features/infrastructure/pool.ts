@@ -1,3 +1,4 @@
+import { cpuLabel, memoryLabel, maximumCpu, maximumMemory } from "@/lib/format-compute"
 import { apiQuery } from "@/lib/api"
 import type { Definition } from "../projects/management-api"
 import type { InfrastructureNode, InfrastructureSnapshot } from "./api"
@@ -6,8 +7,8 @@ export type Reserve = { cpuMillis: number; memoryMiB: number }
 export const poolQuery = apiQuery<Reserve>("/admin/resource-pool")
 
 export const resources = [
-  { label: "CPU", field: "cpuMillis", request: "cpuRequestMillis", limit: "cpuLimitMillis", scale: 1000, unit: "cores" },
-  { label: "Memory", field: "memoryMiB", request: "memoryRequestMiB", limit: "memoryLimitMiB", scale: 1024, unit: "GiB" },
+  { label: "CPU", field: "cpuMillis", request: "cpuRequestMillis", limit: "cpuLimitMillis", format: (n: number) => cpuLabel(n / 1000), maximum: maximumCpu, unit: "mCPU" },
+  { label: "Memory", field: "memoryMiB", request: "memoryRequestMiB", limit: "memoryLimitMiB", format: (n: number) => memoryLabel(n * 2 ** 20), maximum: maximumMemory, unit: "MiB" },
 ] as const
 
 export function eligible(node: InfrastructureNode) {
@@ -27,13 +28,12 @@ export function budget(data: InfrastructureSnapshot | null, reserve: Reserve | u
   }
   const totals = { cpuMillis: Math.floor(Number((cpu * 1000).toFixed(7))), memoryMiB: Math.floor(memory / 2**20) }
   return resources.map(resource => {
-    const { field, request, limit, scale, unit } = resource
+    const { field, request, limit } = resource
     const capacity = totals[field]
     const pool = capacity - reserve[field]
     const assigned = projects.reduce((sum, p) => sum + p.development[request], 0)
     const limits = projects.reduce((sum, p) => sum + p.development[limit], 0)
-    const format = (n: number) => `${n / scale} ${unit === "cores" && n === scale ? "core" : unit}`
-    return { ...resource, capacity, pool, assigned, limits, available: pool - assigned, format }
+    return { ...resource, capacity, pool, assigned, limits, available: pool - assigned }
   })
 }
 export type Budget = NonNullable<ReturnType<typeof budget>>

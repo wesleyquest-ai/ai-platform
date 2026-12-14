@@ -1,3 +1,4 @@
+import { cpuLabel, memoryLabel } from "@/lib/format-compute"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState, type FormEvent } from "react"
 import { ErrorState, LoadingState } from "@/components/common/feedback"
@@ -60,7 +61,7 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
   if (needsCapacity && rows) {
     for (const row of rows) {
       if (development[row.request] > maximum(row))
-        errors[row.request] ??= `Exceeds project pool. Maximum ${row.format(maximum(row))}.`
+        errors[row.request] ??= `Exceeds project pool. Maximum ${maximum(row)} ${row.unit}.`
     }
   }
   const minima = useQuery({
@@ -155,14 +156,16 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
             {mode === "resources" && allocated.isSuccess && <div className="rounded-lg bg-muted/50 p-3">
               <h3 className="mb-1 font-medium">Currently allocated · Requests / limits</h3>
               <div className="flex flex-wrap gap-x-6 gap-y-1 text-muted-foreground tabular-nums">
-                <span>CPU {allocated.data.cpuRequestMillis / 1000} / {allocated.data.cpuLimitMillis / 1000} cores</span>
-                <span>Memory {allocated.data.memoryRequestMiB / 1024} / {allocated.data.memoryLimitMiB / 1024} GiB</span>
+                <span>CPU {cpuLabel(allocated.data.cpuRequestMillis / 1000)} / {cpuLabel(allocated.data.cpuLimitMillis / 1000)}</span>
+                <span>Memory {memoryLabel(allocated.data.memoryRequestMiB * 2 ** 20)} / {memoryLabel(allocated.data.memoryLimitMiB * 2 ** 20)}</span>
                 <span>{allocated.data.pods} Pods</span>
               </div>
             </div>}
           </div>}
           {rows && <div className="col-span-full text-sm font-medium">
-            Maximum requests for this project · {rows.map(r => r.format(maximum(r))).join(" / ")}
+            Maximum requests for this project · <span title={rows.map(r => maximum(r) + " " + r.unit).join(" / ")}>
+              {rows.map(r => r.maximum(maximum(r))).join(" / ")}
+            </span>
           </div>}
           {recovering && <p role="alert" className="col-span-full text-sm text-amber-700 dark:text-amber-300">
             The pool is over budget. You can reduce quotas in stages. Increases require the full allocation to fit.

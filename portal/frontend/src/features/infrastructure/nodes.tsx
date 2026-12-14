@@ -28,27 +28,40 @@ export function Nodes({ nodes }: { nodes: InfrastructureNode[] }) {
         </div>
         {metrics.map(metric => <Utilization key={metric.key} metric={metric} usage={node.usage ?? missing} limit={node.allocatable} />)}
       </summary>
-      <div className="grid gap-4 bg-muted/30 p-5 @xl/main:grid-cols-2">
-        {metrics.map(metric => {
-          const { key, format } = metric
-          const values = [
-            ["Capacity", node.capacity?.[key]], ["Allocatable", node.allocatable[key]],
-            ["Requests", node.requests?.[key]], ["Limits", node.limits?.[key]],
-          ] as const
-          return <div key={key} className="space-y-4 rounded-lg border bg-card p-4">
-            <Utilization metric={metric} label={`Host ${metric.title} / capacity`} usage={node.host_usage ?? missing} limit={node.capacity ?? missing} />
-            <dl className="space-y-2 text-sm">
-              {values.map(([label, value]) => <div key={label} className="flex justify-between gap-2">
-                <dt className="text-muted-foreground">{label}</dt><dd className="tabular-nums">{value == null ? "No data" : format(value)}</dd>
-              </div>)}
-            </dl>
-          </div>
-        })}
+      <div className="space-y-4 border-t bg-muted/30 p-5">
+        <div className="grid gap-3 @xl/main:grid-cols-2">
+          {metrics.map(metric => {
+            const { key, title, format } = metric
+            const capacity = node.capacity?.[key]
+            const allocatable = node.allocatable[key]
+            const reserved = capacity == null || allocatable == null || capacity < allocatable
+              ? null : capacity - allocatable
+            const values = [
+              ["Capacity", capacity], ["Reserved", reserved], ["Allocatable", allocatable],
+              ["Requests", node.requests?.[key]], ["Usage", node.usage?.[key]], ["Limits", node.limits?.[key]],
+            ] as const
+            return <section key={key} aria-label={node.name + " " + title}
+              className="min-w-0 space-y-4 rounded-lg border bg-card p-4">
+              <h3 className="flex items-center gap-2 font-semibold"><metric.icon className="size-4" />{title}</h3>
+              <dl className="grid grid-cols-2 gap-y-4 text-sm @3xl/main:grid-cols-3">
+                {values.map(([label, value]) => <div key={label} className="space-y-1">
+                  <dt className="text-xs text-muted-foreground">{label}</dt>
+                  <dd className="font-medium tabular-nums">{value == null ? "No data" : format(value)}</dd>
+                </div>)}
+              </dl>
+              <div className="border-t pt-3">
+                <Utilization metric={metric} label={`Host ${title} / capacity`} usage={node.host_usage ?? missing} limit={node.capacity ?? missing} />
+              </div>
+            </section>
+          })}
+        </div>
         <div className="col-span-full flex flex-wrap gap-4 text-sm">
           <span className={node.memory_pressure ? "text-destructive" : ""}>Memory pressure · {pressure(node.memory_pressure)}</span>
           <span className={node.disk_pressure ? "text-destructive" : ""}>Disk pressure · {pressure(node.disk_pressure)}</span>
         </div>
-        <p className="col-span-full text-xs text-muted-foreground">Host usage includes Kubernetes. Requests and limits cover scheduled regular containers.</p>
+        <p className="col-span-full text-xs text-muted-foreground">Reserved is capacity minus allocatable, including system reservations and eviction thresholds.
+          The platform reserve is managed separately in Allocation. Host usage includes Kubernetes.
+          Requests and limits cover scheduled regular containers.</p>
       </div>
     </details>)}
   </Card>

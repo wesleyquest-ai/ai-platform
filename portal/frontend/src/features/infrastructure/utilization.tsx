@@ -1,15 +1,11 @@
 import type { ComputeResources } from "./api"
 import { Cpu, MemoryStick } from "lucide-react"
-const number = new Intl.NumberFormat("en", { maximumSignificantDigits: 3 })
+import { cpuLabel, memoryLabel, percentage } from "@/lib/format-compute"
 
 export const metrics = [
-  { key: "cpu_cores", title: "CPU", icon: Cpu, format: (cores: number) => `${number.format(cores)} cores` },
-  { key: "memory_bytes", title: "Memory", icon: MemoryStick, format: (bytes: number) => `${number.format(bytes / 1024 ** 3)} GiB` },
+  { key: "cpu_cores", title: "CPU", icon: Cpu, format: cpuLabel },
+  { key: "memory_bytes", title: "Memory", icon: MemoryStick, format: memoryLabel },
 ] as const
-
-export function percentage(value: number) {
-  return value > 0 && value < 0.1 ? "<0.1%" : `${Number(value.toFixed(1))}%`
-}
 
 export function Utilization({ metric, usage, limit, large = false, label }: {
   metric: typeof metrics[number]; usage: ComputeResources; limit: ComputeResources; large?: boolean; label?: string

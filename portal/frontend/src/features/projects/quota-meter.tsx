@@ -1,4 +1,4 @@
-import { percentage } from "../infrastructure/utilization"
+import { percentage } from "@/lib/format-compute"
 
 const scales: Record<string, number> = {
   n: 1e-9, u: 1e-6, m: 1e-3, k: 1e3, M: 1e6, G: 1e9, T: 1e12, P: 1e15, E: 1e18,

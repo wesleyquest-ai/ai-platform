@@ -73,7 +73,7 @@ export function ResourcePool({data, options}: {data: InfrastructureSnapshot; opt
       <div className="grid gap-4 @2xl/main:grid-cols-2">{rows.map(r =>
         <section key={r.field} className="space-y-3 rounded-lg border p-4 text-sm tabular-nums">
           <h3 className="font-medium">{r.label} · Available for new projects</h3>
-          <strong className="text-2xl">{r.format(Math.max(0,r.available))}</strong>
+          <strong className="text-2xl" title={Math.max(0,r.available) + " " + r.unit}>{r.maximum(Math.max(0,r.available))}</strong>
           <dl className="grid grid-cols-[1fr_auto] gap-2">
             <dt>Schedulable capacity</dt><dd>{r.format(r.capacity)}</dd>
             <dt>Platform reserve</dt><dd>{r.format(r.capacity-r.pool)}</dd>

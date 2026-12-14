@@ -14,7 +14,8 @@ import {
   infrastructureQuery, type ComputeResources, type InfrastructureMetrics, type UsageGroup,
 } from "./api"
 
-import { metrics, percentage, Utilization } from "./utilization"
+import { percentage } from "@/lib/format-compute"
+import { metrics, Utilization } from "./utilization"
 
 const timestamp = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "medium" })
 const missingResources: ComputeResources = { cpu_cores: null, memory_bytes: null }
