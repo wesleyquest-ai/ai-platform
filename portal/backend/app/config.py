@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import Field, HttpUrl, SecretStr
+from pydantic import Field, HttpUrl, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .auth import OIDCSettings
@@ -10,6 +10,16 @@ from .integrations import kubernetes
 class Settings(BaseSettings, OIDCSettings):
     model_config = SettingsConfigDict(env_file=".env", env_prefix="PORTAL_")
     service_urls: dict[str, HttpUrl] = {}
+    coder_project_urls: dict[str, HttpUrl] = {}
+
+    @field_validator("coder_project_urls")
+    @classmethod
+    def safe_coder_urls(cls, urls):
+        for url in urls.values():
+            if url.scheme != "https" or url.username or url.password or url.query or url.fragment:
+                raise ValueError("Use HTTPS Coder links without credentials, query strings or fragments.")
+        return urls
+
     registry_name: str = "Container Registry"
     kubernetes_mode: kubernetes.KubernetesMode = "demo"
     kubeconfig: str | None = None

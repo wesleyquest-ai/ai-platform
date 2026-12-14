@@ -18,6 +18,7 @@ def anyio_backend():
 
 def fixture_files():
     return {
+        gitops.RENDERER: gitops.renderer.FORMAT_VERSION + "\n",
         gitops.LIMIT_RANGE: """
 kind: LimitRange
 spec:
@@ -26,6 +27,7 @@ spec:
       defaultRequest: {cpu: 100m, memory: 128Mi}
       default: {cpu: 500m, memory: 512Mi}
 """,
+        gitops.POOL: '{"cpuMillis":0,"memoryMiB":0}\n',
         gitops.CATALOG: "{}\n",
         gitops.INDEX: "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n",
         "projects/templates/namespace.yaml": """
@@ -129,6 +131,7 @@ async def test_atomic_commit_and_retirement(monkeypatch):
             "example/gitops",
             SecretStr("fake"),
             "tester",
+            expected_reserve=gitops.Reserve(cpuMillis=0, memoryMiB=0),
         )
 
     for field, value in (
@@ -142,6 +145,12 @@ async def test_atomic_commit_and_retirement(monkeypatch):
             await save("create", new=project.model_copy(update={"development": updated}))
         assert invalid.value.status_code == 422
     assert requests == []
+    files[gitops.RENDERER] = "2"
+    with pytest.raises(HTTPException) as mismatch:
+        await save("create", new=project)
+    assert mismatch.value.status_code == 409
+    assert not requests
+    files[gitops.RENDERER] = gitops.renderer.FORMAT_VERSION + "\n"
     rejected = True
     with pytest.raises(HTTPException) as error:
         await save("create", new=project)
@@ -162,6 +171,21 @@ async def test_atomic_commit_and_retirement(monkeypatch):
     with pytest.raises(HTTPException):
         await save("create", new=project)
     assert len(requests) == 4
+    zero = gitops.Reserve(cpuMillis=0, memoryMiB=0)
+    change = gitops.ReserveChange(previous=zero, reserved=gitops.Reserve(cpuMillis=500, memoryMiB=512))
+
+    async def reserve():
+        await gitops.commit(
+            change, {}, "example/gitops", SecretStr("fake"), "tester", expected_reserve=zero
+        )
+
+    await reserve()
+    assert json.loads(files[gitops.POOL]) == change.reserved.model_dump()
+    assert len(requests[-1]["fileChanges"]["additions"]) == 1
+    with pytest.raises(HTTPException) as stale:
+        await reserve()
+    assert stale.value.status_code == 409
+    assert len(requests) == 5
 
 
 @pytest.mark.anyio
@@ -190,3 +214,30 @@ def test_missing_defaults_fail_closed(policy):
     with pytest.raises(HTTPException) as error:
         container_defaults(policy)
     assert error.value.status_code == 503
+
+
+@pytest.mark.anyio
+async def test_project_history_scopes_and_sanitizes_commits(monkeypatch):
+    async def get(client, url, *, params, headers):
+        assert params == {"path": "projects/definitions", "sha": "main", "per_page": 20}
+        assert headers["Authorization"] == "Bearer fake"
+        return httpx.Response(
+            200,
+            request=httpx.Request("GET", url),
+            json=[
+                {
+                    "sha": "a" * 40,
+                    "author": {"login": "bot"},
+                    "commit": {
+                        "message": 'update project-a\n\nPortal administrator (OIDC sub): "operator"',
+                        "committer": {"date": "2026-01-01T00:00:00Z"},
+                    },
+                }
+            ],
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", get)
+    (item,) = await gitops.history("example/gitops", SecretStr("fake"))
+    assert item.recorded_subject == "operator"
+    assert item.title == "update project-a"
+    assert str(item.url) == "https://github.com/example/gitops/commit/" + "a" * 40

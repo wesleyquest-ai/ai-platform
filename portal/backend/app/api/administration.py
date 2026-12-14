@@ -3,9 +3,10 @@ from kubernetes.client.exceptions import ApiException
 from kubernetes.config import ConfigException
 from urllib3.exceptions import HTTPError
 
-from .. import catalog
+from .. import catalog, pool
 from ..integrations import gitops, kubernetes
 from ..quota import FIELDS
+from ..schemas import ProjectCommit
 from ..services import projects as management
 from ..services.allocation import allocated
 from .dependencies import Context
@@ -24,6 +25,25 @@ def router(ctx: Context) -> APIRouter:
             "enabled": bool(settings.gitops_repository and settings.gitops_write_token),
             "projects": ctx.definitions(),
         }
+
+    @api.get("/admin/projects/history")
+    async def project_history(user: Viewer) -> list[ProjectCommit]:
+        ctx.require_operator(user)
+        if not settings.gitops_repository or not settings.gitops_write_token:
+            raise HTTPException(503, "GitOps history access is not configured.")
+        return await gitops.history(settings.gitops_repository, settings.gitops_write_token)
+
+    @api.get("/admin/resource-pool")
+    def reserve(user: Viewer) -> pool.Reserve:
+        ctx.require_operator(user)
+        return pool.read(settings.projects_file)
+
+    @api.post("/admin/resource-pool")
+    async def update_reserve(change: pool.ReserveChange, request: Request, user: Viewer):
+        ctx.require_operator(user)
+        if not user or not auth.origin or request.headers.get("origin") != auth.origin:
+            raise HTTPException(403, "Invalid request origin.")
+        return await management.update_reserve(change, ctx.definitions(), settings, user)
 
     @api.get("/admin/projects/quota-defaults")
     async def quota_defaults(user: Viewer) -> dict[str, int]:

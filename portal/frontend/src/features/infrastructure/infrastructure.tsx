@@ -155,6 +155,9 @@ export function Infrastructure() {
       {query.isRefetchError && <p role="status" className="rounded-lg border border-destructive/40 px-4 py-2.5 text-sm text-destructive">
         Refresh failed. Showing the last successful measurements.
       </p>}
+      {"nodes" in data && data.metrics_available === false && <p role="status" className="rounded-lg border p-3 text-sm">
+        Prometheus is unavailable. Kubernetes capacity and project budgets are still available.
+      </p>}
       <ClusterMetrics data={data} />
     </>}
   </>

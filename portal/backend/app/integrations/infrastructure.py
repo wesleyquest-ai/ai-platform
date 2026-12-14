@@ -20,7 +20,8 @@ from .prometheus import PrometheusSample, query_vector, sample_value, workload_u
 
 CAPACITY_QUERY = 'max by (node,resource) (kube_node_status_capacity{node!="",resource=~"cpu|memory"})'
 ALLOCATABLE_QUERY = 'max by (node,resource) (kube_node_status_allocatable{node!="",resource=~"cpu|memory"})'
-READY_QUERY = 'max by (node) (kube_node_status_condition{node!="",condition="Ready",status="true"})'
+CORDON_QUERY = 'max by (node) (kube_node_spec_unschedulable{node!=""})'
+READY_QUERY = 'min by (node) (kube_node_status_condition{node!="",condition="Ready",status="true"})'
 
 
 def _index(samples: list[PrometheusSample], *labels: str) -> dict[tuple[str, ...], float]:
@@ -120,35 +121,69 @@ def _allocations(values: dict, axis: int) -> dict[str, ComputeResources]:
     return totals
 
 
+def capacity_snapshot(nodes: list[InfrastructureNode]) -> InfrastructureSnapshot:
+    return InfrastructureSnapshot(
+        evaluated_at=datetime.now(UTC),
+        nodes=nodes,
+        capacity=_total((n.capacity for n in nodes), require_all=True),
+        allocatable=_total((n.allocatable for n in nodes), require_all=True),
+        usage=ComputeResources(),
+        usage_groups=[
+            InfrastructureUsageGroup(name=key, usage=ComputeResources(), namespaces=[])
+            for key in ("platform", "projects", "system", "other")
+        ],
+        metrics_available=False,
+    )
+
+
 async def read_snapshot(
-    url: HttpUrl, projects: Set[str], platform: Set[str], *, detailed: bool = False
+    url: HttpUrl,
+    projects: Set[str],
+    platform: Set[str],
+    *,
+    detailed: bool = False,
+    inventory_nodes: list[InfrastructureNode] | None = None,
 ) -> InfrastructureSnapshot:
     evaluated_at = datetime.now(UTC)
     timestamp = evaluated_at.timestamp()
     cpu, memory = workload_usage_expressions('namespace!=""', by_node=detailed)
     scope = "namespace,node" if detailed else "namespace"
-    queries = (
-        CAPACITY_QUERY,
-        ALLOCATABLE_QUERY,
-        READY_QUERY,
-        f"sum by ({scope}) ({cpu})",
-        f"sum by ({scope}) ({memory})",
-    )
+    queries = (f"sum by ({scope}) ({cpu})", f"sum by ({scope}) ({memory})")
+    if inventory_nodes is None:  # Prometheus-only demo
+        queries += (CAPACITY_QUERY, ALLOCATABLE_QUERY, READY_QUERY, CORDON_QUERY)
+    required = len(queries)
     if detailed:
         queries += tuple(query for query, _ in DETAIL_QUERIES.values())
     async with httpx.AsyncClient(base_url=str(url).rstrip("/") + "/", timeout=5.0) as client:
         results = await asyncio.gather(
             *(query_vector(client, query, timestamp) for query in queries), return_exceptions=True
         )
-    for result in results[:5]:
+    for result in results[:required]:
         if isinstance(result, BaseException):
             raise result
-    capacity = _index(results[0], "node", "resource")
-    allocatable = _index(results[1], "node", "resource")
-    ready = _index(results[2], "node")
+    if inventory_nodes is None:
+        capacity = _index(results[2], "node", "resource")
+        allocatable = _index(results[3], "node", "resource")
+        ready = _index(results[4], "node")
+        cordoned = _index(results[5], "node")
+        if any(value not in {0, 1} for value in (*ready.values(), *cordoned.values())):
+            raise ValueError("Invalid node condition")
+        names = sorted(
+            {name for name, *_ in capacity.keys() | allocatable.keys() | ready.keys() | cordoned.keys()}
+        )
+        inventory_nodes = [
+            InfrastructureNode(
+                name=name,
+                ready=bool(ready[(name,)]) if (name,) in ready else None,
+                cordoned=bool(cordoned[(name,)]) if (name,) in cordoned else None,
+                capacity=_node_resources(capacity, name),
+                allocatable=_node_resources(allocatable, name),
+            )
+            for name in names
+        ]
     extra = {key: {} for key in DETAIL_QUERIES}
     if detailed:
-        for (key, (_, labels)), result in zip(DETAIL_QUERIES.items(), results[5:], strict=True):
+        for (key, (_, labels)), result in zip(DETAIL_QUERIES.items(), results[required:], strict=True):
             try:
                 if isinstance(result, BaseException):
                     raise result
@@ -158,7 +193,7 @@ async def read_snapshot(
 
     by_namespace: dict[str, list[ComputeResources]] = {}
     by_node: dict[str, list[ComputeResources]] = {}
-    for samples, field in zip(results[3:5], ("cpu_cores", "memory_bytes"), strict=True):
+    for samples, field in zip(results[:2], ("cpu_cores", "memory_bytes"), strict=True):
         for sample in samples:
             namespace = sample.metric.get("namespace")
             if not namespace:
@@ -170,26 +205,25 @@ async def read_snapshot(
 
     requests, limits = (_allocations(extra[key], 0) for key in ("requests", "limits"))
     ns_requests, ns_limits = (_allocations(extra[key], 1) for key in ("requests", "limits"))
-    if any(value not in {0, 1} for value in ready.values()):
-        raise ValueError("Unexpected Kubernetes node readiness value")
-    node_names = sorted({name for name, *_ in capacity.keys() | allocatable.keys() | ready.keys()})
-    nodes = [
-        InfrastructureNode(
-            name=name,
-            ready=bool(ready[(name,)]) if (name,) in ready else None,
-            capacity=_node_resources(capacity, name),
-            requests=requests.get(name, ComputeResources()),
-            limits=limits.get(name, ComputeResources()),
-            usage=_total(by_node.get(name, [])),
-            host_usage=ComputeResources(
-                cpu_cores=extra["host_cpu"].get((name,)), memory_bytes=extra["host_memory"].get((name,))
-            ),
-            memory_pressure=extra["pressure"].get((name, "MemoryPressure")),
-            disk_pressure=extra["pressure"].get((name, "DiskPressure")),
-            allocatable=_node_resources(allocatable, name),
+    nodes = []
+    for node in inventory_nodes:
+        name = node.name
+        nodes.append(
+            InfrastructureNode.model_validate(
+                {
+                    **node.model_dump(),
+                    "requests": requests.get(name, ComputeResources()),
+                    "limits": limits.get(name, ComputeResources()),
+                    "usage": _total(by_node.get(name, [])),
+                    "host_usage": ComputeResources(
+                        cpu_cores=extra["host_cpu"].get((name,)),
+                        memory_bytes=extra["host_memory"].get((name,)),
+                    ),
+                    "memory_pressure": extra["pressure"].get((name, "MemoryPressure")),
+                    "disk_pressure": extra["pressure"].get((name, "DiskPressure")),
+                }
+            )
         )
-        for name in node_names
-    ]
     groups: dict[UsageGroupName, list[NamespaceUsage]] = {
         "platform": [],
         "projects": [],

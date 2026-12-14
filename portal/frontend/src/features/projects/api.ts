@@ -11,6 +11,7 @@ export type KubernetesProject = ProjectIdentity & {
 export type Quota = { requested: number; quota: number; actual: number; unit: string }
 type Workload = { name: string; ready: number; desired: number; status: string; reason: string | null }
 export type KubernetesProjectDetail = {
+  coder_url?: string
   demo: false
   namespace: string
   status: KubernetesProjectStatus

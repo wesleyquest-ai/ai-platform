@@ -19,12 +19,30 @@ from ..schemas import (
 logger = logging.getLogger(__name__)
 
 
+async def read_capacity(settings: Settings) -> InfrastructureSnapshot:
+    if not settings.infrastructure_enabled or settings.kubernetes_mode == "demo":
+        raise HTTPException(503, "Live Kubernetes capacity is required.")
+    try:
+        nodes = await asyncio.to_thread(
+            kubernetes.list_nodes, settings.kubernetes_mode, settings.kubeconfig
+        )
+        if not nodes:
+            raise ValueError("Empty Kubernetes node list")
+        return infrastructure.capacity_snapshot(nodes)
+    except (ApiException, ConfigException, HTTPError, OSError, ValueError, ArithmeticError) as exc:
+        logger.warning("Kubernetes node list failed (%s)", type(exc).__name__)
+        raise HTTPException(503, "Cannot verify Kubernetes nodes. Check list nodes permission.") from exc
+
+
 async def read_infrastructure(
     settings: Settings, ids: set[str], *, detailed: bool = False
 ) -> InfrastructureSnapshot | InfrastructureDisabled:
     if not settings.infrastructure_enabled:
         return InfrastructureDisabled()
+    capacity = await read_capacity(settings) if settings.kubernetes_mode != "demo" else None
     if settings.prometheus_url is None:
+        if capacity:
+            return capacity
         raise HTTPException(status_code=503, detail="Prometheus is not configured.")
     try:
         return await infrastructure.read_snapshot(
@@ -32,9 +50,12 @@ async def read_infrastructure(
             ids,
             settings.infrastructure_platform_namespaces,
             detailed=detailed,
+            inventory_nodes=capacity.nodes if capacity else None,
         )
     except (httpx.HTTPError, ValueError) as exc:
         logger.warning("Infrastructure metrics query failed (%s)", type(exc).__name__)
+        if capacity:
+            return capacity
         raise HTTPException(
             status_code=503, detail="Infrastructure metrics are temporarily unavailable."
         ) from exc

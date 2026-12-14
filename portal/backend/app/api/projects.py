@@ -64,7 +64,10 @@ def router(ctx: Context) -> APIRouter:
         require_project(user, project_id)
         if settings.kubernetes_mode != "demo" and project_id in ctx.project_ids():
             try:
-                return kubernetes.read_project(project_id, settings.kubernetes_mode, settings.kubeconfig)
+                detail = kubernetes.read_project(project_id, settings.kubernetes_mode, settings.kubeconfig)
+                if user is not None:
+                    detail.coder_url = settings.coder_project_urls.get(project_id)
+                return detail
             except ApiException as exc:
                 logger.warning("Kubernetes project read failed (status %s)", exc.status)
                 message = "Kubernetes project data is unavailable."

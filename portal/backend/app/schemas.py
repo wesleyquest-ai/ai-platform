@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl
 
 ProjectStatus = Literal["Healthy", "Needs attention", "Provisioning"]
 KubernetesProjectStatus = Literal["Healthy", "Needs attention", "No workloads", "Completed"]
@@ -139,7 +139,17 @@ class ResourceQuota(BaseModel):
     entries: list[ResourceQuotaEntry]
 
 
+class ProjectCommit(BaseModel):
+    sha: str
+    url: HttpUrl
+    title: str
+    author: str
+    recorded_subject: str | None = None
+    committed_at: datetime
+
+
 class KubernetesProjectDetail(BaseModel):
+    coder_url: HttpUrl | None = Field(default=None, exclude_if=lambda value: value is None)
     demo: Literal[False] = False
     namespace: str
     status: KubernetesProjectStatus
@@ -176,6 +186,7 @@ class InfrastructureNode(WorkloadAllocation):
     disk_pressure: bool | None = None
     name: str
     ready: bool | None
+    cordoned: bool | None = None
     allocatable: ComputeResources
 
 
@@ -199,6 +210,7 @@ class InfrastructureTotals(BaseModel):
 
 
 class InfrastructureSnapshot(InfrastructureTotals, WorkloadAllocation):
+    metrics_available: bool = True
     namespace_count: int | None = None
     running_pods: int | None = None
     pending_pods: int | None = None

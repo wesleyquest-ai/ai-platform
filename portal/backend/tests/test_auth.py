@@ -164,6 +164,11 @@ def test_overview_uses_memberships_even_for_admins(monkeypatch):
         ],
     )
     monkeypatch.setattr(infrastructure, "read_snapshot", AsyncMock(return_value=snapshot))
+    monkeypatch.setattr(
+        kubernetes,
+        "list_nodes",
+        Mock(return_value=[InfrastructureNode(name="a", ready=True, allocatable=ComputeResources())]),
+    )
     samples = [
         PrometheusSample(metric={"namespace": name, "resource": resource, "type": kind}, value=(1, value))
         for name, resource, kind, value in [
@@ -283,9 +288,12 @@ def test_project_write_permissions_and_delete_guards(tmp_path, monkeypatch):
     from app.integrations import gitops
 
     path = tmp_path / "projects.json"
-    snapshot = Mock(nodes=[Mock(), Mock()], allocatable=ComputeResources(cpu_cores=1, memory_bytes=2**30))
-    read = AsyncMock(return_value=snapshot)
-    monkeypatch.setattr(infrastructure, "read_snapshot", read)
+    (tmp_path / "pool.json").write_text('{"cpuMillis":0,"memoryMiB":0}')
+    node = InfrastructureNode(
+        name="a", ready=True, cordoned=False, allocatable=ComputeResources(cpu_cores=1, memory_bytes=2**30)
+    )
+    read = Mock(return_value=[node])
+    monkeypatch.setattr(kubernetes, "list_nodes", read)
     existing = catalog_project("project-a")
     path.write_text(json.dumps({"project-a": existing}))
     app = configured_app(
@@ -313,7 +321,18 @@ def test_project_write_permissions_and_delete_guards(tmp_path, monkeypatch):
     invalid["development"]["cpuLimitMillis"] = 10
     assert client.post(url, json={**create, "project": invalid}, headers=headers).status_code == 422
     assert client.post(url, json={**create, "id": "project-a"}, headers=headers).status_code == 409
-    # Exact cluster capacity is allowed even though the existing project has the same quota.
+    pool_url = f"{API}/admin/resource-pool"
+    pool_file = tmp_path / "pool.json"
+    baseline = {"cpuMillis": 0, "memoryMiB": 0}
+    reserve = {"previous": baseline, "reserved": {"cpuMillis": 1, "memoryMiB": 0}}
+    assert client.get(pool_url).json() == baseline
+    assert client.post(pool_url, json=reserve).status_code == 403
+    assert client.post(pool_url, json=reserve, headers=headers).status_code == 422
+    pool_file.unlink()
+    assert client.post(url, json=create, headers=headers).status_code == 503
+    pool_file.write_text(json.dumps(baseline))
+    # The existing project consumes the full budget.
+    assert client.post(url, json=create, headers=headers).status_code == 422
     for field, value in (("cpuRequestMillis", 1001), ("memoryRequestMiB", 1025)):
         for action in ("create", "update"):
             project = catalog_project("project-c" if action == "create" else "project-a")
@@ -323,13 +342,19 @@ def test_project_write_permissions_and_delete_guards(tmp_path, monkeypatch):
                 body["previous"] = existing
             result = client.post(url, json=body, headers=headers)
             assert result.status_code == 422 and "allocatable" in result.json()["detail"]
-    snapshot.allocatable.cpu_cores = None
+    node.allocatable.cpu_cores = None
     assert client.post(url, json=create, headers=headers).status_code == 503
-    snapshot.allocatable.cpu_cores = 1
+    node.allocatable.cpu_cores = 1
     read.side_effect = ValueError("bad sample")
     assert client.post(url, json=create, headers=headers).status_code == 503
     read.side_effect = None
     post.assert_not_called()
+    node.allocatable = ComputeResources(cpu_cores=2, memory_bytes=2**31)
+    assert client.post(pool_url, json=reserve, headers=headers).status_code == 200
+    pool_file.write_text(json.dumps(reserve["reserved"]))
+    assert client.post(pool_url, json=reserve, headers=headers).status_code == 409
+    assert client.post(url, json=create, headers=headers).status_code == 422
+    pool_file.write_text(json.dumps(baseline))
     assert client.post(url, json=create, headers=headers).status_code == 200
     read.reset_mock()
     assert post.await_args.args[-1] == "tester"
@@ -348,12 +373,12 @@ def test_project_write_permissions_and_delete_guards(tmp_path, monkeypatch):
     assert client.post(url, json=delete, headers=headers).status_code == 409
     check.side_effect = OSError()
     assert client.post(url, json=delete, headers=headers).status_code == 503
-    assert post.await_count == 2
+    assert post.await_count == 3
     check.side_effect = None
     check.return_value = False
     assert client.post(url, json=delete, headers=headers).status_code == 200
     read.assert_not_called()
-    assert post.await_count == 3
+    assert post.await_count == 4
     assert json.loads(path.read_text()) == {"project-a": existing}
 
 
@@ -428,6 +453,7 @@ def test_quota_reduction(tmp_path, monkeypatch, field, used, minimum):
     from app.quota import FIELDS
 
     path = tmp_path / "projects.json"
+    (tmp_path / "pool.json").write_text('{"cpuMillis":0,"memoryMiB":0}')
     old = catalog_project("project-a")
     path.write_text(json.dumps({"project-a": old}))
     client = TestClient(
@@ -442,9 +468,16 @@ def test_quota_reduction(tmp_path, monkeypatch, field, used, minimum):
         base_url=ORIGIN,
     )
     snapshot = Mock(
-        nodes=[Mock(), Mock()], allocatable=ComputeResources(cpu_cores=4, memory_bytes=4 * 2**30)
+        nodes=[
+            InfrastructureNode(
+                name="a",
+                ready=True,
+                cordoned=False,
+                allocatable=ComputeResources(cpu_cores=4, memory_bytes=4 * 2**30),
+            )
+        ]
     )
-    monkeypatch.setattr(infrastructure, "read_snapshot", AsyncMock(return_value=snapshot))
+    monkeypatch.setattr(kubernetes, "list_nodes", Mock(return_value=snapshot.nodes))
     post = AsyncMock(return_value={"commit": "abc", "url": "example"})
     monkeypatch.setattr(gitops, "commit", post)
     key = next(k for k, (f, _) in FIELDS.items() if f == field)
@@ -479,3 +512,46 @@ def test_quota_reduction(tmp_path, monkeypatch, field, used, minimum):
     read.return_value = values
     assert change(minimum).status_code == 200
     post.assert_awaited_once()
+
+
+def test_history_operator_and_project_coder_access(tmp_path, monkeypatch):
+    from app.integrations import gitops
+    from app.schemas import KubernetesProjectDetail
+
+    path = tmp_path / "projects.json"
+    import json
+
+    path.write_text(json.dumps({"project-a": catalog_project("project-a")}))
+    link = "https://coder.example.test/templates/project-a"
+    app = configured_app(
+        projects_file=path,
+        kubernetes_mode="in-cluster",
+        gitops_repository="example/gitops",
+        gitops_write_token="fake",
+        coder_project_urls={"project-a": link},
+    )
+    client = TestClient(app, base_url=ORIGIN)
+    history = AsyncMock(return_value=[])
+    monkeypatch.setattr(gitops, "history", history)
+    monkeypatch.setattr(
+        kubernetes,
+        "read_project",
+        Mock(
+            return_value=KubernetesProjectDetail(
+                namespace="project-a", status="No workloads", pods=[], quotas=[]
+            )
+        ),
+    )
+    url = f"{API}/admin/projects/history"
+    assert client.get(url).status_code == 401
+    sign_in(client, ["/projects/project-b"])
+    assert client.get(url).status_code == 403
+    assert client.get(f"{API}/projects/project-a").status_code == 403
+    history.assert_not_awaited()
+    sign_in(client, ["/projects/project-a"])
+    assert client.get(f"{API}/projects/project-a").json()["coder_url"] == link
+    sign_in(client, ["/platform-admin"])
+    assert client.get(url).json() == []
+    history.assert_awaited_once()
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, coder_project_urls={"project-a": link + "?token=secret"})

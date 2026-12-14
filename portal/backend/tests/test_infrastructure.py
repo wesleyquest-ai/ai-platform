@@ -45,6 +45,7 @@ async def test_infrastructure_groups_namespace_usage_and_preserves_missing_measu
             sample({"node": "node-a", "resource": "cpu"}, 7),
             sample({"node": "node-b", "resource": "cpu"}, 14),
         ],
+        infrastructure.CORDON_QUERY: [sample({"node": "node-a"}, 0), sample({"node": "node-b"}, 1)],
         infrastructure.READY_QUERY: [sample({"node": "node-a"}, 1)],
         "container_cpu_usage_seconds_total": [
             sample({"namespace": "monitoring", "node": "node-a"}, 0.375),
@@ -107,7 +108,8 @@ async def test_infrastructure_groups_namespace_usage_and_preserves_missing_measu
     assert {query["time"] for query in requests} == {
         datetime.fromisoformat(result["evaluated_at"]).timestamp()
     }
-    assert len(requests) == 5 + len(infrastructure.DETAIL_QUERIES)
+    assert [n["cordoned"] for n in result["nodes"]] == [False, True]
+    assert len(requests) == 6 + len(infrastructure.DETAIL_QUERIES)
     assert result["running_pods"] == 4 and result["pending_pods"] == 0
     assert result["requests"] == {"cpu_cores": 3, "memory_bytes": 1024}
     assert result["limits"]["cpu_cores"] == 4

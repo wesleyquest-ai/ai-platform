@@ -1,6 +1,6 @@
 # AI Platform Portal
 
-The AI Platform console starts in read-only mode. With the GitOps writer configured, platform administrators can manage development projects directly using Projects → New project and the row actions menu. Overview shows project status and cluster usage and the combined usage of assigned projects. Projects opens an environment summary. Development shows Pod status, quotas and usage. Production shows the current unprovisioned state. Infrastructure shows cluster and shared platform service usage, with node and namespace details for administrators. FastAPI serves demo data by default. Live project and infrastructure data require Kubernetes and Prometheus configuration.
+The AI Platform console starts in read-only mode. With the GitOps writer configured, platform administrators can manage development projects directly using Projects → New project and the row actions menu. Overview shows project status and cluster usage and the combined usage of assigned projects. Projects opens an environment summary. Development shows Pod status, quotas and usage. Production shows the current unprovisioned state. Infrastructure shows cluster and shared platform service usage, with node and namespace details for administrators. FastAPI serves demo data by default. Live capacity requires Kubernetes node list permission. Usage charts require Prometheus.
 
 ## Overview metrics
 
@@ -41,7 +41,7 @@ Changes under `portal/frontend/` or `portal/backend/` on `main` run **Publish po
 - `ghcr.io/wesleyquest-ai/ai-platform/portal-frontend:<commit-sha>`
 - `ghcr.io/wesleyquest-ai/ai-platform/portal-backend:<commit-sha>`
 
-Check that each selected component's publish job succeeded. Open a GitOps PR updating the corresponding image tags in `apps/portal/kustomization.yaml`. Argo CD syncs the development portal after merge once its Application is configured for automated sync. The workflow uses GitHub's built-in `GITHUB_TOKEN` to publish to GHCR. To deploy private images, configure a registry pull secret in the target namespace.
+Check that each selected component's publish job succeeded. Open a GitOps PR updating the corresponding image tags in `apps/portal/overlays/development/kustomization.yaml`. Argo CD syncs the development portal after merge once its Application is configured for automated sync. The workflow uses GitHub's built-in `GITHUB_TOKEN` to publish to GHCR. To deploy private images, configure a registry pull secret in the target namespace.
 
 ## Run in development mode
 
@@ -128,3 +128,10 @@ The two Docker images can be deployed independently. For a future Kubernetes dep
 Live workspace operations, Coder, and application deployment are future work. See [frontend notes](frontend/README.md) and [backend settings](backend/README.md).
 
 Platform admins use `/projects/new` to review a development project before committing it. Open `/projects/{id}/settings` for General, Resources and Danger zone. The resource editor checks the GitOps LimitRange and current Kubernetes quota usage. Changes require the matching backend version.
+
+## Project capacity
+
+Sync the GitOps `apps/portal/overlays/development/pool.json` ConfigMap entry before deploying the new backend.
+Administrators can use Infrastructure → Allocation → Edit reserve with the existing GitOps writer.
+The reserve starts at zero. The creation form caps requests at allocatable on Ready, uncordoned nodes minus the
+reserve and existing project request quotas. Estimated remaining tracks scheduled workloads separately.

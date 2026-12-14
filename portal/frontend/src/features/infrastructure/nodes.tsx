@@ -24,6 +24,7 @@ export function Nodes({ nodes }: { nodes: InfrastructureNode[] }) {
           <ChevronDown className="size-4 -rotate-90 group-open:rotate-0" />
           <span className="text-sm font-semibold [overflow-wrap:anywhere]">{node.name}</span>
           <StatusBadge status={node.ready === null ? "Unknown" : node.ready ? "Ready" : "Not Ready"} />
+          {node.cordoned === true && <span className="text-xs text-muted-foreground">Cordoned</span>}
         </div>
         {metrics.map(metric => <Utilization key={metric.key} metric={metric} usage={node.usage ?? missing} limit={node.allocatable} />)}
       </summary>

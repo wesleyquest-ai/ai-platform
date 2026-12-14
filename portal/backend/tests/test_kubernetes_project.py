@@ -270,3 +270,49 @@ def test_archive_blocks_suspended_cronjobs(monkeypatch):
     assert not kubernetes.has_project_data("project-a", "in-cluster", None)
     api.list_namespaced_cron_job.return_value.items = [Mock()]
     assert kubernetes.has_project_data("project-a", "in-cluster", None)
+
+
+async def test_nodes_are_paginated_and_capacity_survives_prometheus_failure(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    import httpx
+
+    from app.integrations import infrastructure
+
+    api = Mock()
+
+    def page(name, ready, cordoned, token):
+        return client.V1NodeList(
+            metadata=client.V1ListMeta(_continue=token),
+            items=[
+                client.V1Node(
+                    metadata=client.V1ObjectMeta(name=name),
+                    spec=client.V1NodeSpec(unschedulable=cordoned),
+                    status=client.V1NodeStatus(
+                        conditions=[client.V1NodeCondition(type="Ready", status=ready)],
+                        capacity={"cpu": "4", "memory": "8Gi"},
+                        allocatable={"cpu": "3750m", "memory": "7340032Ki"},
+                    ),
+                )
+            ],
+        )
+
+    api.list_node.side_effect = [page("one", "True", False, "next"), page("two", "Unknown", True, None)]
+    monkeypatch.setattr(kubernetes.config, "load_kube_config", Mock())
+    monkeypatch.setattr(kubernetes.client, "CoreV1Api", Mock(return_value=api))
+    monkeypatch.setattr(
+        infrastructure, "read_snapshot", AsyncMock(side_effect=httpx.ReadTimeout("offline"))
+    )
+    async with live_client(infrastructure_enabled=True, prometheus_url="http://prometheus.test") as portal:
+        result = await portal.get("/api/v1/infrastructure")
+        assert result.status_code == 200
+        data = result.json()
+        assert data["metrics_available"] is False
+        assert data["usage"]["cpu_cores"] is None
+        assert data["allocatable"] == {"cpu_cores": 7.5, "memory_bytes": 14 * 2**30}
+        assert data["capacity"]["cpu_cores"] == 8
+        assert [(n["ready"], n["cordoned"]) for n in data["nodes"]] == [(True, False), (False, True)]
+        assert api.list_node.call_args.kwargs["_continue"] == "next"
+        assert "namespace" not in api.list_node.call_args.kwargs
+        api.list_node.side_effect = ApiException(status=403)
+        assert (await portal.get("/api/v1/infrastructure")).status_code == 503

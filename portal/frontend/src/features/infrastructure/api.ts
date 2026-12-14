@@ -5,6 +5,7 @@ type Allocation = { requests?: ComputeResources; limits?: ComputeResources }
 export type InfrastructureNode = Allocation & {
   name: string
   ready: boolean | null
+  cordoned: boolean | null
   allocatable: ComputeResources
   capacity?: ComputeResources
   usage?: ComputeResources
@@ -25,6 +26,7 @@ type InfrastructureTotals = {
   usage: ComputeResources
 }
 export type InfrastructureSnapshot = InfrastructureTotals & Allocation & {
+  metrics_available: boolean
   namespace_count: number | null
   running_pods: number | null
   pending_pods: number | null

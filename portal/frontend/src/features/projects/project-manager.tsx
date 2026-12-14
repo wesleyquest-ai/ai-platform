@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input"
 import { defaults, optionsQuery, type Definition, type Options } from "./management-api"
 import { ProjectState } from "./project-state"
 import { infrastructureQuery } from "../infrastructure/api"
+import { budget, poolQuery } from "../infrastructure/pool"
 import { CapacityPreview } from "../infrastructure/allocation"
 
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router"
@@ -48,14 +49,19 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
     ...infrastructureQuery(false), enabled: needsCapacity, refetchInterval: 30_000,
   })
   const snapshot = !cluster.isError && cluster.data && "nodes" in cluster.data ? cluster.data : null
-  const cpu = snapshot?.allocatable.cpu_cores
-  const memory = snapshot?.allocatable.memory_bytes
-  const unavailable = !snapshot?.nodes.length || cpu == null || memory == null
-  if (needsCapacity && !unavailable) {
-    if (development.cpuRequestMillis > Number((cpu * 1000).toFixed(7)))
-      errors.cpuRequestMillis ??= `Exceeds cluster allocatable CPU (${Number(cpu.toFixed(3))} cores).`
-    if (development.memoryRequestMiB * 2**20 > memory)
-      errors.memoryRequestMiB ??= `Exceeds cluster allocatable memory (${Number((memory / 2**30).toFixed(3))} GiB).`
+  const reserve = useQuery({...poolQuery, enabled:needsCapacity, refetchInterval:30000})
+  const rows = budget(snapshot, reserve.isError ? undefined : reserve.data,
+    Object.values(options.projects).filter(p => p.id !== selected))
+  const unavailable = !rows
+  const recovering = !!previous && rows?.some(r => r.available < initial[r.request])
+  const increase = (Object.keys(fields) as Field[]).some(key => development[key] > initial[key])
+  const maximum = (r: NonNullable<typeof rows>[number]) =>
+    Math.max(0, r.available, previous ? initial[r.request] : 0)
+  if (needsCapacity && rows) {
+    for (const row of rows) {
+      if (development[row.request] > maximum(row))
+        errors[row.request] ??= `Exceeds project pool. Maximum ${row.format(maximum(row))}.`
+    }
   }
   const minima = useQuery({
     ...apiQuery<Omit<Definition["development"],"pods">>("/admin/projects/quota-defaults"),
@@ -77,7 +83,8 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
         errors[key] ??= `Already allocated: ${display(used)}. Release resources before reducing this quota.`
     }
   }
-  const blocked = !valid || Object.keys(errors).length > 0 ||
+  const mixedIncrease = recovering && increase && rows?.some(r => development[r.request] > r.available)
+  const blocked = !!mixedIncrease || !valid || Object.keys(errors).length > 0 ||
     (needsCapacity && (unavailable || !minima.isSuccess)) || (reducing && !allocated.isSuccess)
   const mutation = useMutation({ mutationFn: submit, retry: false })
   if (selected && !previous) return <p>Project missing from catalog. <Button variant="outline" onClick={close}>Close</Button></p>
@@ -154,16 +161,23 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
               </div>
             </div>}
           </div>}
-          <ResourceEditor inputs={inputs} errors={errors} preset={preset}
+          {rows && <div className="col-span-full text-sm font-medium">
+            Maximum requests for this project · {rows.map(r => r.format(maximum(r))).join(" / ")}
+          </div>}
+          {recovering && <p role="alert" className="col-span-full text-sm text-amber-700 dark:text-amber-300">
+            The pool is over budget. You can reduce quotas in stages. Increases require the full allocation to fit.
+          </p>}
+          <ResourceEditor ceilings={Object.fromEntries((rows ?? []).map(r => [r.request, maximum(r)]))}
+            inputs={inputs} errors={errors} preset={preset}
             change={(next, name) => { setInputs(next); setPreset(name); mutation.reset() }} />
           <div className="col-span-full">
-            {cluster.isPending ? <LoadingState /> : unavailable ?
+            {cluster.isPending || reserve.isPending ? <LoadingState /> : unavailable ?
               <div role="alert" className="flex flex-wrap items-center gap-3">
-                Cluster capacity unavailable. Saving requires verified CPU and memory capacity.
-                <Button type="button" variant="outline" onClick={() => void cluster.refetch()}>Retry</Button>
+                Project pool unavailable. Check the cluster capacity and GitOps configuration.
+                <Button type="button" variant="outline" onClick={() => { void cluster.refetch(); void reserve.refetch() }}>Retry</Button>
               </div> :
-              <CapacityPreview data={snapshot} draft={valid ? development : null}
-                previous={previous?.development} others={Object.values(projects).filter(p => p.id !== selected)} />}
+              <CapacityPreview rows={rows} draft={valid ? development : null}
+                previous={previous?.development} />}
           </div>
         </>}
       </div>}
@@ -181,7 +195,7 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
 }
 
 function ProjectManager({ close, editor }: { editor: Editor; close: () => void }) {
-  const query = useQuery({ ...optionsQuery, refetchOnMount: "always" })
+  const query = useQuery({ ...optionsQuery, refetchOnMount: "always", refetchInterval: 30000 })
   return <Card className="p-5 shadow-none">
     <div>
       <CardTitle>{titles[editor.mode]} {editor.id && "· " + editor.id}</CardTitle>

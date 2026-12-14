@@ -5,9 +5,12 @@ from typing import Literal
 
 from kubernetes import client, config
 from kubernetes.client.exceptions import ApiException
+from kubernetes.utils.quantity import parse_quantity
 from urllib3.exceptions import HTTPError
 
 from ..schemas import (
+    ComputeResources,
+    InfrastructureNode,
     KubernetesProject,
     KubernetesProjectDetail,
     KubernetesProjects,
@@ -24,11 +27,14 @@ _QUOTA_KEYS = ("requests.cpu", "requests.memory", "limits.cpu", "limits.memory",
 _TIMEOUT = (3, 10)
 
 
-def _pages(list_resources: Callable, namespace: str) -> Iterator:
+def _pages(list_resources: Callable, namespace: str | None = None) -> Iterator:
     continuation = None
     while True:
         page = list_resources(
-            namespace=namespace, limit=250, _continue=continuation, _request_timeout=_TIMEOUT
+            **({"namespace": namespace} if namespace is not None else {}),
+            limit=250,
+            _continue=continuation,
+            _request_timeout=_TIMEOUT,
         )
         yield from page.items
         continuation = page.metadata._continue
@@ -282,3 +288,35 @@ def quota_used(namespace: str, mode: KubernetesMode, kubeconfig: str | None) -> 
             if item.metadata.name == "project-capacity" and item.status and item.status.used:
                 return item.status.used
     raise ValueError("Quota usage unavailable")
+
+
+def _node_resources(values: dict | None) -> ComputeResources:
+    def quantity(key):
+        if not values or key not in values:
+            return None
+        value = parse_quantity(values[key])
+        if not value.is_finite() or value < 0:
+            raise ValueError("Invalid node resource quantity")
+        return float(value)
+
+    return ComputeResources(cpu_cores=quantity("cpu"), memory_bytes=quantity("memory"))
+
+
+def list_nodes(mode: KubernetesMode, kubeconfig: str | None) -> list[InfrastructureNode]:
+    nodes = []
+    with _core_api(mode, kubeconfig) as api:
+        for node in _pages(api.list_node):
+            status = node.status or client.V1NodeStatus()
+            ready = next((c.status for c in status.conditions or [] if c.type == "Ready"), None)
+            nodes.append(
+                InfrastructureNode(
+                    name=node.metadata.name,
+                    ready=ready == "True" if ready is not None else None,
+                    cordoned=bool(
+                        node.metadata.deletion_timestamp or (node.spec and node.spec.unschedulable)
+                    ),
+                    capacity=_node_resources(status.capacity),
+                    allocatable=_node_resources(status.allocatable),
+                )
+            )
+    return sorted(nodes, key=lambda n: n.name)

@@ -4,19 +4,25 @@ import asyncio
 import base64
 import json
 import logging
+import re
 
 import httpx
 import yaml
 from fastapi import HTTPException
 from pydantic import SecretStr
 
+from .. import project_renderer as renderer
 from ..catalog import Change, Definition, adapter
+from ..pool import Reserve, ReserveChange
 from ..quota import check_minimum, container_defaults
+from ..schemas import ProjectCommit
 
 LIMIT_RANGE = "projects/base/policies/limit-range.yaml"
-CATALOG = "apps/portal-live/projects.json"
-INDEX = "projects/kustomization.yaml"
-TEMPLATES = ("application", "namespace", "policies")
+CATALOG = renderer.CATALOG
+POOL = renderer.POOL
+INDEX = renderer.INDEX
+TEMPLATES = renderer.TEMPLATES
+RENDERER = renderer.FORMAT_PATH
 COMMIT = """
 mutation Commit($input: CreateCommitOnBranchInput!) {
   createCommitOnBranch(input: $input) { commit { oid url } }
@@ -29,53 +35,25 @@ def conflict():
 
 
 def hard_limits(project: Definition, retired: bool = False) -> dict[str, str]:
-    config = project.development
-
-    def cpu(n):
-        return str(n // 1000) if n % 1000 == 0 else f"{n}m"
-
-    def memory(n):
-        return f"{n // 1024}Gi" if n % 1024 == 0 else f"{n}Mi"
-
-    return {
-        "requests.cpu": cpu(config.cpuRequestMillis),
-        "requests.memory": memory(config.memoryRequestMiB),
-        "limits.cpu": cpu(config.cpuLimitMillis),
-        "limits.memory": memory(config.memoryLimitMiB),
-        "pods": "0" if retired else str(config.pods),
-    }
-
-
-def quota(project: Definition, retired: bool) -> str:
-    hard = hard_limits(project, retired)
-    patch = {
-        "apiVersion": "v1",
-        "kind": "ResourceQuota",
-        "metadata": {"name": "project-capacity"},
-        "spec": {"hard": hard},
-    }
-    return "  - patch: |-\n" + "".join(
-        "      " + line + "\n" for line in yaml.safe_dump(patch).splitlines()
-    )
+    return renderer.hard_limits(project.development.model_dump(), retired)
 
 
 def render(change: Change, projects: dict[str, Definition], files: dict[str, str | None], repository: str):
     key = change.id
     active = f"projects/definitions/{key}.yaml"
     archived = f"projects/retired/{key}.yaml"
-    namespace = f"projects/{key}/namespace/kustomization.yaml"
-    policies = f"projects/{key}/policies/kustomization.yaml"
-    application = f"clusters/onprem/project-policies/{key}-policies.yaml"
+    paths = renderer.paths(key)
     current = adapter.validate_json(files[CATALOG])
     if current != projects or files[archived] is not None:
         raise conflict()
     change.validate_against(current)
-    templates = {
-        name: files[f"projects/templates/{name}.yaml"].replace("__ID__", key) for name in TEMPLATES
-    }
-    ns = yaml.safe_load(templates["namespace"])
-    policy = yaml.safe_load(templates["policies"])
-    scope, app = yaml.safe_load_all(templates["application"])
+    templates = {name: files[f"projects/templates/{name}.yaml"] for name in TEMPLATES}
+    deleting = change.action == "delete"
+    project = current[key] if deleting else change.project
+    generated = renderer.manifests(project.model_dump(), templates, deleting)
+    ns = yaml.safe_load(generated[paths["namespace"]])
+    policy = yaml.safe_load(generated[paths["policies"]])
+    scope, app = yaml.safe_load_all(generated[paths["application"]])
     destination = {"server": "https://kubernetes.default.svc", "namespace": key}
     if (
         ns["resources"] != ["../../base/namespace"]
@@ -98,40 +76,30 @@ def render(change: Change, projects: dict[str, Definition], files: dict[str, str
     entries = index["resources"]
     if not isinstance(entries, list) or not all(f"{name}/namespace" in entries for name in current):
         raise conflict()
-    updates = {}
-    deleting = change.action == "delete"
+    updates = generated
     if change.action == "create":
-        if f"{key}/namespace" in entries or any(
-            files[p] is not None for p in (namespace, policies, application, active)
-        ):
+        if f"{key}/namespace" in entries or any(files[p] is not None for p in (*generated, active)):
             raise conflict()
-        index["resources"] = sorted([*entries, f"{key}/namespace"])
-        updates[INDEX] = yaml.safe_dump(index, sort_keys=False).replace("\n- ", "\n  - ")
-        updates[namespace] = templates["namespace"]
-        updates[application] = templates["application"]
+        if files[INDEX] != renderer.index(entries):
+            raise conflict()
+        updates[INDEX] = renderer.index([*entries, f"{key}/namespace"])
     else:
-        if (
-            Definition.model_validate(yaml.safe_load(files[active])) != current[key]
-            or files[namespace] != templates["namespace"]
-            or files[application] != templates["application"]
-            or files[policies] != templates["policies"] + quota(current[key], False)
+        previous = renderer.manifests(current[key].model_dump(), templates)
+        if Definition.model_validate(yaml.safe_load(files[active])) != current[key] or any(
+            files[path] != content for path, content in previous.items()
         ):
             raise conflict()
     if deleting:
-        project = current.pop(key)
+        current.pop(key)
         updates[archived] = files[active]
         updates[active] = None
     else:
-        project = change.project
         current[key] = project
         updates[active] = yaml.safe_dump(project.model_dump(), sort_keys=False, allow_unicode=True)
-    updates[policies] = templates["policies"] + quota(project, deleting)
-    yaml.safe_load(updates[policies])
-    updates[CATALOG] = (
-        json.dumps(adapter.dump_python(current), ensure_ascii=False, sort_keys=True, indent=2) + "\n"
-    )
-    if len(updates[CATALOG].encode()) > 950_000:
-        raise HTTPException(422, "Project catalog is too large.")
+    try:
+        updates[CATALOG] = renderer.catalog(adapter.dump_python(current))
+    except ValueError as exc:
+        raise HTTPException(422, "Project catalog is too large.") from exc
     return {path: value for path, value in updates.items() if files[path] != value}
 
 
@@ -153,24 +121,38 @@ async def read_defaults(repository: str, token: SecretStr) -> dict[str, int]:
 
 
 async def commit(
-    change: Change, projects: dict[str, Definition], repository: str, token: SecretStr, subject: str
+    change: Change | ReserveChange,
+    projects: dict[str, Definition],
+    repository: str,
+    token: SecretStr,
+    subject: str,
+    *,
+    expected_reserve: Reserve | None,
 ) -> dict:
-    key = change.id
-    paths = [
-        CATALOG,
-        INDEX,
-        f"projects/definitions/{key}.yaml",
-        f"projects/retired/{key}.yaml",
-        f"projects/{key}/namespace/kustomization.yaml",
-        f"projects/{key}/policies/kustomization.yaml",
-        f"clusters/onprem/project-policies/{key}-policies.yaml",
-        *(f"projects/templates/{name}.yaml" for name in TEMPLATES),
-    ]
-    changing_quota = change.project and (
-        not change.previous or change.previous.development != change.project.development
-    )
+    paths = [CATALOG]
+    if isinstance(change, ReserveChange):
+        headline = "chore(projects): update platform reserve"
+        changing_quota = True
+    else:
+        key = change.id
+        headline = f"chore(projects): {change.action} {key}"
+        paths.extend(
+            [
+                INDEX,
+                f"projects/definitions/{key}.yaml",
+                f"projects/retired/{key}.yaml",
+                RENDERER,
+                *renderer.paths(key).values(),
+                *(f"projects/templates/{name}.yaml" for name in TEMPLATES),
+            ]
+        )
+        changing_quota = change.project and (
+            not change.previous or change.previous.development != change.project.development
+        )
+        if changing_quota:
+            paths.append(LIMIT_RANGE)
     if changing_quota:
-        paths.append(LIMIT_RANGE)
+        paths.append(POOL)
     headers = {"Authorization": f"Bearer {token.get_secret_value()}"}
     async with httpx.AsyncClient(
         base_url=f"https://api.github.com/repos/{repository}/", headers=headers, timeout=10
@@ -195,13 +177,27 @@ async def commit(
                 return base64.b64decode(result["content"]).decode()
 
             files = dict(zip(paths, await asyncio.gather(*(read(p) for p in paths)), strict=True))
-            if changing_quota:
-                check_minimum(
-                    change.project.development,
-                    container_defaults(files[LIMIT_RANGE]),
-                    "LimitRange defaults",
+            if RENDERER in files and (files[RENDERER] or "").strip() != renderer.FORMAT_VERSION:
+                raise HTTPException(
+                    409, "Incompatible project manifest format. Align GitOps and portal versions."
                 )
-            updates = render(change, projects, files, repository)
+            # Both inputs used for admission must match the same immutable Git revision.
+            if changing_quota and (
+                not files[POOL] or Reserve.model_validate_json(files[POOL]) != expected_reserve
+            ):
+                raise conflict()
+            if isinstance(change, ReserveChange):
+                if adapter.validate_json(files[CATALOG]) != projects or change.previous != expected_reserve:
+                    raise conflict()
+                updates = {POOL: change.reserved.model_dump_json(indent=2) + "\n"}
+            else:
+                if changing_quota:
+                    check_minimum(
+                        change.project.development,
+                        container_defaults(files[LIMIT_RANGE]),
+                        "LimitRange defaults",
+                    )
+                updates = render(change, projects, files, repository)
             changes = {
                 "additions": [
                     {"path": p, "contents": base64.b64encode(v.encode()).decode()}
@@ -214,7 +210,7 @@ async def commit(
                 "branch": {"repositoryNameWithOwner": repository, "branchName": "main"},
                 "expectedHeadOid": head,
                 "message": {
-                    "headline": f"chore(projects): {change.action} {key}",
+                    "headline": headline,
                     "body": "Portal administrator (OIDC sub): " + json.dumps(subject),
                 },
                 "fileChanges": changes,
@@ -248,3 +244,43 @@ async def commit(
             raise HTTPException(
                 502, "Could not confirm the commit. Check GitOps main before retrying."
             ) from exc
+
+
+async def history(repository: str, token: SecretStr) -> list[ProjectCommit]:
+    """Show Git records, including non-portal changes. Commit text is not proof of identity."""
+    try:
+        async with httpx.AsyncClient(timeout=8) as client:
+            response = await client.get(
+                f"https://api.github.com/repos/{repository}/commits",
+                params={"sha": "main", "path": "projects/definitions", "per_page": 20},
+                headers={"Authorization": f"Bearer {token.get_secret_value()}"},
+            )
+        items = []
+        for item in response.raise_for_status().json():
+            sha = item["sha"]
+            if not re.fullmatch("[0-9a-f]{40}", sha):
+                raise ValueError("Invalid Git revision")
+            commit = item["commit"]
+            lines = commit["message"].splitlines()
+            subject = None
+            prefix = "Portal administrator (OIDC sub): "
+            if len(lines) == 3 and lines[2].startswith(prefix):
+                try:
+                    recorded = json.loads(lines[2][len(prefix) :])
+                    if isinstance(recorded, str):
+                        subject = recorded[:160]
+                except ValueError:
+                    pass
+            items.append(
+                ProjectCommit(
+                    sha=sha,
+                    url=f"https://github.com/{repository}/commit/{sha}",
+                    title=lines[0][:200] if lines else sha[:8],
+                    author=(item.get("author") or {}).get("login") or commit["author"]["name"],
+                    committed_at=commit["committer"]["date"],
+                    recorded_subject=subject,
+                )
+            )
+        return items
+    except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(503, "Project change history is unavailable.") from exc

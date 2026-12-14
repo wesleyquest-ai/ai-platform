@@ -5,14 +5,11 @@ from kubernetes.client.exceptions import ApiException
 from kubernetes.config import ConfigException
 from urllib3.exceptions import HTTPError
 
-from .. import catalog
+from .. import catalog, pool
 from ..auth import Principal
 from ..config import Settings
 from ..integrations import gitops, kubernetes
-from ..schemas import (
-    InfrastructureDisabled,
-)
-from .allocation import check_reduction, read_infrastructure
+from .allocation import check_reduction, read_capacity
 
 
 async def manage_project(
@@ -21,27 +18,13 @@ async def manage_project(
     if not settings.gitops_repository or not settings.gitops_write_token:
         raise HTTPException(503, "GitOps writes are disabled.")
     change.validate_against(projects)
+    reserved = None
     if change.project and (
         not change.previous or change.previous.development != change.project.development
     ):
-        snapshot = await read_infrastructure(settings, set(projects))
-        if isinstance(snapshot, InfrastructureDisabled):
-            raise HTTPException(503, "Cannot verify cluster allocatable resources.")
-        cpu = snapshot.allocatable.cpu_cores
-        memory = snapshot.allocatable.memory_bytes
-        if not snapshot.nodes or cpu is None or memory is None:
-            raise HTTPException(503, "Cluster allocatable data is incomplete. Retry later.")
-        requested = change.project.development
-        exceeded = []
-        # Node CPU values can accumulate floating point noise at a whole mCPU boundary.
-        if requested.cpuRequestMillis > round(cpu * 1000, 7):
-            exceeded.append("CPU")
-        if requested.memoryRequestMiB * 2**20 > memory:
-            exceeded.append("memory")
-        if exceeded:
-            raise HTTPException(
-                422, f"Project {' and '.join(exceeded)} requests exceed cluster allocatable capacity."
-            )
+        snapshot = await read_capacity(settings)
+        reserved = pool.read(settings.projects_file)
+        pool.validate(snapshot, projects, reserved, change.project)
         if change.previous:
             await check_reduction(change.previous, change.project, settings)
     if change.action == "delete":
@@ -54,5 +37,31 @@ async def manage_project(
         if occupied:
             raise HTTPException(409, "Remove workloads, Pods and volume claims before archiving.")
     return await gitops.commit(
-        change, projects, settings.gitops_repository, settings.gitops_write_token, user.id
+        change,
+        projects,
+        settings.gitops_repository,
+        settings.gitops_write_token,
+        user.id,
+        expected_reserve=reserved,
+    )
+
+
+async def update_reserve(
+    change: pool.ReserveChange, projects: dict[str, catalog.Definition], settings: Settings, user: Principal
+):
+    if not settings.gitops_repository or not settings.gitops_write_token:
+        raise HTTPException(503, "GitOps writes are disabled.")
+    if change.previous != pool.read(settings.projects_file):
+        raise gitops.conflict()
+    if change.previous == change.reserved:
+        raise HTTPException(422, "Provide a changed reserve.")
+    snapshot = await read_capacity(settings)
+    pool.validate(snapshot, projects, change.reserved, previous_reserve=change.previous)
+    return await gitops.commit(
+        change,
+        projects,
+        settings.gitops_repository,
+        settings.gitops_write_token,
+        user.id,
+        expected_reserve=change.previous,
     )

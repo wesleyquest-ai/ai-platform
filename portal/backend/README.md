@@ -84,7 +84,7 @@ status and ResourceQuota available.
 ## Read cluster infrastructure metrics
 
 Infrastructure reports node readiness, total capacity, and allocatable CPU and memory
-from kube-state-metrics. Workload usage comes from kubelet cAdvisor and is grouped by
+from the Kubernetes Node API in live mode and kube-state-metrics in the Prometheus-only demo. Workload usage comes from kubelet cAdvisor and is grouped by
 namespace. The snapshot uses a single evaluation time for all queries. CPU is averaged
 over five minutes, and memory is the latest working set.
 
@@ -149,14 +149,53 @@ before enabling. GET and POST on `/api/v1/admin/projects/{id}/members` list dire
 an exact username. Removal requires the matching member ID. POST requires a matching Origin.
 Group membership is evaluated on sign-in, so existing sessions can retain access for 30 minutes.
 
-Creating a project or changing its development quota requires live infrastructure metrics.
-Before committing, the API checks CPU and memory request quotas against the sum of node
-allocatable resources reported by Prometheus. Equality is allowed. A single project exceeding
-either total returns 422. Missing or incomplete capacity returns 503. Aggregate project
-overcommit is advisory. Renaming and archiving do not require Prometheus.
+Creating a project or changing its development quota requires live Kubernetes node access.
+The API subtracts the platform reserve from allocatable CPU and memory on Ready,
+uncordoned nodes. Grant only `list` on core `nodes` to the backend using
+`clusters/onprem/portal-node-reader.yaml`. Prometheus outages leave usage unknown
+and set `metrics_available=false` in the detailed response. An unavailable Kubernetes
+inventory blocks budget changes. Headroom and actual usage still require Prometheus.
+The cluster totals still include all nodes. This estimate ignores workload-specific
+placement constraints. When over budget, reductions without increases in any quota
+field or reserve dimension remain possible, subject to live usage and minimums.
+Active project request quotas must fit this pool in total (422 on excess). Updates replace
+the old quota. Limits may exceed the pool. Missing node data or reserve configuration return
+503. Renaming and archiving do not require Prometheus.
+
+Admin GET and POST `/api/v1/admin/resource-pool` read and update `pool.json` alongside
+`projects.json`. POST takes `previous` and `reserved`, each with integer `cpuMillis` and
+`memoryMiB`. The writer checks both files at the Git head before committing. On 409
+wait for catalog sync, then reload. This policy does not guarantee Pod scheduling.
 
 ### Project quota checks
 
 The API routers live under `app/api/`. `app/services/projects.py` coordinates writes, `app/services/allocation.py` reads resource data and `app/quota.py` converts Kubernetes quantities to integer quota units. `app/main.py` assembles the routers and handles application lifecycle.
 
 Administrators can read the GitOps container defaults at `GET /api/v1/admin/projects/quota-defaults` and current quota consumption at `GET /api/v1/admin/projects/{project_id}/allocated`. Both use the existing reader or GitOps credentials. The writer checks the container defaults from the same Git revision as the proposed change. Quota reductions additionally require live ResourceQuota status for the reduced fields. Below-minimum values return 422. Missing policy or usage data blocks the affected change. The check is a snapshot and cannot lock the namespace during Argo CD reconciliation.
+
+## Shared project renderer
+
+Edit `app/project_renderer.py` here. The standalone GitOps CLI uses a synchronized
+copy so it can run without the portal checkout or network. From `portal/backend`,
+adjust the GitOps path if the repositories are in separate directories.
+
+```bash
+python3 sync_renderer.py ../../gitops
+python3 sync_renderer.py ../../gitops --check
+(cd ../../gitops && bash projects/check.sh && python3 tests/project-catalog/check.py)
+```
+
+Review both diffs. If generated output changed, regenerate it with
+`python3 projects/render.py` from the GitOps root and review before merging.
+The CLI generates `projects/renderer-version` from `FORMAT_VERSION`. Bump it for
+incompatible format changes. A missing or unsupported version returns HTTP 409 on
+project writes. Source comments and compatible refactors do not block writes.
+The API never runs remote Python.
+
+## Project history and Coder
+
+Admins can open Projects → History to request up to 20 main commits touching
+`projects/definitions`. The GitHub client reuses the configured GitOps credential.
+The operator ID is taken from commit text. This is an activity view, not a verified audit trail.
+Configure `PORTAL_CODER_PROJECT_URLS` with a JSON map of project IDs to HTTPS Coder links.
+Only authenticated project readers receive their link. Coder controls access and provisioning.

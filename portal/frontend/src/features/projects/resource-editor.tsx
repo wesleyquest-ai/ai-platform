@@ -13,23 +13,25 @@ function Help({ label, text }: { label: string; text: string }) {
   </Tooltip>
 }
 
-export function ResourceEditor({ inputs, errors, preset, change }: {
+export function ResourceEditor({ inputs, errors, preset, ceilings, change }: {
+  ceilings: Partial<Record<Field, number>>
   inputs: Inputs; errors: Partial<Record<Field, string>>; preset: Preset
   change: (inputs: Inputs, preset: Preset) => void
 }) {
   function stepper(key: Field) {
     const { label, scale, increment } = fields[key]
+    const ceiling = Math.min(max, ceilings[key] ?? max)
     const current = Math.round(Number(inputs[key]) * scale)
     const update = (value: string) => change({ ...inputs, [key]: value }, "Custom")
     function adjust(direction: number) {
-      const next = Math.min(max, Math.max(1, current + increment * direction))
+      const next = Math.min(Math.max(1, ceiling), Math.max(1, current + increment * direction))
       update(String(next / scale))
     }
     return <div className="min-w-0">
       <div className="flex items-center rounded-md border bg-background shadow-xs">
         <Button type="button" variant="ghost" size="icon" className="size-8 shrink-0"
           disabled={current <= 1} aria-label={"Decrease " + label} onClick={() => adjust(-1)}><Minus /></Button>
-        <Input type="number" required step="any" min={1/scale} max={max/scale}
+        <Input type="number" required step="any" min={1/scale} max={ceiling/scale}
           inputMode={scale === 1 ? "numeric" : "decimal"} value={inputs[key]} aria-label={label}
           aria-invalid={!!errors[key]} aria-describedby={errors[key] ? key + "-error" : undefined}
           className="border-0 px-0 text-center tabular-nums shadow-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
@@ -41,7 +43,7 @@ export function ResourceEditor({ inputs, errors, preset, change }: {
             }
           }} />
         <Button type="button" variant="ghost" size="icon" className="size-8 shrink-0"
-          disabled={current >= max} aria-label={"Increase " + label} onClick={() => adjust(1)}><Plus /></Button>
+          disabled={current >= ceiling} aria-label={"Increase " + label} onClick={() => adjust(1)}><Plus /></Button>
       </div>
       {errors[key] && <p id={key + "-error"} className="mt-1 text-xs text-destructive">{errors[key]}</p>}
     </div>
