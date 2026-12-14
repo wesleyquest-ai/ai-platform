@@ -89,19 +89,27 @@ namespace. The snapshot uses a single evaluation time for all queries. CPU is av
 over five minutes, and memory is the latest working set.
 
 Set `PORTAL_INFRASTRUCTURE_ENABLED=true` and `PORTAL_PROMETHEUS_URL` on an OIDC-enabled
-deployment or an operator-only preview. `PORTAL_INFRASTRUCTURE_PLATFORM_NAMESPACES` sets the Platform
+deployment or an operator-only preview. `PORTAL_INFRASTRUCTURE_PLATFORM_NAMESPACES` provides fallback namespaces for the Platform
 group, and the project catalog or `PORTAL_KUBERNETES_NAMESPACES` sets the Projects group. The API groups
 `kube-system` as System and other measured namespaces as Other.
 
 To verify, compare `GET /api/v1/infrastructure` with `kubectl get nodes -o json` and with
 the namespace-level cAdvisor CPU and memory queries in Prometheus at the response's
 `evaluated_at` timestamp. Compare `status.capacity` and `status.allocatable` separately.
-The administrator view adds three tabs. The summary endpoint and the main portal
-Overview keep their existing access scope and skip the extra queries.
+The administrator view adds four tabs. Summary responses omit namespace names, pods and history.
+Namespace discovery uses `kube_namespace_labels` in addition to the configured set.
+Projects and kube-system always take precedence.
 
 - **Overview** shows node readiness, namespace inventory from `kube_namespace_created`,
   Pod phases and resource distribution. Capacity includes all reporting nodes, even
   when they are not ready. The ratios use allocatable as the denominator.
+- **Services** uses the two exported namespace labels `platform.ai-platform.io/type=platform`
+  and `platform.ai-platform.io/service`. Pod names, phases and readiness come from
+  kube-state-metrics. The administrator endpoint `GET /api/v1/infrastructure/services/history`
+  returns one hour of aligned five-minute samples per platform namespace. It accepts no
+  caller-provided namespace selector. Missing samples are null. Set
+  `PORTAL_GRAFANA_NAMESPACE_DASHBOARD` to the Grafana namespace dashboard URL without
+  parameters to enable the detail link. The portal adds `var-namespace` on navigation.
 - **Nodes** groups cAdvisor samples by `node`. Host CPU sums non-idle time over
   five minutes. Host memory is total minus available. Host figures include Kubernetes
   and use node capacity as the denominator. Check `node_uname_info` for a `nodename`

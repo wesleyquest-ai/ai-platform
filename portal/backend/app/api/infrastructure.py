@@ -1,9 +1,12 @@
+import httpx
 from fastapi import APIRouter, HTTPException
 
+from ..integrations.platform_services import read_history
 from ..schemas import (
     InfrastructureDisabled,
     InfrastructureSnapshot,
     InfrastructureSummary,
+    ServiceHistory,
 )
 from ..services.allocation import read_infrastructure
 from .dependencies import Context
@@ -21,7 +24,23 @@ def router(ctx: Context) -> APIRouter:
     ) -> InfrastructureSnapshot | InfrastructureDisabled:
         if user is not None and not user.admin:
             raise HTTPException(403, "Administrator access is required.")
-        return await read_infrastructure(settings, ids, detailed=True)
+        snapshot = await read_infrastructure(settings, ids, detailed=True)
+        if isinstance(snapshot, InfrastructureSnapshot):
+            snapshot.grafana_namespace_dashboard = settings.grafana_namespace_dashboard
+        return snapshot
+
+    @api.get("/infrastructure/services/history")
+    async def service_history(user: Viewer, ids: ProjectIds) -> ServiceHistory:
+        if user is not None and not user.admin:
+            raise HTTPException(403, "Administrator access is required.")
+        if not settings.infrastructure_enabled or not settings.prometheus_url:
+            raise HTTPException(503, "Service history is unavailable.")
+        try:
+            return await read_history(
+                settings.prometheus_url, settings.infrastructure_platform_namespaces, ids
+            )
+        except (httpx.HTTPError, ValueError) as exc:
+            raise HTTPException(503, "Service history is temporarily unavailable.") from exc
 
     @api.get("/infrastructure/summary")
     async def infrastructure_summary(ids: ProjectIds) -> InfrastructureSummary | InfrastructureDisabled:

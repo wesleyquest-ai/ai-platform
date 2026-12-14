@@ -1,12 +1,13 @@
+import { useEffect, useRef } from "react"
+import { Services } from "./services"
 import { Allocation } from "./allocation"
 import { useQuery } from "@tanstack/react-query"
-import { Navigate, useLocation, useNavigate } from "react-router"
+import { Link, Navigate, useLocation, useNavigate } from "react-router"
 import { ErrorState, LoadingState } from "@/components/common/feedback"
 import { PageHeading } from "@/components/common/page-heading"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Refresh } from "@/components/common/refresh"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Card, CardContent, CardDescription, CardTitle } from "@/components/ui/card"
 import { sessionQuery } from "@/features/auth/api"
 import { Namespaces, groupLabels } from "./namespaces"
 import { Nodes } from "./nodes"
@@ -14,8 +15,7 @@ import {
   infrastructureQuery, type ComputeResources, type InfrastructureMetrics, type UsageGroup,
 } from "./api"
 
-import { percentage } from "@/lib/format-compute"
-import { metrics, Utilization } from "./utilization"
+import { metrics, UsageShare, Utilization } from "./utilization"
 
 const timestamp = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "medium" })
 const missingResources: ComputeResources = { cpu_cores: null, memory_bytes: null }
@@ -25,76 +25,49 @@ function ComputeValue({ value, format }: { value: number | null; format: (amount
   return <span className="tabular-nums">{format(value)}</span>
 }
 
-const groupColors = {
-  platform: "bg-blue-500", projects: "bg-teal-500", system: "bg-amber-500", other: "bg-slate-400",
-}
-
-function Distribution({ groups }: { groups: UsageGroup[] }) {
-  return <Card className="gap-5 p-5 shadow-none">
-    <div>
+function Distribution({ groups, total }: { groups: UsageGroup[]; total: ComputeResources }) {
+  return <Card className="min-w-0 gap-3 overflow-hidden py-5 shadow-none">
+    <div className="px-5">
       <CardTitle><h2>Resource distribution</h2></CardTitle>
-      <CardDescription className="mt-1">Share of measured container usage by namespace group</CardDescription>
+      <CardDescription className="mt-1">Share of measured cluster usage. Select a group to view its namespaces.</CardDescription>
     </div>
-    {metrics.map(({ key, title }) => {
-      const total = groups.reduce((sum, group) => sum + (group.usage[key] ?? 0), 0)
-      return <div key={key} className="space-y-2.5">
-        <h3 className="text-sm font-medium">{title}</h3>
-        {total > 0 && <div aria-hidden="true" className="flex h-3 overflow-hidden rounded-full">
-          {groups.map(group => <span key={group.name} className={groupColors[group.name]}
-            style={{ width: `${(group.usage[key] ?? 0) / total * 100}%` }} />)}
-        </div>}
-        <ul className="grid gap-2 text-xs text-muted-foreground @md/main:grid-cols-2 @4xl/main:grid-cols-4">
-          {groups.map(({ name, usage }) => <li key={name} className="flex items-center gap-1.5">
-            <span className={`size-2 rounded-full ${groupColors[name]}`} />{groupLabels[name]}
-            <span className="font-medium text-foreground tabular-nums">
-              {usage[key] === null ? "No data" : total ? percentage(usage[key] / total * 100) : "0"}
-            </span>
-          </li>)}
-        </ul>
-      </div>
-    })}
+    <div className="hidden grid-cols-3 gap-8 px-5 text-xs text-muted-foreground @2xl/main:grid">
+      <span>Group</span><span>CPU</span><span>Memory</span>
+    </div>
+    <div className="divide-y border-t">
+      {groups.map(({ name, usage }) => <Link key={name} to={"/infrastructure/namespaces?group=" + name}
+        className="focus-ring grid items-center gap-3 px-5 py-4 hover:bg-muted/40 @2xl/main:grid-cols-3 @2xl/main:gap-8">
+        <span className="text-sm font-medium">{groupLabels[name]} <span aria-hidden>→</span></span>
+        {metrics.map(metric => <UsageShare key={metric.key} metric={metric} name={groupLabels[name]} usage={usage} total={total} />)}
+      </Link>)}
+    </div>
   </Card>
 }
 
 function Summary({ data }: { data: InfrastructureMetrics }) {
-  const platformUsage = "platform_usage" in data
-    ? data.platform_usage
-    : data.usage_groups.find(group => group.name === "platform")?.usage ?? missingResources
-
   const rows = [
     { name: "Total capacity", value: data.capacity },
-    { name: "Allocatable", value: data.allocatable },
-    ...("nodes" in data ? [
-      { name: "Requests", value: data.requests ?? missingResources },
-      { name: "Limits", value: data.limits ?? missingResources },
-    ] : []),
-    { name: "Cluster usage", value: data.usage },
-    { name: "Platform usage", value: platformUsage },
+    ...("nodes" in data ? [{ name: "Limits", value: data.limits ?? missingResources }]
+      : [{ name: "Platform usage", value: data.platform_usage }]),
   ]
   return <>
     <section aria-label="Cluster and platform summary" className="grid min-w-0 gap-4 @xl/main:grid-cols-2">
-      {metrics.map(metric => <Card key={metric.key} className="p-5 shadow-none">
-        <Utilization metric={metric} usage={data.usage} limit={data.allocatable} large />
+      {metrics.map(metric => <Card key={metric.key} className="min-w-0 gap-4 p-5 shadow-none">
+        <Utilization metric={metric} label={metric.title + " usage / allocatable"} usage={data.usage} limit={data.allocatable} large />
         {"nodes" in data && <div className="border-t pt-3">
           <Utilization metric={metric} label="Requests / allocatable" usage={data.requests ?? missingResources} limit={data.allocatable} />
         </div>}
+        <dl className="space-y-2 border-t pt-3 text-sm">
+          {rows.map(({name, value}) => <div key={name} className="flex flex-wrap justify-between gap-2">
+            <dt className="text-muted-foreground">{name}</dt>
+            <dd><ComputeValue value={value[metric.key]} format={metric.format} /></dd>
+          </div>)}
+        </dl>
       </Card>)}
-      <Card className="col-span-full min-w-0 gap-4 overflow-hidden py-5 shadow-none">
-        <CardHeader className="px-5">
-          <CardTitle><h2>Resource summary</h2></CardTitle>
-          <CardDescription>Container usage compared with allocatable capacity · CPU 5m average · Memory working set</CardDescription>
-          {"nodes" in data && <CardDescription>Requests and limits sum scheduled regular containers. Limits can exceed allocatable.</CardDescription>}
-        </CardHeader>
-        <Table aria-label="Resource summary">
-          <TableHeader><TableRow><TableHead className="pl-5">Resource</TableHead><TableHead>CPU</TableHead><TableHead>Memory</TableHead></TableRow></TableHeader>
-          <TableBody>{rows.map(({ name, value }) => <TableRow key={name}>
-            <TableCell className="pl-5 font-medium whitespace-normal">{name}</TableCell>
-            {metrics.map(metric => <TableCell key={metric.key}><ComputeValue value={value[metric.key]} format={metric.format} /></TableCell>)}
-          </TableRow>)}</TableBody>
-        </Table>
-      </Card>
+      <p className="col-span-full text-xs text-muted-foreground">Container CPU averaged over 5 minutes · Current memory working set.
+        {"nodes" in data && " Requests and limits cover scheduled regular containers. Limits can exceed allocatable."}</p>
     </section>
-    {"nodes" in data && <Distribution groups={data.usage_groups} />}
+    {"nodes" in data && <Distribution groups={data.usage_groups} total={data.usage} />}
   </>
 }
 
@@ -102,6 +75,16 @@ function ClusterMetrics({ data }: { data: InfrastructureMetrics }) {
   const navigate = useNavigate()
   const path = useLocation().pathname
   const tab = path.split("/")[2] || "overview"
+  const tabs = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const list = tabs.current
+    const active = list?.querySelector('[aria-selected="true"]')
+    if (!list || !active) return
+    const bounds = list.getBoundingClientRect()
+    const item = active.getBoundingClientRect()
+    if (item.right > bounds.right) list.scrollLeft += item.right - bounds.right + 4
+    else if (item.left < bounds.left) list.scrollLeft -= bounds.left - item.left + 4
+  }, [tab])
   if (!("nodes" in data)) return tab === "overview" ? <Summary data={data} /> : <Navigate replace to="/infrastructure" />
   const counts = [
     ["Ready nodes", data.nodes.length ? `${data.nodes.filter(node => node.ready).length} / ${data.nodes.length}` : null],
@@ -110,9 +93,10 @@ function ClusterMetrics({ data }: { data: InfrastructureMetrics }) {
     ["Pending pods", data.pending_pods],
   ] as const
   return <Tabs value={tab} onValueChange={value => navigate(value === "overview" ? "/infrastructure" : "/infrastructure/" + value)} className="min-w-0 gap-4">
-    <TabsList variant="line" aria-label="Infrastructure views" className="max-w-full overflow-x-auto">
+    <TabsList ref={tabs} variant="line" aria-label="Infrastructure views" className="max-w-full flex-nowrap justify-start overflow-x-auto [&_button]:flex-none group-data-[orientation=horizontal]/tabs:h-auto [&_button]:h-9">
       <TabsTrigger value="overview">Overview</TabsTrigger>
       <TabsTrigger value="nodes">Nodes</TabsTrigger>
+      <TabsTrigger value="services">Services</TabsTrigger>
       <TabsTrigger value="namespaces">Namespaces</TabsTrigger>
       <TabsTrigger value="allocation">Allocation</TabsTrigger>
     </TabsList>
@@ -126,7 +110,8 @@ function ClusterMetrics({ data }: { data: InfrastructureMetrics }) {
       <Summary data={data} />
     </TabsContent>
     <TabsContent value="nodes" className="min-w-0"><Nodes nodes={data.nodes} /></TabsContent>
-    <TabsContent value="namespaces" className="min-w-0"><Namespaces groups={data.usage_groups} /></TabsContent>
+    <TabsContent value="services" className="min-w-0"><Services data={data} /></TabsContent>
+    <TabsContent value="namespaces" className="min-w-0"><Namespaces total={data.usage} groups={data.usage_groups} /></TabsContent>
     <TabsContent value="allocation" className="min-w-0"><Allocation data={data} /></TabsContent>
   </Tabs>
 }

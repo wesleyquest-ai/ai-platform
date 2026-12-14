@@ -40,6 +40,10 @@ async def test_infrastructure_groups_namespace_usage_and_preserves_missing_measu
     ]
     results = {
         **{query: [] for query, _ in infrastructure.DETAIL_QUERIES.values()},
+        infrastructure.LABEL_QUERY: [
+            sample({"namespace": name, "label_platform_ai_platform_io_service": "airflow"}, 1)
+            for name in ("pipelines", "project-a", "kube-system")
+        ],
         infrastructure.CAPACITY_QUERY: capacity,
         infrastructure.ALLOCATABLE_QUERY: [
             sample({"node": "node-a", "resource": "cpu"}, 7),
@@ -66,6 +70,10 @@ async def test_infrastructure_groups_namespace_usage_and_preserves_missing_measu
         sample({"node": "node-b", "namespace": "project-b", "resource": "memory"}, 1024),
     ]
     for key, rows in {
+        "active_pods": [
+            sample({"namespace": "pipelines", "pod": "scheduler", "uid": "x", "phase": "Running"}, 1)
+        ],
+        "pod_ready": [sample({"namespace": "pipelines", "pod": "scheduler", "uid": "x"}, 1)],
         "requests": allocations,
         "limits": [sample({"node": "node-b", "namespace": "monitoring", "resource": "cpu"}, 4)],
         "host_cpu": [sample({"nodename": "node-b"}, 3)],
@@ -73,7 +81,10 @@ async def test_infrastructure_groups_namespace_usage_and_preserves_missing_measu
         "namespaces": [sample({"namespace": "empty"}, 1)],
         "pods": [sample({"phase": "Pending"}, 0), sample({"phase": "Running"}, 4)],
     }.items():
-        results[infrastructure.DETAIL_QUERIES[key][0]] = rows
+        query = infrastructure.DETAIL_QUERIES[key][0]
+        if key in {"active_pods", "pod_ready"}:
+            query = infrastructure.scoped_pod_query(query, {"argocd", "monitoring", "portal-dev"})
+        results[query] = rows
 
     async def get_samples(client, url, *, params):
         requests.append(params)
@@ -109,7 +120,7 @@ async def test_infrastructure_groups_namespace_usage_and_preserves_missing_measu
         datetime.fromisoformat(result["evaluated_at"]).timestamp()
     }
     assert [n["cordoned"] for n in result["nodes"]] == [False, True]
-    assert len(requests) == 6 + len(infrastructure.DETAIL_QUERIES)
+    assert len(requests) == 7 + len(infrastructure.DETAIL_QUERIES)
     assert result["running_pods"] == 4 and result["pending_pods"] == 0
     assert result["requests"] == {"cpu_cores": 3, "memory_bytes": 1024}
     assert result["limits"]["cpu_cores"] == 4
@@ -134,6 +145,11 @@ async def test_infrastructure_groups_namespace_usage_and_preserves_missing_measu
         "other": 0.125,
     }
     monitoring = next(row for row in groups["platform"]["namespaces"] if row["namespace"] == "monitoring")
+    assert monitoring["service"] == "monitoring" and monitoring["pods"] is None
+    added = next(row for row in groups["platform"]["namespaces"] if row["namespace"] == "pipelines")
+    assert added["service"] == "airflow"
+    assert added["pods"] == [{"name": "scheduler", "phase": "Running", "ready": True}]
+    assert all(not row["service"] for key in ("system", "projects") for row in groups[key]["namespaces"])
     assert monitoring["requests"]["cpu_cores"] == 3
     assert "empty" in {item["namespace"] for item in groups["other"]["namespaces"]}
     projects = {item["namespace"]: item["usage"] for item in groups["projects"]["namespaces"]}
@@ -153,3 +169,41 @@ async def test_infrastructure_uses_failed_refresh_response_for_upstream_errors(m
     ) as client:
         response = await client.get("/api/v1/infrastructure")
     assert response.status_code == 503
+
+
+async def test_service_history_scopes_namespaces_and_preserves_gaps(monkeypatch):
+    from app.integrations import platform_services
+    from app.integrations.prometheus import PrometheusSample, RangeSeries
+
+    discovery = AsyncMock(
+        return_value=[
+            PrometheusSample(
+                metric={"namespace": name, platform_services.SERVICE_LABEL: "pipeline"}, value=(1, "1")
+            )
+            for name in ["workflows", "project-a", "kube-system"]
+        ]
+    )
+    monkeypatch.setattr(platform_services, "query_vector", discovery)
+
+    async def query(client, expr, start, end, step):
+        assert "project-a" not in expr and "kube-system" not in expr
+        assert "workflows" in expr and "monitoring" in expr
+        assert end - start == 3600 and step == 300
+        return [
+            RangeSeries(metric={"namespace": ns}, values=[(start, 0), (end, 4)])
+            for ns in ["workflows", "project-a"]
+        ]
+
+    monkeypatch.setattr(platform_services, "query_range", query)
+    settings = Settings(
+        _env_file=None, infrastructure_enabled=True, prometheus_url="http://prometheus.test"
+    )
+    async with AsyncClient(
+        transport=ASGITransport(app=create_app(settings)), base_url="http://test"
+    ) as client:
+        result = (await client.get("/api/v1/infrastructure/services/history")).json()["namespaces"]
+    assert "project-a" not in result and "kube-system" not in result
+    assert len(result["workflows"]) == 13
+    assert result["workflows"][0]["cpu_cores"] == 0
+    assert result["workflows"][1]["cpu_cores"] is None
+    assert result["workflows"][-1]["memory_bytes"] == 4

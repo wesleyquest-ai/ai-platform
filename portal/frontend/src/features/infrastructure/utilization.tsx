@@ -7,6 +7,31 @@ export const metrics = [
   { key: "memory_bytes", title: "Memory", icon: MemoryStick, format: memoryLabel },
 ] as const
 
+export function ResourceBar({ resource, percent, label, text }: {
+  resource: typeof metrics[number]["key"]; percent: number; label: string; text?: string
+}) {
+  return <progress aria-label={label} aria-valuetext={text ?? percentage(percent)}
+    className="capacity-progress" style={{ color: resource === "cpu_cores" ? "var(--chart-cpu)" : "var(--chart-memory)" }}
+    max={100} value={Math.min(percent, 100)} />
+}
+
+export function UsageShare({ usage, total, metric, name }: {
+  usage: ComputeResources; total: ComputeResources; metric: typeof metrics[number]; name: string
+}) {
+  const { key, title, format } = metric
+  const value = usage[key]
+  const base = total[key]
+  const share = value !== null && base !== null && base > 0 ? value / base * 100 : null
+  return <span className="grid min-w-0 gap-2 text-sm tabular-nums">
+    <span className="flex flex-wrap items-baseline justify-between gap-1">
+      <span><span className="text-muted-foreground @2xl/main:hidden">{title} · </span>
+        {value === null ? "No data" : format(value)}</span>
+      {share !== null && <span className="text-xs text-muted-foreground">{percentage(share)}</span>}
+    </span>
+    {share !== null && <ResourceBar resource={key} percent={share} label={name + " " + title + " share"} />}
+  </span>
+}
+
 export function Utilization({ metric, usage, limit, large = false, label }: {
   metric: typeof metrics[number]; usage: ComputeResources; limit: ComputeResources; large?: boolean; label?: string
 }) {
@@ -21,9 +46,7 @@ export function Utilization({ metric, usage, limit, large = false, label }: {
         {percent === null ? "—" : percentage(percent)}
       </strong>
     </div>
-    {percent !== null && <progress aria-label={label ?? title} aria-valuetext={percentage(percent)}
-      className="capacity-progress" style={{ color: key === "cpu_cores" ? "var(--chart-cpu)" : "var(--chart-memory)" }}
-      max={100} value={Math.min(percent, 100)} />}
+    {percent !== null && <ResourceBar resource={key} label={title + " " + (label ?? "usage")} percent={percent} />}
     <div className="text-sm text-muted-foreground">
       <strong className="font-medium text-foreground">{used === null ? "No data" : format(used)}</strong>
       {" / "}{total === null ? "No data" : format(total)}

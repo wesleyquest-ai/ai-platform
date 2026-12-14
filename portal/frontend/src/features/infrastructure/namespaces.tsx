@@ -5,17 +5,16 @@ import { useState } from "react"
 import { Card, CardDescription, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import type { UsageGroup } from "./api"
-import { metrics } from "./utilization"
+import type { ComputeResources, UsageGroup } from "./api"
+import { metrics, UsageShare } from "./utilization"
 
 export const groupLabels: Record<UsageGroup["name"], string> = {
   platform: "Platform services", projects: "Projects", system: "System", other: "Other",
 }
 
-type MetricKey = typeof metrics[number]["key"]
 type Namespace = UsageGroup["namespaces"][number] & { name: UsageGroup["name"] }
 
-function NamespaceRow({ row, peaks }: { row: Namespace; peaks: Record<MetricKey, number> }) {
+function NamespaceRow({ row, total }: { row: Namespace; total: ComputeResources }) {
   const [expanded, setExpanded] = useState(false)
   const toggle = () => setExpanded(open => !open)
   return <>
@@ -30,17 +29,9 @@ function NamespaceRow({ row, peaks }: { row: Namespace; peaks: Record<MetricKey,
           </span>
         </button>
       </TableCell>
-      {metrics.map(({ key, title, format }) => {
-        const used = row.usage[key]
-        return <TableCell key={key} className="sm:pr-6">
-          <div className="flex justify-between">
-            <span className="text-muted-foreground sm:hidden">{title}</span>
-            {used === null ? "No data" : format(used)}
-          </div>
-          {used !== null && <progress aria-label={row.namespace + " " + title} className="capacity-progress mt-2"
-            value={used} max={peaks[key] || 1} style={{ color: key === "cpu_cores" ? "var(--chart-cpu)" : "var(--chart-memory)" }} />}
-        </TableCell>
-      })}
+      {metrics.map(metric => <TableCell key={metric.key} className="whitespace-normal sm:pr-6">
+        <UsageShare metric={metric} usage={row.usage} total={total} name={row.namespace} />
+      </TableCell>)}
     </TableRow>
     {expanded && <TableRow className="bg-muted/30">
       <TableCell colSpan={3} className="p-3 sm:px-10">
@@ -64,14 +55,12 @@ function NamespaceRow({ row, peaks }: { row: Namespace; peaks: Record<MetricKey,
   </>
 }
 
-export function Namespaces({ groups }: { groups: UsageGroup[] }) {
+export function Namespaces({ groups, total }: { total: ComputeResources; groups: UsageGroup[] }) {
   const [search, setSearch] = useUrlFilter("q")
   const [group, setGroup] = useUrlFilter("group", "all")
   const [order, setOrder] = useUrlFilter("sort", "-cpu_cores")
   const sort = { key: order.endsWith("memory_bytes") ? "memory_bytes" as const : "cpu_cores" as const, descending: order.startsWith("-") }
   const all = groups.flatMap(({ name, namespaces }) => namespaces.map(row => ({ ...row, name })))
-  const peak = (key: MetricKey) => all.reduce((max, row) => Math.max(max, row.usage[key] ?? 0), 0)
-  const peaks = { cpu_cores: peak("cpu_cores"), memory_bytes: peak("memory_bytes") }
   const rows = all.filter(row => (group === "all" || group === row.name)
     && row.namespace.includes(search.trim().toLowerCase()))
     .sort((a, b) => {
@@ -85,7 +74,7 @@ export function Namespaces({ groups }: { groups: UsageGroup[] }) {
   return <Card className="min-w-0 gap-4 overflow-hidden py-5 shadow-none">
     <div className="space-y-1 px-5">
       <CardTitle><h2>Namespace usage</h2></CardTitle>
-      <CardDescription>Each bar compares usage with the highest value for that resource across all namespaces. Expand a row for regular container requests and limits.</CardDescription>
+      <CardDescription>Bars show shares of measured cluster usage across all namespaces, even when filtered. Expand a row for regular container requests and limits.</CardDescription>
     </div>
     <div className="flex flex-wrap gap-2 px-5">
       <Input type="search" aria-label="Search namespaces" placeholder="Search namespaces" className="sm:max-w-xs"
@@ -111,7 +100,7 @@ export function Namespaces({ groups }: { groups: UsageGroup[] }) {
         })}
       </TableRow></TableHeader>
       <TableBody className="max-sm:block">
-        {rows.map(row => <NamespaceRow key={row.namespace} row={row} peaks={peaks} />)}
+        {rows.map(row => <NamespaceRow key={row.namespace} row={row} total={total} />)}
       </TableBody>
     </Table>
     {!rows.length && <p className="px-5 text-sm text-muted-foreground">No matching namespaces.</p>}

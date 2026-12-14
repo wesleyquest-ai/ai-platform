@@ -37,6 +37,7 @@ export const router = createBrowserRouter([{
     { path: "workspaces", element: <Workspaces /> },
     { path: "infrastructure", element: <Infrastructure /> },
     { path: "infrastructure/nodes", element: <Infrastructure /> },
+    { path: "infrastructure/services", element: <Infrastructure /> },
     { path: "infrastructure/namespaces", element: <Infrastructure /> },
     { path: "infrastructure/allocation", element: <Infrastructure /> },
     ...plannedRoutes,

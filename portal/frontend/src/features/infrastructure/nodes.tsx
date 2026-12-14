@@ -1,3 +1,4 @@
+import { MetricHelp } from "./metric-help"
 import { ChevronDown } from "lucide-react"
 import { StatusBadge } from "@/components/common/status-badge"
 import { Card } from "@/components/ui/card"
@@ -59,9 +60,7 @@ export function Nodes({ nodes }: { nodes: InfrastructureNode[] }) {
           <span className={node.memory_pressure ? "text-destructive" : ""}>Memory pressure · {pressure(node.memory_pressure)}</span>
           <span className={node.disk_pressure ? "text-destructive" : ""}>Disk pressure · {pressure(node.disk_pressure)}</span>
         </div>
-        <p className="col-span-full text-xs text-muted-foreground">Reserved is capacity minus allocatable, including system reservations and eviction thresholds.
-          The platform reserve is managed separately in Allocation. Host usage includes Kubernetes.
-          Requests and limits cover scheduled regular containers.</p>
+        <p className="col-span-full text-xs text-muted-foreground">Host usage includes Kubernetes. <MetricHelp label="How node resources are measured">Reserved is capacity minus allocatable, including system reservations and eviction thresholds. The platform reserve is managed separately in Allocation. Requests and limits cover scheduled regular containers.</MetricHelp></p>
       </div>
     </details>)}
   </Card>

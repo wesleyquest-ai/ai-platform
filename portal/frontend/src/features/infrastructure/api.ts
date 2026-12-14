@@ -13,10 +13,18 @@ export type InfrastructureNode = Allocation & {
   memory_pressure?: boolean | null
   disk_pressure?: boolean | null
 }
+export type ServicePod = { name: string; phase: string; ready: boolean | null }
+export type NamespaceMetrics = Allocation & {
+  namespace: string
+  usage: ComputeResources
+  service?: string | null
+  pods?: ServicePod[] | null
+}
+export type ServiceHistory = { namespaces: Record<string, (ComputeResources & { timestamp: number })[]> }
 export type UsageGroup = {
   name: "platform" | "projects" | "system" | "other"
   usage: ComputeResources
-  namespaces: (Allocation & { namespace: string; usage: ComputeResources })[]
+  namespaces: NamespaceMetrics[]
 }
 type InfrastructureTotals = {
   status: "live"
@@ -26,6 +34,8 @@ type InfrastructureTotals = {
   usage: ComputeResources
 }
 export type InfrastructureSnapshot = InfrastructureTotals & Allocation & {
+  grafana_namespace_dashboard?: string | null
+  service_labels_available?: boolean
   metrics_available: boolean
   namespace_count: number | null
   running_pods: number | null

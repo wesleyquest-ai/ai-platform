@@ -1,3 +1,4 @@
+import { PlatformReserve } from "./platform-reserve"
 import { useState, type FormEvent } from "react"
 import { useQuery, useMutation } from "@tanstack/react-query"
 import { ErrorState, LoadingState } from "@/components/common/feedback"
@@ -6,7 +7,37 @@ import { Input } from "@/components/ui/input"
 import { Card, CardTitle, CardDescription } from "@/components/ui/card"
 import type { Options } from "../projects/management-api"
 import type { InfrastructureSnapshot } from "./api"
-import { budget, poolQuery, resources, type Reserve } from "./pool"
+import { budget, poolQuery, resources, type Budget, type Reserve } from "./pool"
+
+function BudgetBreakdown({ row }: { row: Budget[number] }) {
+  const color = row.field === "cpuMillis" ? "var(--chart-cpu)" : "var(--chart-memory)"
+  const segments = [
+    { label: "Platform reserve", value: row.capacity - row.pool, backgroundColor: "var(--muted-foreground)" },
+    { label: "Assigned requests", value: row.assigned, backgroundColor: color },
+    { label: "Available", value: Math.max(0, row.available), backgroundColor: `color-mix(in srgb, ${color} 24%, var(--card))` },
+  ]
+  const showBar = row.capacity > 0 && row.available >= 0
+  return <>
+    {showBar && <div aria-hidden className="flex h-3 overflow-hidden rounded-full">
+      {segments.map(({label, value, backgroundColor}) =>
+        <span key={label} style={{ width: value / row.capacity * 100 + "%", backgroundColor }} />)}
+    </div>}
+    <dl className="grid grid-cols-[1fr_auto] gap-x-2 gap-y-1.5">
+      {segments.map(({label, value, backgroundColor}) => <div key={label} className="contents">
+        <dt className="flex items-center gap-2">
+          {showBar && <span aria-hidden className="size-2.5 rounded-sm" style={{ backgroundColor }} />}
+          {label}
+        </dt>
+        <dd className="text-right">{row.format(value)}</dd>
+      </div>)}
+    </dl>
+    <dl className="grid grid-cols-[1fr_auto] gap-2 border-t pt-3 text-muted-foreground [&_dd]:text-right">
+      <dt>Schedulable capacity</dt><dd>{row.format(row.capacity)}</dd>
+      <dt>Project pool</dt><dd>{row.format(Math.max(0,row.pool))}</dd>
+      <dt>Combined limits</dt><dd>{row.format(row.limits)}</dd>
+    </dl>
+  </>
+}
 
 async function saveReserve(change: { previous: Reserve; reserved: Reserve }) {
   const response = await fetch("/api/v1/admin/resource-pool", {
@@ -41,10 +72,11 @@ export function ResourcePool({data, options}: {data: InfrastructureSnapshot; opt
     e.preventDefault()
     if (editing && !blocked) mutation.mutate({previous:editing,reserved:draft}, {onSuccess:() => setEditing(null)})
   }
-  return <Card className="gap-4 p-5 shadow-none">
+  return <>
+  <Card className="gap-4 p-5 shadow-none">
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <div><CardTitle><h2>Project resource pool</h2></CardTitle>
-        <CardDescription>Ready, uncordoned nodes contribute to the pool after the platform reserve. Each Pod must fit on one node.</CardDescription></div>
+      <div><CardTitle><h2>Platform reserve</h2></CardTitle>
+        <CardDescription>Budget for shared services before assigning project quotas.</CardDescription></div>
       {!editing && options.enabled && (!pending || synced) &&
         <Button variant="outline" onClick={() => {
           mutation.reset()
@@ -65,24 +97,24 @@ export function ResourcePool({data, options}: {data: InfrastructureSnapshot; opt
       <div className="flex gap-2"><Button type="button" variant="outline" disabled={mutation.isPending} onClick={()=>setEditing(null)}>Cancel</Button>
         <Button disabled={!!blocked}>Save reserve</Button></div>
     </form>}
+    <PlatformReserve data={data} reserve={editing && !invalid ? draft : reserve} />
     {pending && mutation.data && <p role="status" className="text-sm">
       {synced ? "Reserve applied." : "Saved to GitOps. Waiting for catalog synchronization."}{" "}
       <a className="underline" href={mutation.data.url} target="_blank" rel="noreferrer">View commit {mutation.data.commit.slice(0,8)}</a>
     </p>}
+  </Card>
+  <Card className="gap-4 p-5 shadow-none">
+      <div><CardTitle><h2>Project resource pool</h2></CardTitle>
+        <CardDescription>Ready, uncordoned nodes contribute to the pool after the platform reserve. Each Pod must fit on one node.</CardDescription></div>
     {!rows ? <p>Check node readiness, scheduling metrics and allocatable capacity.</p> :
       <div className="grid gap-4 @2xl/main:grid-cols-2">{rows.map(r =>
         <section key={r.field} className="space-y-3 rounded-lg border p-4 text-sm tabular-nums">
-          <h3 className="font-medium">{r.label} · Available for new projects</h3>
+          <h3 className="font-medium">{r.label} · Maximum for a new project</h3>
           <strong className="text-2xl" title={Math.max(0,r.available) + " " + r.unit}>{r.maximum(Math.max(0,r.available))}</strong>
-          <dl className="grid grid-cols-[1fr_auto] gap-2">
-            <dt>Schedulable capacity</dt><dd>{r.format(r.capacity)}</dd>
-            <dt>Platform reserve</dt><dd>{r.format(r.capacity-r.pool)}</dd>
-            <dt>Project pool</dt><dd>{r.format(Math.max(0,r.pool))}</dd>
-            <dt>Assigned requests</dt><dd>{r.format(r.assigned)}</dd>
-            <dt>Combined limits</dt><dd>{r.format(r.limits)}</dd>
-          </dl>
+          <BudgetBreakdown row={r} />
           {r.available < 0 ? <p className="text-destructive" role="alert">Budget exceeded by {r.format(-r.available)}. Reduce quotas or the reserve to recover.</p> :
             r.limits > r.pool && <p role="status" className="text-amber-700 dark:text-amber-300">Combined limits exceed the pool.</p>}
         </section>)}</div>}
   </Card>
+  </>
 }

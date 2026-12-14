@@ -96,6 +96,7 @@ def test_cluster_summary_hides_node_and_namespace_details(monkeypatch):
     assert client.get(f"{API}/infrastructure/summary").status_code == 401
     sign_in(client, ["/projects/project-a"])
     assert client.get(f"{API}/infrastructure").status_code == 403
+    assert client.get(f"{API}/infrastructure/services/history").status_code == 403
     read_snapshot.assert_not_called()
     summary = client.get(f"{API}/infrastructure/summary").json()
     assert set(summary) == {"status", "evaluated_at", "capacity", "allocatable", "usage", "platform_usage"}

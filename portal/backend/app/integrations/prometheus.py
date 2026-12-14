@@ -94,13 +94,14 @@ async def read_usage(url: HttpUrl | None, namespace: str) -> ProjectUsage:
     return ProjectUsage(evaluated_at=evaluated_at, cpu_cores=cpu, memory_bytes=memory)
 
 
-class _Series(BaseModel):
+class RangeSeries(BaseModel):
+    metric: dict[str, str] = {}
     values: list[tuple[int, float]]
 
 
 class _Matrix(BaseModel):
     resultType: Literal["matrix"]
-    result: list[_Series]
+    result: list[RangeSeries]
 
 
 class _RangeResponse(BaseModel):
@@ -118,26 +119,34 @@ class HistoryPoint(BaseModel):
 WINDOWS = {"1h": (3600, 60), "6h": (21600, 300), "24h": (86400, 900), "7d": (604800, 3600)}
 
 
+async def query_range(
+    client: httpx.AsyncClient, query: str, start: int, end: int, step: int
+) -> list[RangeSeries]:
+    response = await client.get(
+        "api/v1/query_range",
+        params={
+            "query": query,
+            "start": start,
+            "end": end,
+            "step": step,
+            "timeout": "8s",
+        },
+    )
+    response.raise_for_status()
+    payload = _RangeResponse.model_validate_json(response.content)
+    if payload.warnings:
+        raise ValueError("Incomplete range")
+    return payload.data.result
+
+
 async def read_history(url: HttpUrl, namespace: str, window: str) -> list[HistoryPoint]:
     duration, step = WINDOWS[window]
     end = int(datetime.now(UTC).timestamp()) // step * step
     start = end - duration
 
     async def series(query: str) -> dict[int, float]:
-        response = await client.get(
-            "api/v1/query_range",
-            params={
-                "query": query,
-                "start": start,
-                "end": end,
-                "step": step,
-                "timeout": "8s",
-            },
-        )
-        response.raise_for_status()
-        payload = _RangeResponse.model_validate_json(response.content)
-        results = payload.data.result
-        if payload.warnings or len(results) > 1:
+        results = await query_range(client, query, start, end, step)
+        if len(results) > 1:
             raise ValueError("Incomplete range")
         if not results:
             return {}

@@ -1,3 +1,4 @@
+import { MetricHelp } from "./metric-help"
 import { ArrowRight } from "lucide-react"
 import { useQuery } from "@tanstack/react-query"
 import { Card, CardTitle } from "@/components/ui/card"
@@ -7,7 +8,7 @@ import { optionsQuery, type Definition } from "../projects/management-api"
 import { type InfrastructureNode, type InfrastructureSnapshot } from "./api"
 import { ResourcePool } from "./resource-pool"
 import { eligible, type Budget } from "./pool"
-import { metrics } from "./utilization"
+import { metrics, ResourceBar } from "./utilization"
 
 type Key = "cpu_cores" | "memory_bytes"
 function remaining(node: InfrastructureNode, key: Key) {
@@ -29,8 +30,7 @@ export function Headroom({ nodes }: { nodes: InfrastructureNode[] }) {
           format(known.reduce((a,b) => a+b,0)) : "Unknown"}</strong> estimated remaining
       </div>
     })}</div>
-    <p className="text-xs text-muted-foreground">Allocatable minus scheduled container requests per Ready, uncordoned node.
-      Quotas do not reserve capacity. Scheduling constraints and Pod overhead can reduce availability.</p>
+    <p className="text-xs text-muted-foreground">Quotas do not reserve capacity. <MetricHelp label="How remaining capacity is estimated">Allocatable minus scheduled container requests per Ready, uncordoned node. Scheduling constraints and Pod overhead can reduce availability.</MetricHelp></p>
   </div>
 }
 
@@ -47,9 +47,9 @@ export function CapacityPreview({rows,draft,previous}: {
         <p className="font-medium">{r.label}</p>
         <p>{r.format(before)} <ArrowRight aria-hidden className="inline size-4" /> <span className="sr-only">to </span>
           <strong>{after === null ? "—" : r.format(after)}</strong> / {r.format(Math.max(0,r.pool))}</p>
-        {r.pool > 0 && after !== null && <progress className="capacity-progress" aria-label={r.label + " projected request quotas"}
-          style={{color:r.field === "cpuMillis" ? "var(--chart-cpu)" : "var(--chart-memory)"}}
-          value={Math.min(after,r.pool)} max={r.pool} aria-valuetext={r.format(after) + " of " + r.format(r.pool)} />}
+        {r.pool > 0 && after !== null && <ResourceBar resource={r.field === "cpuMillis" ? "cpu_cores" : "memory_bytes"}
+          label={r.label + " projected request quotas"} percent={after / r.pool * 100}
+          text={r.format(after) + " of " + r.format(r.pool)} />}
         {limits !== null && limits > r.pool && after !== null && after <= r.pool &&
           <p role="status" className="text-xs text-amber-700 dark:text-amber-300">Combined {r.label} limits ({r.format(limits)}) exceed the pool. Saving is allowed.</p>}
       </div>
@@ -78,6 +78,8 @@ export function Allocation({data}: {data:InfrastructureSnapshot}) {
   const query = useQuery({...optionsQuery,refetchInterval:30000})
   return <div className="grid min-w-0 gap-4">
     {query.isSuccess && <ResourcePool data={data} options={query.data} />}
+    {query.isPending ? <LoadingState /> : query.isError ? <ErrorState error={query.error} retry={() => void query.refetch()} /> :
+      <QuotaBudget projects={Object.values(query.data.projects)} />}
     <Headroom nodes={data.nodes} />
     <Card className="min-w-0 gap-3 py-4 shadow-none">
       <CardTitle className="px-4">Node allocation</CardTitle>
@@ -92,7 +94,5 @@ export function Allocation({data}: {data:InfrastructureSnapshot}) {
           </TableRow>))}</TableBody>
       </Table>
     </Card>
-    {query.isPending ? <LoadingState /> : query.isError ? <ErrorState error={query.error} retry={() => void query.refetch()} /> :
-      <QuotaBudget projects={Object.values(query.data.projects)} />}
   </div>
 }

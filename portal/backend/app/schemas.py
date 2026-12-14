@@ -181,7 +181,23 @@ class InfrastructureNode(WorkloadAllocation):
     allocatable: ComputeResources
 
 
+class ServicePod(BaseModel):
+    name: str
+    phase: str
+    ready: bool | None
+
+
+class ServicePoint(ComputeResources):
+    timestamp: int
+
+
+class ServiceHistory(BaseModel):
+    namespaces: dict[str, list[ServicePoint]]
+
+
 class NamespaceUsage(WorkloadAllocation):
+    service: str | None = None
+    pods: list[ServicePod] | None = None
     namespace: str
     usage: ComputeResources
 
@@ -202,6 +218,8 @@ class InfrastructureTotals(BaseModel):
 
 class InfrastructureSnapshot(InfrastructureTotals, WorkloadAllocation):
     metrics_available: bool = True
+    grafana_namespace_dashboard: HttpUrl | None = None
+    service_labels_available: bool = False
     namespace_count: int | None = None
     running_pods: int | None = None
     pending_pods: int | None = None

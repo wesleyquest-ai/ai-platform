@@ -14,8 +14,10 @@ from ..schemas import (
     MembershipUsage,
     NamespaceUsage,
     ProjectResources,
+    ServicePod,
     UsageGroupName,
 )
+from .platform_services import LABEL_QUERY, scoped_pod_query, service_labels
 from .prometheus import PrometheusSample, query_vector, sample_value, workload_usage_expressions
 
 CAPACITY_QUERY = 'max by (node,resource) (kube_node_status_capacity{node!="",resource=~"cpu|memory"})'
@@ -84,6 +86,14 @@ def _host_query(expr: str) -> str:
 
 
 DETAIL_QUERIES = {
+    "active_pods": (
+        'max by (namespace,pod,uid,phase) (kube_pod_status_phase{phase=~"Running|Pending|Unknown"}) == 1',
+        ("namespace", "pod", "uid", "phase"),
+    ),
+    "pod_ready": (
+        'min by (namespace,pod,uid) (kube_pod_status_ready{condition="true"})',
+        ("namespace", "pod", "uid"),
+    ),
     "requests": (_allocation_query("requests"), ("node", "namespace", "resource")),
     "limits": (_allocation_query("limits"), ("node", "namespace", "resource")),
     "host_cpu": (
@@ -152,8 +162,12 @@ async def read_snapshot(
     if inventory_nodes is None:  # Prometheus-only demo
         queries += (CAPACITY_QUERY, ALLOCATABLE_QUERY, READY_QUERY, CORDON_QUERY)
     required = len(queries)
+    queries += (LABEL_QUERY,)
     if detailed:
-        queries += tuple(query for query, _ in DETAIL_QUERIES.values())
+        queries += tuple(
+            scoped_pod_query(query, platform) if key in {"active_pods", "pod_ready"} else query
+            for key, (query, _) in DETAIL_QUERIES.items()
+        )
     async with httpx.AsyncClient(base_url=str(url).rstrip("/") + "/", timeout=5.0) as client:
         results = await asyncio.gather(
             *(query_vector(client, query, timestamp) for query in queries), return_exceptions=True
@@ -181,13 +195,18 @@ async def read_snapshot(
             )
             for name in names
         ]
+    discovery = results[required]
+    labels = {} if isinstance(discovery, BaseException) else service_labels(discovery)
+    platform = platform | labels.keys()
     extra = {key: {} for key in DETAIL_QUERIES}
     if detailed:
-        for (key, (_, labels)), result in zip(DETAIL_QUERIES.items(), results[required:], strict=True):
+        for (key, (_, dimensions)), result in zip(
+            DETAIL_QUERIES.items(), results[required + 1 :], strict=True
+        ):
             try:
                 if isinstance(result, BaseException):
                     raise result
-                extra[key] = _index(result, *labels)
+                extra[key] = _index(result, *dimensions)
             except (ValueError, httpx.HTTPError) as exc:
                 logging.getLogger(__name__).warning("Missing %s metrics (%s)", key, type(exc).__name__)
 
@@ -230,12 +249,23 @@ async def read_snapshot(
         "system": [],
         "other": [],
     }
+    platform_pods: dict[str, list[ServicePod]] = {}
+    for ns, pod, uid, phase in sorted(extra["active_pods"]):
+        if _group_name(ns, projects, platform) != "platform":
+            continue
+        ready = extra["pod_ready"].get((ns, pod, uid))
+        platform_pods.setdefault(ns, []).append(
+            ServicePod(name=pod, phase=phase, ready=bool(ready) if ready in (0, 1) else None)
+        )
     inventory = {name for (name,) in extra["namespaces"]}
     namespaces = inventory | by_namespace.keys() | ns_requests.keys() | ns_limits.keys()
     for name in sorted(namespaces | projects | platform | {"kube-system"}):
-        groups[_group_name(name, projects, platform)].append(
+        group = _group_name(name, projects, platform)
+        groups[group].append(
             NamespaceUsage(
                 namespace=name,
+                service=labels.get(name, name) if group == "platform" else None,
+                pods=platform_pods.get(name) if group == "platform" else None,
                 usage=_total(by_namespace.get(name, [])),
                 requests=ns_requests.get(name, ComputeResources()),
                 limits=ns_limits.get(name, ComputeResources()),
@@ -252,6 +282,7 @@ async def read_snapshot(
     ]
     return InfrastructureSnapshot(
         evaluated_at=evaluated_at,
+        service_labels_available=bool(labels),
         capacity=_total((node.capacity for node in nodes), require_all=True),
         namespace_count=len(inventory) or None,
         running_pods=extra["pods"].get(("Running",)),
