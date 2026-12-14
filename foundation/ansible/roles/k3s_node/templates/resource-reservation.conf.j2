@@ -1,0 +1,9 @@
+# Managed by Foundation k3s_node
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+systemReserved:
+  cpu: "{{ k3s_system_reserved.cpu }}"
+  memory: "{{ k3s_system_reserved.memory }}"
+kubeReserved:
+  cpu: "{{ k3s_kube_reserved.cpu }}"
+  memory: "{{ k3s_kube_reserved.memory }}"

@@ -1,0 +1,17 @@
+---
+- name: Verify the exact node and machine ID on the control plane
+  ansible.builtin.command:
+    argv: [k3s, kubectl, '--request-timeout=5s', get, node, "{{ foundation_node }}", -o, json]
+  delegate_to: "{{ foundation_server }}"
+  register: foundation_registration
+  vars:
+    node: "{{ foundation_registration.stdout | from_json }}"
+  until: >-
+    foundation_registration.rc == 0 and
+    node.status.nodeInfo.machineID == (foundation_identity.content | b64decode | trim) and
+    (node.status.conditions | selectattr('type', 'equalto', 'Ready')
+     | map(attribute='status') | first | default('Unknown')) == 'True'
+  retries: "{{ 0 if foundation_installed else 24 }}"
+  delay: 5
+  changed_when: false
+  check_mode: false

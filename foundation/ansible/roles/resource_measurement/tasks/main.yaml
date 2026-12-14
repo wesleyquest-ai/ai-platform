@@ -1,0 +1,33 @@
+---
+- name: Validate sampling window and node group
+  ansible.builtin.assert:
+    that:
+      - ('k3s_servers' in group_names) != ('k3s_agents' in group_names)
+      - resource_measurement_duration | string is match('^[0-9]+$')
+      - resource_measurement_interval | string is match('^[0-9]+$')
+      - resource_measurement_headroom_percent | string is match('^[0-9]+$')
+      - resource_measurement_interval | int >= 5
+      - resource_measurement_duration | int >= resource_measurement_interval | int
+      - resource_measurement_duration | int <= 86400
+      - resource_measurement_duration | int % (resource_measurement_interval | int) == 0
+      - resource_measurement_headroom_percent | int <= 100
+    success_msg: >-
+      duration={{ resource_measurement_duration }}s
+      interval={{ resource_measurement_interval }}s
+      headroom={{ resource_measurement_headroom_percent }}%
+
+- name: Sample local Linux counters on each host
+  k3s_measure_resources:
+    duration: "{{ resource_measurement_duration }}"
+    interval: "{{ resource_measurement_interval }}"
+    headroom: "{{ resource_measurement_headroom_percent }}"
+    service: "{{ 'k3s' if 'k3s_servers' in group_names else 'k3s-agent' }}"
+  async: "{{ resource_measurement_duration | int + 90 }}"
+  poll: 5
+  register: resource_measurement_result
+  when: not ansible_check_mode
+
+- name: Show per-node measurements and estimates for operator review
+  ansible.builtin.debug:
+    var: resource_measurement_result.report
+  when: not ansible_check_mode

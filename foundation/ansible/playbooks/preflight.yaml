@@ -1,18 +1,12 @@
 ---
-- name: Run Foundation preflight checks
-  hosts: all
+- name: Check fresh hosts and existing K3s nodes
+  hosts: k3s_servers:k3s_agents
   gather_facts: false
+  become: true
   tasks:
-    - name: Require an explicit preflight mode
-      ansible.builtin.assert:
-        that:
-          - foundation_preflight_mode | default('') in ['existing_cluster', 'new_server']
-        fail_msg: Set foundation_preflight_mode to existing_cluster or new_server in the inventory.
+    - name: Determine host role and installation state
+      ansible.builtin.import_tasks: preflight/node.yaml
 
-    - name: Check an existing K3s cluster
+    - name: Inspect the cluster from installed servers
       ansible.builtin.include_tasks: preflight/existing-cluster.yaml
-      when: foundation_preflight_mode == 'existing_cluster'
-
-    - name: Check a prospective K3s server
-      ansible.builtin.include_tasks: preflight/new-server.yaml
-      when: foundation_preflight_mode == 'new_server'
+      when: foundation_installed and 'k3s_servers' in group_names

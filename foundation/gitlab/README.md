@@ -20,12 +20,10 @@ GitLab과 내장 Registry는 같은 Compose 컨테이너의 자원 한도를 공
 
 GitLab을 실행하는 노드의 K3s에서도 GitLab 상한과 OS 등 호스트 서비스에 필요한 자원을 고려해 kubelet의 `systemReserved`를 정합니다. 이 값은 Kubernetes 스케줄러가 Pod에 할당할 수 있는 `Allocatable`을 줄입니다. 프로젝트별 `ResourceQuota`는 각 Namespace의 Pod 사용 한도에 적용됩니다. [Kubernetes 노드 자원 예약](https://kubernetes.io/docs/tasks/administer-cluster/reserve-compute-resources/)
 
-예를 들어 GitLab에 CPU `2.0`과 메모리 `8g`를 배정하고, 호스트 서비스에 CPU `500m`과 메모리 `1Gi`가 필요하다고 측정했다면 아래와 같이 계산할 수 있습니다. 기존 예약과 퇴거 임계값도 고려해 실제 값을 정합니다. K3s v1.32 이상에서는 해당 노드의 `/var/lib/rancher/k3s/agent/etc/kubelet.conf.d/10-shared-host.conf` 같은 파일에 반영할 수 있습니다. [K3s kubelet 설정](https://docs.k3s.io/installation/configuration#kubelet-configuration-files)
+예를 들어 GitLab에 CPU `2.0`과 메모리 `8g`를 배정하고, 호스트 서비스에 CPU `500m`과 메모리 `1Gi`가 필요하다고 측정했다면 아래와 같이 계산할 수 있습니다. 기존 예약과 퇴거 임계값도 고려해 실제 값을 정합니다. 아래 값은 [기존 노드 자원 예약](../README.md#기존-노드-자원-예약)의 해당 호스트에 입력합니다. 별도 kubelet 파일에 중복 지정하지 않습니다. [K3s kubelet 설정](https://docs.k3s.io/installation/configuration#kubelet-configuration-files)
 
 ```yaml
-apiVersion: kubelet.config.k8s.io/v1beta1
-kind: KubeletConfiguration
-systemReserved:
+k3s_system_reserved:
   cpu: 2500m
   memory: 9Gi
 ```

@@ -1,0 +1,33 @@
+---
+# Copy to hosts.local.yaml. Use the Kubernetes node name as the inventory key.
+all:
+  vars:
+    foundation_k3s_version: "v1.37.3+k3s1"
+    foundation_min_disk_gib: 10
+    # Optional overrides for the resource_measurement role.
+    # resource_measurement_duration: 180
+    # resource_measurement_interval: 5
+    # resource_measurement_headroom_percent: 30
+    # Address reachable from workers, independent of the SSH address.
+    k3s_server_host: node-01.example.invalid
+  children:
+    k3s_servers:
+      hosts:
+        node-01:
+          ansible_host: node-01.example.invalid
+          ansible_port: 22
+          ansible_user: example-user
+          # When running on this server, replace the SSH settings above with:
+          # ansible_connection: local
+          # ansible_python_interpreter: "{{ ansible_playbook_python }}"
+          # Set both reservations per host after reviewing measurements.
+          # k3s_system_reserved: {cpu: "2", memory: "8Gi"}
+          # k3s_kube_reserved: {cpu: "500m", memory: "1Gi"}
+    # Omit this group until a worker is available.
+    k3s_agents:
+      hosts:
+        node-02:
+          ansible_host: node-02.example.invalid
+          ansible_user: example-user
+          # k3s_system_reserved: {cpu: "1", memory: "2Gi"}
+          # k3s_kube_reserved: {cpu: "500m", memory: "1Gi"}

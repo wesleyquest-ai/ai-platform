@@ -43,16 +43,6 @@
       {{ foundation_storage_path | default('/var/lib') }} has {{ disk_free_bytes }} free bytes.
       At least {{ disk_min_gib }} GiB is required by this preflight.
 
-- name: Read service inventory
-  ansible.builtin.service_facts:
-
-- name: Check for an existing standard K3s service
-  ansible.builtin.assert:
-    that:
-      - "'k3s.service' not in ansible_facts.services"
-      - "'k3s-agent.service' not in ansible_facts.services"
-    fail_msg: A K3s server or agent service exists. Review it before treating this host as a new server.
-
 - name: Look for a listener on the default Kubernetes API port
   ansible.builtin.command:
     argv: [ss, -H, -ltn, 'sport = :6443']
@@ -65,3 +55,20 @@
     that:
       - foundation_api_listener.stdout | trim == ''
     fail_msg: "TCP port 6443 is already in use: {{ foundation_api_listener.stdout }}"
+
+- name: Check for partial installations
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /usr/local/bin/k3s
+    - /etc/rancher/k3s
+    - /var/lib/rancher/k3s
+  register: foundation_paths
+
+- name: Require clean K3s installation paths
+  ansible.builtin.assert:
+    that: not item.stat.exists
+    fail_msg: "Existing installation state at {{ item.item }}. Review it before installing."
+  loop: "{{ foundation_paths.results }}"
+  loop_control:
+    label: "{{ item.item }}"

@@ -1,0 +1,6 @@
+---
+k3s_node_name: "{{ inventory_hostname }}"
+k3s_query_server: "{{ groups['k3s_servers'] | first }}"
+k3s_node_service: "{{ 'k3s' if 'k3s_servers' in group_names else 'k3s-agent' }}"
+k3s_kubelet_dir: /var/lib/rancher/k3s/agent/etc/kubelet.conf.d
+k3s_reservation_file: "{{ k3s_kubelet_dir }}/10-resource-reservation.conf"

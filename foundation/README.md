@@ -1,6 +1,8 @@
 # Foundation
 
-플랫폼의 기본 구성은 **K3s 클러스터 하나에 제어면 서버 한 대와 추가 워커**를 두는 방식입니다. 처음에는 서버 한 대에서 제어면과 워크로드를 실행하고, 장비가 준비되는 대로 같은 클러스터에 워커를 등록합니다. 현재 Foundation의 Ansible 설치 플레이북은 온라인 환경에서 첫 서버를 준비합니다. `preflight.yaml`은 기존 클러스터 조회와 새 서버 사전 점검을 읽기 전용으로 실행합니다.
+처음 설치할 때는 [Ansible 초기 구축 가이드](initial-setup.md)의 단계별 명령을 따라 진행합니다.
+
+플랫폼의 기본 구성은 **K3s 클러스터 하나에 제어면 서버 한 대와 추가 워커**를 두는 방식입니다. 처음에는 서버 한 대에서 제어면과 워크로드를 실행하고, 장비가 준비되는 대로 같은 클러스터에 워커를 등록합니다. 같은 인벤토리로 신규·기존 노드 점검, 온라인 첫 서버 설치, 워커 등록, 자원 측정과 예약을 관리합니다.
 
 같은 호스트에서 K3s 밖에 GitLab과 내장 Container Registry를 설치할 때는 [GitLab 구성](gitlab/README.md)을 사용합니다.
 
@@ -27,77 +29,65 @@
 - SSH 대상 노드에는 Ansible 모듈 실행용 Python 3.9–3.14가 필요합니다. 새 서버 예제는 systemd 기반 Linux 서버와 `iproute2`, GNU `df`를 기준으로 합니다.
 - 아래 명령은 `foundation/` 디렉터리에서 실행합니다.
 
-## 기존 K3s 클러스터
+## 공통 인벤토리
 
-K3s 서버 터미널에서 실행하면 점검 인벤토리의 `localhost`가 해당 서버를 가리킵니다. `-K`는 서버의 `sudo` 암호를 묻습니다. 서버에서 직접 실행할 때 IP나 SSH 정보는 필요 없습니다.
+[hosts.example.yaml](inventories/development/hosts.example.yaml)을 한 번만 복사합니다. 실제 주소와 사용자는 Git에서 제외되는 `hosts.local.yaml`에 작성하고 SSH 인증은 키 또는 SSH 에이전트를 사용합니다. 기존 개별 인벤토리의 접속 정보와 자원 예약값은 해당 노드 아래로 옮깁니다. 점검 모드는 서비스 상태로 판단하므로 `foundation_preflight_mode`는 필요 없습니다.
+
+```bash
+cp -n inventories/development/hosts.example.yaml inventories/development/hosts.local.yaml
+```
+
+- `k3s_servers`에는 제어면, `k3s_agents`에는 워커를 등록합니다. 워커가 없으면 워커 그룹 전체를 생략합니다. 한 인벤토리는 한 클러스터만 관리합니다.
+- 호스트 키는 실제 Kubernetes 노드명으로 지정합니다. 별칭이 필요하면 호스트에 `k3s_node_name`을 지정합니다. 새 노드는 해당 이름으로 설치됩니다. 각 노드의 이름과 machine ID가 고유해야 합니다.
+- `foundation_k3s_version`은 [릴리스](https://github.com/k3s-io/k3s/releases)의 정확한 태그입니다. 기존 서버에 워커를 추가하면 `sudo k3s --version`에서 확인한 서버 버전을 사용합니다.
+- `k3s_server_host`는 워커에서 제어면에 연결할 IPv4 주소 또는 DNS 이름입니다. SSH 접속 주소와 달라도 됩니다. 스킴이나 포트는 넣지 않습니다. 워커가 없으면 생략할 수 있습니다.
+- `-K`는 sudo 암호를 묻습니다. 암호 없는 sudo를 사용하면 생략합니다. `--limit`에는 인벤토리 호스트 키를 사용합니다.
+
+### 기존 단일 서버에서 직접 실행하는 예시
+
+`sudo k3s kubectl get nodes`에서 노드명이 `wesleyquest`인 경우 아래처럼 시작합니다. `local`은 Ansible을 실행하는 장비 자체를 가리키므로 서버 터미널에서 실행합니다. 기존 클러스터는 점검 후 [자원 측정](#노드별-자원-측정)으로 이동합니다.
+
+```yaml
+all:
+  children:
+    k3s_servers:
+      hosts:
+        wesleyquest:
+          ansible_connection: local
+          ansible_python_interpreter: "{{ ansible_playbook_python }}"
+```
+
+## 신규 및 기존 노드 사전 점검
 
 ```bash
 uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
-  -i inventories/development/cluster-check-local.yaml \
-  ansible/playbooks/preflight.yaml -K
+  -i inventories/development/hosts.local.yaml ansible/playbooks/preflight.yaml -K
 ```
 
-API 서버 버전, 등록 노드 수, IngressClass와 StorageClass 목록을 표시합니다. 노드가 없거나 하나라도 `Ready`가 아니면 실패합니다. 클래스 목록을 조회할 수 있어야 하며, 목록이 비어 있으면 공통 구성 설계에 참고할 결과로 표시합니다.
-
-## 신규 K3s 서버 사전 점검
-
-테스트 VM이나 승인된 테스트 서버를 준비한 뒤 예시 인벤토리를 복사하여 주소, 포트, SSH 사용자를 변경합니다. `foundation_storage_path`에는 데이터가 올라갈 파일시스템의 **이미 존재하는 디렉터리**를 지정합니다. 경로는 호스트의 여유 공간을 확인하는 데 사용합니다.
-
-```bash
-cp inventories/development/control-plane-ssh.example.yaml inventories/development/control-plane-ssh.local.yaml
-```
-
-```bash
-uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
-  -i inventories/development/control-plane-ssh.local.yaml \
-  ansible/playbooks/preflight.yaml
-```
-
-OS와 아키텍처, systemd, CPU와 RAM, 기본 네트워크 경로, 디스크 여유 공간, 표준 K3s 서비스 유무, TCP 6443 리스너를 확인합니다. RAM은 K3s 서버의 2 GB 기준에 대응해 OS가 보고하는 값 1900 MiB 이상을 확인합니다. 디스크 10 GiB는 초기 검증용 기본값이며 `foundation_min_disk_gib`로 지정할 수 있습니다. 이 점검은 단일 서버 후보 기준입니다. 클러스터 외부의 방화벽과 노드 간 연결성은 별도로 검증합니다. [K3s 요구사항](https://docs.k3s.io/installation/requirements)
-
-서버별 인벤토리는 Git에서 제외하는 `*.local.yaml`로 두고, 인증정보는 SSH 키나 SSH 에이전트로 관리합니다.
-
-첫 제어면 서버에서 직접 사전 점검할 때는 위 명령에 `-i inventories/development/control-plane-local.yaml`을 지정합니다.
+기존 제어면은 API 버전, 노드별 Ready 상태, IngressClass와 StorageClass를 조회합니다. 인벤토리 역할과 서비스가 다르거나 서비스가 정지된 경우 중단합니다. 새 노드에서는 Linux, systemd, 아키텍처, 2 vCPU, 1900 MiB RAM, 기본 경로, 디스크 여유 공간(기본 10 GiB), 기존 설치 흔적과 6443 포트 사용 여부를 확인합니다. 이 수치는 서버와 워커에 공통으로 적용하는 초기 운영 기준입니다. [K3s 네트워크 요구사항](https://docs.k3s.io/installation/requirements)에 따라 노드 간 연결도 확인합니다.
 
 ## 온라인 첫 서버 설치
 
-첫 제어면 서버의 터미널에서 [control-plane-local.yaml](inventories/development/control-plane-local.yaml)을 사용합니다. 이 인벤토리의 `localhost`는 명령을 실행하는 장비입니다. 이 절차는 제어면 서버 한 대를 설치하며, 이후 같은 클러스터에 워커를 추가할 수 있습니다.
-
-SSH로 설치할 때는 `control-plane-ssh.local.yaml`을 사용하고 `foundation_k3s_version`에 [K3s 릴리스](https://github.com/k3s-io/k3s/releases)의 정확한 태그를 `vX.Y.Z+k3sN` 형식으로 지정합니다. 두 방식 모두 대상 서버에서 `sudo` 권한과 `flock`(`util-linux`)이 필요하며, 대상 서버가 GitHub와 K3s가 사용하는 컨테이너 레지스트리에 접속할 수 있어야 합니다.
-
-설치 전에 같은 신규 서버 사전 점검을 실행합니다. K3s 기본 데이터 경로(`/var/lib/rancher/k3s`)를 사용하므로 `foundation_storage_path`는 `/var/lib`로 유지합니다. 배포 전에 기존 K3s 서비스나 표준 설치 경로가 감지되면 중단합니다. 실행 중 설치가 일부 진행된 상태에서 실패하면 대상 서버의 서비스와 파일 상태를 확인한 뒤 복구합니다.
-
-`--check`를 붙이면 대상 서버에 접속해 사전 점검만 실행합니다. 아래 명령은 K3s를 설치하고, 노드가 한 대 등록되어 `Ready`가 될 때까지 기다립니다. `sudo` 암호가 필요한 환경에서는 `-K`를 추가합니다.
+`k3s_servers`에 서버가 정확히 한 대 있을 때만 설치합니다. 워커가 같은 인벤토리에 있어도 설치 대상에 포함되지 않습니다. 설치와 워커 등록에는 sudo, flock, 기본 데이터 경로와 GitHub 및 이미지 레지스트리 접근이 필요합니다. 두 명령 모두 `--check`를 추가하면 설치 전 점검만 수행합니다.
 
 ```bash
-uv tool run --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
-  -i inventories/development/control-plane-local.yaml \
-  ansible/playbooks/install-k3s.yaml
+uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
+  -i inventories/development/hosts.local.yaml ansible/playbooks/install-k3s.yaml -K
 ```
 
-첫 서버가 `Ready`이면 플랫폼 구성요소를 배포할 수 있습니다. 나머지 장비가 준비되면 각 장비에서 워커 등록 절차를 실행합니다. 첫 서버는 계속 같은 클러스터의 제어면을 맡습니다.
+설치 후 해당 노드의 machine ID와 Ready를 확인합니다. 설치와 워커 등록 플레이북은 기존 노드도 동일하게 확인한 뒤 재설치와 업그레이드를 건너뜁니다. 설치 중 실패하면 서비스와 남은 파일을 먼저 확인합니다. 기존 데이터를 자동 삭제하지 않습니다.
 
 ## 온라인 워커 등록
 
-기존 제어면에서 `sudo k3s --version`으로 버전을 확인합니다. 워커 등록에는 가능하면 서버에서 별도로 설정한 agent 토큰을 사용합니다. 기본 데이터 경로에서 `/var/lib/rancher/k3s/server/agent-token`은 등록 토큰을 가리키며, 별도 agent 토큰을 설정하지 않은 서버에서는 이 경로가 서버 토큰에 연결됩니다. 토큰은 Git에 저장하지 않습니다. [K3s 토큰 유형](https://docs.k3s.io/cli/token#agent)
-
-새 워커에서 제어면 HTTPS 주소, 동일한 K3s 버전, 등록 토큰을 입력합니다. 여러 워커를 추가할 때는 각 노드에 고유한 호스트 이름을 지정하고 같은 절차를 실행합니다. [K3s 워커 등록](https://docs.k3s.io/quick-start#install-script)
+제어면이 Ready이면 같은 인벤토리에 워커를 추가합니다. 첫 서버 또는 `k3s_query_server`로 지정한 서버에 Ansible이 접속할 수 있어야 합니다. 예시는 새 워커 한 대만 대상으로 합니다. 모든 워커를 순차 처리하려면 `--limit node-02`를 생략합니다.
 
 ```bash
-(
-  set -euo pipefail
-  read -r -p '제어면 주소 (https://호스트:6443) ' k3s_server_url
-  read -r -p 'K3s 버전 (vX.Y.Z+k3sN) ' k3s_version
-  read -rs -p '워커 등록 토큰 ' k3s_join_token
-  printf '\n'
-  test -n "$k3s_server_url" && test -n "$k3s_version" && test -n "$k3s_join_token" || exit 1
-  curl -fsSL https://get.k3s.io | sudo env \
-    INSTALL_K3S_VERSION="$k3s_version" K3S_URL="$k3s_server_url" \
-    K3S_TOKEN="$k3s_join_token" sh -s - agent
-)
+uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
+  -i inventories/development/hosts.local.yaml ansible/playbooks/join-agents.yaml \
+  --limit node-02 -K
 ```
 
-제어면에서 `sudo k3s kubectl get nodes -o wide`를 실행해 새 워커가 `Ready`인지 확인합니다. 이 등록 절차는 현재 Ansible 설치 플레이북과 별도로 실행합니다.
+워커에서 제어면 TCP 6443 연결을 확인하고 서버 버전과 노드 중복 여부를 검사합니다. 실제 등록 시에만 서버의 `/var/lib/rancher/k3s/server/agent-token`에서 CA 해시가 포함된 토큰을 읽어 워커의 `/etc/rancher/k3s/agent-token`에 root 전용으로 저장합니다. [K3s 에이전트](https://docs.k3s.io/cli/agent)는 이 파일을 재시작 시에도 사용합니다. 별도 [agent 토큰](https://docs.k3s.io/cli/token#agent)을 설정하지 않으면 서버 토큰과 동일하므로 워커 접근 권한을 제한하고 가능하면 전용 토큰을 사용합니다. 토큰 교체 시 워커의 파일도 갱신해야 합니다.
 
 ## 제어면 고가용성 설치
 
@@ -105,10 +95,75 @@ uv tool run --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
 
 ## 오프라인 설치
 
-외부 접근이 가능한 준비 장비에서 설치 스크립트와 노드별 아키텍처에 맞는 K3s 바이너리, 같은 릴리스의 기본 이미지 번들과 체크섬을 확보합니다. 체크섬을 검증한 뒤 반입합니다. 사내 Registry로 기본 이미지를 제공하는 경우 [K3s 사설 Registry 설정](https://docs.k3s.io/installation/private-registry)을 사용합니다. [K3s Air-Gap 설치](https://docs.k3s.io/installation/airgap)
+외부 접근이 가능한 준비 장비에서 설치 스크립트와 노드별 아키텍처에 맞는 K3s 바이너리, 같은 릴리스의 기본 이미지 번들과 체크섬을 확보합니다. 체크섬을 검증한 뒤 반입합니다. 내부 Registry로 기본 이미지를 제공하는 경우 [K3s 사설 Registry 설정](https://docs.k3s.io/installation/private-registry)을 사용합니다. [K3s Air-Gap 설치](https://docs.k3s.io/installation/airgap)
 
 1. 각 노드에 실행 가능한 K3s 바이너리를 `/usr/local/bin/k3s`로 두고, 이미지 번들을 쓰는 경우 `/var/lib/rancher/k3s/agent/images/`에 둡니다.
 2. 첫 서버는 반입한 설치 스크립트를 `sudo env INSTALL_K3S_SKIP_DOWNLOAD=true sh ./install.sh server`로 실행합니다. 워커는 `K3S_URL`과 `K3S_TOKEN`을 넘겨 `agent`로 실행합니다. HA 서버는 같은 반입 절차와 HA 서버 설치 옵션을 함께 사용합니다.
-3. 제어면에서 노드가 `Ready`이고 기본 Pod가 시작됐는지 확인합니다. 플랫폼 배포에 사용할 Git 저장소, Helm 차트, Argo CD·Grafana 등 서비스 이미지도 사내에서 접근 가능한 위치에 별도로 준비합니다.
+3. 제어면에서 노드가 `Ready`이고 기본 Pod가 시작됐는지 확인합니다. 플랫폼 배포에 사용할 Git 저장소, Helm 차트, Argo CD·Grafana 등 서비스 이미지도 배포 환경에서 접근 가능한 위치에 별도로 준비합니다.
 
 현재 Ansible 설치 플레이북은 인터넷에서 설치 스크립트를 받습니다. 오프라인 환경에서는 위의 반입 절차를 사용하며, Ansible까지 오프라인에서 실행할 경우 관리 장비의 Python·Ansible 실행 환경도 미리 준비합니다.
+
+## 기존 노드 자원 예약
+
+[노드 인벤토리 예시](inventories/development/hosts.example.yaml)를 복사하고 각 노드에서 측정한 피크 사용량과 여유분을 기준으로 값을 정합니다. 예시 값은 권장치가 아닙니다.
+
+- `k3s_system_reserved`에 OS와 호스트에서 실행하는 GitLab 등 서비스의 예산을 합산합니다. 해당 서비스의 실행 한도도 별도로 설정합니다.
+- `k3s_kube_reserved`에는 kubelet과 컨테이너 런타임 등 Kubernetes 데몬의 예산을 지정합니다. CPU는 코어 또는 m 단위, 메모리는 정수 Mi 또는 Gi 단위로 작성합니다. 예약하지 않는 항목은 "0"으로 지정합니다.
+- [K3s v1.32 이상](https://docs.k3s.io/installation/configuration#kubelet-configuration-files), systemd, 기본 kubelet 설정 디렉터리가 필요합니다. 기존 수동 예약이나 kubelet 인자는 먼저 확인하고 중복 설정을 피합니다. 관리 파일이 없는데 이미 예약된 경우 적용을 중단합니다.
+- 첫 서버 또는 `k3s_query_server`가 관리자 권한으로 Node와 kubelet configz를 조회합니다.
+
+### 노드별 자원 측정
+
+실제 노드에 SSH로 연결하거나 해당 호스트에서 직접 실행합니다. 컨테이너 내부에서는 호스트의 cgroup이 보이지 않을 수 있습니다. 공통 인벤토리의 접속 정보와 그룹만 사용하며 예약값은 읽지 않습니다.
+
+```bash
+uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
+  -i inventories/development/hosts.local.yaml ansible/playbooks/measure-resources.yaml -K
+```
+
+[resource_measurement Role 기본값](ansible/roles/resource_measurement/defaults/main.yaml)은 노드당 600초, 간격 5초, 여유율 30%입니다. 환경별로 바꾸려면 `hosts.local.yaml`의 기존 `all.vars`에 필요한 항목만 추가합니다. 아래 예시는 3분 동안 36개 구간을 측정합니다.
+
+```yaml
+all:
+  vars:
+    resource_measurement_duration: 180
+    resource_measurement_interval: 5
+    resource_measurement_headroom_percent: 30
+```
+
+같은 변수는 실행 옵션 `-e`, 개별 호스트, 노드 그룹, `all.vars`, Role 기본값 순으로 우선합니다. `--check`를 붙이면 실제 측정 없이 노드별 적용값을 확인할 수 있습니다. 기존 `measurement_duration`, `measurement_interval`, `measurement_headroom_percent`는 해당 새 변수가 지정되지 않은 경우에만 사용합니다. 인벤토리에 새 이름을 쓰면 실행 옵션에도 새 이름을 사용합니다.
+
+서버와 워커를 Ansible의 병렬 실행 수 범위에서 동시에 측정합니다. 노드 수만큼 측정 시간이 길어지면 `--forks`를 조정합니다. 한 노드에서 실행을 시험하려면 `--limit wesleyquest -e resource_measurement_duration=30 -e resource_measurement_interval=5`를 추가합니다. 간격은 5초 이상, 측정 시간은 간격의 배수이며 최대 86400초입니다.
+
+| 항목 | 측정 기준 |
+|---|---|
+| host | /proc/stat의 idle·iowait 제외 사용 코어 수, MemTotal − MemAvailable |
+| docker | [docker stats](https://docs.docker.com/reference/cli/docker/container/stats/) 순간값의 컨테이너 합계. CLI가 없으면 미측정 |
+| pods | kubepods.slice 또는 kubepods 하위 전체 |
+| k3s | system.slice 아래 해당 k3s.service 또는 k3s-agent.service의 하위 프로세스 |
+| system_estimate | 구간별로 호스트에서 pods와 k3s를 뺀 값과 Docker 사용량 중 큰 값 |
+| swap_gib | 호스트의 사용 중인 스왑 용량 |
+
+CPU 단위는 코어, 메모리는 GiB입니다. 각 항목에 평균, P95(오름차순에서 95% 순위 올림), 최대를 표시합니다. [cgroup](https://docs.kernel.org/admin-guide/cgroup-v2.html) v1·v2의 누적 CPU 시간 변화량과 비활성 파일 캐시를 제외한 메모리를 사용합니다. 호스트와 Docker의 캐시 집계 방식, CPU 측정 구간이 다르므로 시스템 사용량은 근삿값입니다. Docker는 호스트 사용량에 포함되며 두 값을 더하지 않습니다.
+
+`estimates`는 system_estimate와 k3s 각각의 최대값에 기본 30%를 더하고 CPU는 100m, 메모리는 256Mi 단위로 올린 검토용 후보입니다. 여유율은 이 프로젝트에서 정한 초기값으로 `-e resource_measurement_headroom_percent=40`처럼 0~100 범위에서 조정합니다. cgroup 표본이 누락되거나 설치된 Docker CLI의 조회가 실패하거나 합계가 노드 용량 이상이면 후보를 생략합니다. `null`은 미측정 또는 계산 보류를 의미합니다.
+
+노드마다 대표적인 작업 시간에 실행하고 결과를 Prometheus 장기 추세, 호스트 서비스 상한, 배치 실행 시점과 대조합니다. 측정 결과는 콘솔에 출력하며 인벤토리나 K3s 설정을 자동으로 수정하지 않습니다.
+
+### 예약값 검토 및 적용
+
+검토한 값을 각 호스트의 `k3s_system_reserved`와 `k3s_kube_reserved`에 입력합니다. 복사한 예시 수치가 남아 있지 않은지 확인합니다.
+
+먼저 변경 없이 점검합니다. 결과의 CPU는 mCPU, 메모리는 바이트입니다. 현재 Allocatable에 기존 예약을 더하고 새 예약을 빼서 퇴거 여유분을 유지합니다. 예상치가 기존 Pod 요청 합계보다 작거나 0 이하면 중단합니다.
+
+```bash
+uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
+  -i inventories/development/hosts.local.yaml ansible/playbooks/configure-nodes.yaml \
+  --check --diff -K
+```
+
+점검 후 유지보수 시간에만 `--check --diff`를 제거합니다. 처음에는 `--limit wesleyquest`처럼 인벤토리 호스트 한 대로 제한합니다. 자동 cordon이나 drain은 수행하지 않습니다. 점검 이후 새 Pod가 배치될 수 있고 단일 서버 재시작 중에는 API가 중단될 수 있습니다.
+
+노드별로 점검하고 `/var/lib/rancher/k3s/agent/etc/kubelet.conf.d/10-resource-reservation.conf`가 바뀌면 기존 파일을 백업하고 k3s 또는 k3s-agent를 재시작합니다. Ready, 유효 예약값과 실제 Allocatable을 확인한 뒤 다음 노드로 진행합니다. 재시작이나 검증 실패 시 해당 노드의 파일 복원과 재시작을 시도하고 중단합니다. 앞서 완료된 노드는 유지됩니다. 실패 시 서비스 상태와 `sudo k3s kubectl describe node <노드명>`을 확인합니다.
+
+[노드 자원 예약](https://kubernetes.io/docs/tasks/administer-cluster/reserve-compute-resources/)은 Pod 배치 예산을 조정합니다. 호스트 프로세스에 전용 CPU를 지정하거나 프로젝트별 ResourceQuota를 자동으로 변경하지 않습니다.

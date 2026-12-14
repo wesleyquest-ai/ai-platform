@@ -1,0 +1,52 @@
+---
+- name: Validate worker registration address
+  ansible.builtin.assert:
+    that:
+      - k3s_server_host | default('') is match('^[a-zA-Z0-9][a-zA-Z0-9.-]*\Z')
+    fail_msg: Set k3s_server_host to the server IPv4 address or DNS name reachable by workers.
+
+- name: Check the API port from the worker
+  ansible.builtin.wait_for:
+    host: "{{ k3s_server_host }}"
+    port: 6443
+    timeout: 10
+  check_mode: false
+
+- name: Read control plane release
+  ansible.builtin.command:
+    argv: [k3s, kubectl, '--request-timeout=10s', version, -o, json]
+  delegate_to: "{{ foundation_server }}"
+  register: foundation_api_version
+  check_mode: false
+  changed_when: false
+
+- name: Read existing registrations
+  ansible.builtin.command:
+    argv: [k3s, kubectl, '--request-timeout=10s', get, nodes, -o, json]
+  delegate_to: "{{ foundation_server }}"
+  register: foundation_members
+  check_mode: false
+  changed_when: false
+
+- name: Prevent version mismatch, duplicate node names and cloned machine IDs
+  vars:
+    members: "{{ (foundation_members.stdout | from_json)['items'] }}"
+  ansible.builtin.assert:
+    that:
+      - (foundation_api_version.stdout | from_json).serverVersion.gitVersion == foundation_k3s_version
+      - foundation_node not in members | map(attribute='metadata.name') | list
+      - (foundation_identity.content | b64decode | trim) not in members | map(attribute='status.nodeInfo.machineID') | list
+
+- name: Read the secure join token only for a new worker
+  ansible.builtin.slurp:
+    src: /var/lib/rancher/k3s/server/agent-token
+  delegate_to: "{{ foundation_server }}"
+  register: foundation_join
+  no_log: true
+  when: not ansible_check_mode
+
+- name: Require a CA-pinned K3s token
+  ansible.builtin.assert:
+    that: (foundation_join.content | b64decode | trim) is match('^K10[0-9a-fA-F]{64}::.+')
+  no_log: true
+  when: not ansible_check_mode

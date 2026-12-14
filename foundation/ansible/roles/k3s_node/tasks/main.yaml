@@ -1,0 +1,126 @@
+---
+- name: Require a server for API queries and explicit budgets for this host
+  ansible.builtin.assert:
+    that:
+      - groups.get('k3s_servers', []) | length > 0
+      - k3s_query_server in groups['k3s_servers']
+      - ('k3s_servers' in group_names) != ('k3s_agents' in group_names)
+      - k3s_system_reserved is mapping
+      - k3s_kube_reserved is mapping
+      - k3s_node_name is match('^[a-z0-9][a-z0-9.-]*$')
+
+- name: Read local machine identity
+  ansible.builtin.slurp:
+    src: /etc/machine-id
+  register: k3s_machine
+  no_log: true
+
+- name: Check running service
+  ansible.builtin.command:
+    argv: [systemctl, is-active, "{{ k3s_node_service }}"]
+  check_mode: false
+  changed_when: false
+
+- name: Inspect K3s drop-in locations
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ k3s_kubelet_dir }}"
+    - "{{ k3s_reservation_file }}"
+  register: k3s_locations
+
+- name: Require an existing drop-in directory and a regular file if present
+  ansible.builtin.assert:
+    that:
+      - k3s_locations.results[0].stat.isdir | default(false)
+      - not k3s_locations.results[1].stat.exists or k3s_locations.results[1].stat.isreg
+
+- name: Read existing drop-in before replacing it
+  ansible.builtin.slurp:
+    src: "{{ k3s_reservation_file }}"
+  when: k3s_locations.results[1].stat.exists
+  register: k3s_existing
+
+- name: Protect manually managed configuration
+  ansible.builtin.assert:
+    that:
+      - (k3s_existing.content | b64decode).startswith('# Managed by Foundation k3s_node')
+  when: k3s_locations.results[1].stat.exists
+
+- name: Check live reservations, scheduled requests and projected allocatable
+  delegate_to: "{{ k3s_query_server }}"
+  k3s_node_budget:
+    node: "{{ k3s_node_name }}"
+    machine: "{{ k3s_machine.content | b64decode | trim }}"
+    system: "{{ k3s_system_reserved }}"
+    kube: "{{ k3s_kube_reserved }}"
+  register: k3s_plan
+
+- name: Prevent taking ownership of existing reservations
+  ansible.builtin.assert:
+    that:
+      - k3s_locations.results[1].stat.exists or (k3s_plan.budget.current.values() | map("dict2items") | flatten | map(attribute="value") | sum == 0)
+    fail_msg: Review existing kubelet reservations before migrating to Foundation.
+
+- name: Report this node's CPU and memory budget
+  ansible.builtin.debug:
+    var: k3s_plan.budget
+
+- name: Write the reservation drop-in with a backup outside the loaded .conf suffix
+  ansible.builtin.template:
+    src: resource-reservation.conf.j2
+    dest: "{{ k3s_reservation_file }}"
+    mode: '0644'
+    owner: root
+    group: root
+    backup: true
+  register: k3s_written
+
+- name: Check effective reservations on unchanged nodes
+  ansible.builtin.assert:
+    that: k3s_written.changed or k3s_plan.budget.current == k3s_plan.budget.desired
+    fail_msg: Check for conflicting kubelet options or a pending restart.
+
+- name: Restart only changed nodes and wait before continuing
+  when: not ansible_check_mode and k3s_written.changed
+  block:
+    - name: Restart the node service
+      ansible.builtin.systemd_service:
+        name: "{{ k3s_node_service }}"
+        state: restarted
+
+    - name: Verify effective settings, readiness and reported allocatable
+      delegate_to: "{{ k3s_query_server }}"
+      k3s_node_budget:
+        node: "{{ k3s_node_name }}"
+        machine: "{{ k3s_machine.content | b64decode | trim }}"
+        system: "{{ k3s_system_reserved }}"
+        kube: "{{ k3s_kube_reserved }}"
+        expected: "{{ k3s_plan.budget.projected }}"
+      register: k3s_verified
+      retries: 24
+      delay: 5
+      until: k3s_verified is succeeded
+  rescue:
+    - name: Restore the previous drop-in
+      ansible.builtin.copy:
+        src: "{{ k3s_written.backup_file }}"
+        remote_src: true
+        dest: "{{ k3s_reservation_file }}"
+        mode: preserve
+      when: k3s_written.backup_file is defined
+
+    - name: Remove only a newly created drop-in
+      ansible.builtin.file:
+        path: "{{ k3s_reservation_file }}"
+        state: absent
+      when: not k3s_locations.results[1].stat.exists
+
+    - name: Restart using the original configuration
+      ansible.builtin.systemd_service:
+        name: "{{ k3s_node_service }}"
+        state: restarted
+
+    - name: Stop the rollout after rollback
+      ansible.builtin.fail:
+        msg: "Reservation verification failed on {{ k3s_node_name }}. Check the restored service and node."

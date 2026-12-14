@@ -1,0 +1,10 @@
+---
+- name: Register workers one at a time
+  hosts: k3s_agents
+  serial: 1
+  any_errors_fatal: true
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Check worker and register it if new
+      ansible.builtin.import_tasks: installation/node.yaml

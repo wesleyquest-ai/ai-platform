@@ -1,0 +1,5 @@
+---
+# Fall back to the original CLI names when no role-prefixed variable is set.
+resource_measurement_duration: "{{ measurement_duration | default(600) }}"
+resource_measurement_interval: "{{ measurement_interval | default(5) }}"
+resource_measurement_headroom_percent: "{{ measurement_headroom_percent | default(30) }}"

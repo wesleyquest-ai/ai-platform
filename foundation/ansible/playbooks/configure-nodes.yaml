@@ -1,0 +1,9 @@
+---
+- name: Configure resource reservations on existing K3s nodes
+  hosts: k3s_servers:k3s_agents
+  gather_facts: false
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  roles:
+    - role: ../roles/k3s_node

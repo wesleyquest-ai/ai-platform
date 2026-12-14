@@ -1,0 +1,65 @@
+---
+- name: Download and run the K3s installer
+  when: not ansible_check_mode
+  block:
+    - name: Create a private temporary file for the installer
+      ansible.builtin.tempfile:
+        state: file
+        prefix: foundation-k3s-
+      register: foundation_k3s_installer
+
+    - name: Download the installer from the requested K3s release
+      ansible.builtin.get_url:
+        url: "https://raw.githubusercontent.com/k3s-io/k3s/{{ foundation_k3s_version | urlencode }}/install.sh"
+        dest: "{{ foundation_k3s_installer.path }}"
+        mode: '0600'
+        force: true
+
+    - name: Install the selected K3s role under a host-local lock
+      ansible.builtin.command:
+        argv:
+          - flock
+          - --nonblock
+          - --close
+          - /run/lock/foundation-k3s-install.lock
+          - /bin/sh
+          - -eu
+          - -c
+          - |
+            for path in /usr/local/bin/k3s /etc/rancher/k3s /var/lib/rancher/k3s; do
+              if [ -e "$path" ] || [ -L "$path" ]; then
+                printf 'Existing K3s installation state at %s; review it before installing.\n' "$path" >&2
+                exit 1
+              fi
+            done
+            if [ "$INSTALL_K3S_EXEC" = agent ]; then
+              umask 077
+              mkdir -p /etc/rancher/k3s
+              cat > "$K3S_TOKEN_FILE"
+            fi
+            exec /bin/sh "$1"
+          - foundation-k3s-install
+          - "{{ foundation_k3s_installer.path }}"
+        stdin: "{{ (foundation_join.content | b64decode | trim) if foundation_agent else omit }}"
+      no_log: "{{ foundation_agent }}"
+      environment: "{{ install_env | combine(role_env) }}"
+      vars:
+        role_env: "{{ worker_env if foundation_agent else server_env }}"
+        server_env:
+          K3S_KUBECONFIG_MODE: '0600'
+        worker_env:
+          K3S_URL: "https://{{ k3s_server_host }}:6443"
+          K3S_TOKEN_FILE: /etc/rancher/k3s/agent-token
+        install_env:
+          INSTALL_K3S_VERSION: "{{ foundation_k3s_version }}"
+          INSTALL_K3S_EXEC: "{{ 'agent' if foundation_agent else 'server' }}"
+          K3S_NODE_NAME: "{{ foundation_node }}"
+          INSTALL_K3S_BIN_DIR: /usr/local/bin
+          INSTALL_K3S_SYMLINK: skip
+
+  always:
+    - name: Remove the temporary K3s installer
+      ansible.builtin.file:
+        path: "{{ foundation_k3s_installer.path }}"
+        state: absent
+      when: foundation_k3s_installer.path is defined
