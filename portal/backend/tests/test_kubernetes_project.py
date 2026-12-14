@@ -67,6 +67,8 @@ async def test_live_project_detail_uses_its_namespace(monkeypatch, namespace):
             "pods": [
                 {
                     "name": "worker",
+                    "restarts": 0,
+                    "created_at": None,
                     "phase": "Pending",
                     "ready": 0,
                     "total": 1,
@@ -183,3 +185,88 @@ async def test_project_list_and_detail_share_pod_status(monkeypatch, phase, read
     assert len(listing["items"]) == 1
     assert listing["items"][0]["pod_count"] == 1
     assert listing["items"][0]["status"] == detail["status"] == expected
+
+
+async def test_development_inventory_scoped_to_project(monkeypatch):
+    api = Mock()
+    monkeypatch.setattr(kubernetes.config, "load_kube_config", Mock())
+    for name in ("CoreV1Api", "AppsV1Api", "BatchV1Api"):
+        monkeypatch.setattr(kubernetes.client, name, lambda _: api)
+    reads = [
+        "deployment",
+        "stateful_set",
+        "daemon_set",
+        "job",
+        "cron_job",
+        "persistent_volume_claim",
+        "event",
+    ]
+    for name in reads:
+        page = getattr(api, "list_namespaced_" + name).return_value
+        page.items = []
+        page.metadata._continue = None
+    async with live_client() as portal:
+        for section in ("workloads", "storage", "events"):
+            response = await portal.get(f"/api/v1/projects/project-a/inventory/{section}")
+            assert response.json() == []
+        assert (await portal.get("/api/v1/projects/project-a/history?window=90d")).status_code == 422
+        assert (await portal.get("/api/v1/projects/project-a/history")).status_code == 503
+        assert (await portal.get("/api/v1/projects/default/inventory/events")).status_code == 404
+    for name in reads:
+        assert getattr(api, "list_namespaced_" + name).call_args.kwargs["namespace"] == "project-a"
+
+
+def test_quota_reconciliation(monkeypatch):
+    from contextlib import nullcontext
+
+    api = Mock()
+    monkeypatch.setattr(kubernetes, "_core_api", lambda *_: nullcontext(api))
+    page = api.list_namespaced_resource_quota.return_value
+    page.items = []
+    page.metadata._continue = None
+
+    def check(target):
+        return kubernetes.quota_status("project-a", "in-cluster", None, target)
+
+    expected = {"limits.memory": "1Gi", "pods": "10"}
+    assert check(expected) == "Provisioning"
+    observed = {"limits.memory": "1024Mi", "pods": "5"}
+    page.items = [
+        client.V1ResourceQuota(
+            metadata=client.V1ObjectMeta(name="project-capacity"),
+            status=client.V1ResourceQuotaStatus(hard=observed),
+        )
+    ]
+    assert check(expected) == "Updating"
+    page.items[0].status.hard["pods"] = "10"
+    assert check(expected) == "Active"
+    assert check(None) == "Retiring"
+    page.items[0].status.hard["pods"] = "0"
+    occupied = Mock(return_value=True)
+    monkeypatch.setattr(kubernetes, "has_project_data", occupied)
+    assert check(None) == "Needs attention"
+    occupied.return_value = False
+    assert check(None) == "Archived"
+
+
+def test_archive_blocks_suspended_cronjobs(monkeypatch):
+    from contextlib import nullcontext
+
+    api = Mock()
+    monkeypatch.setattr(kubernetes, "_core_api", lambda *_: nullcontext(api))
+    for name in ("AppsV1Api", "BatchV1Api"):
+        monkeypatch.setattr(kubernetes.client, name, lambda _: api)
+    for kind in (
+        "pod",
+        "persistent_volume_claim",
+        "deployment",
+        "stateful_set",
+        "replica_set",
+        "daemon_set",
+        "job",
+        "cron_job",
+    ):
+        getattr(api, "list_namespaced_" + kind).return_value.items = []
+    assert not kubernetes.has_project_data("project-a", "in-cluster", None)
+    api.list_namespaced_cron_job.return_value.items = [Mock()]
+    assert kubernetes.has_project_data("project-a", "in-cluster", None)

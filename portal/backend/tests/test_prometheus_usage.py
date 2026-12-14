@@ -84,3 +84,40 @@ async def test_usage_endpoint_requires_an_allowed_live_namespace(monkeypatch):
         if expected == 200:
             assert response.json()["cpu_cores"] == {"status": "not_configured", "value": None}
     read_usage.assert_awaited_once_with(None, "project-a")
+
+
+@pytest.mark.parametrize("window", ["1h", "6h", "24h", "7d"])
+async def test_range_has_bounded_steps_and_missing_samples(monkeypatch, window):
+    async def get(client, url, *, params):
+        assert url == "api/v1/query_range"
+        assert 'namespace="project-a"' in params["query"]
+        assert params["end"] - params["start"] == prometheus.WINDOWS[window][0]
+        result = []
+        if "container_cpu" in params["query"]:
+            result = [{"values": [[params["start"], "0"], [params["end"], "0.5"]]}]
+        return httpx.Response(
+            200,
+            request=httpx.Request("GET", "http://prometheus.test"),
+            json={"status": "success", "data": {"resultType": "matrix", "result": result}},
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", get)
+    points = await prometheus.read_history(HttpUrl("http://prometheus.test"), "project-a", window)
+    assert len(points) <= 169
+    assert points[0].cpu == 0 and points[1].cpu is None
+    assert points[-1].cpu == 0.5 and points[-1].memory is None
+
+
+async def test_pod_metrics_merge_by_name(monkeypatch):
+    async def get(client, url, *, params):
+        assert 'namespace="project-b"' in params["query"]
+        assert "sum by (pod)" in params["query"]
+        pod = "worker" if "container_cpu" in params["query"] else "batch"
+        response = prom_response([{"metric": {"pod": pod}, "value": [1, "2"]}])
+        response.request = httpx.Request("GET", "http://prometheus.test")
+        return response
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", get)
+    result = await prometheus.read_pod_metrics(HttpUrl("http://prometheus.test"), "project-b")
+    assert result["worker"].cpu == 2 and result["worker"].memory is None
+    assert result["batch"].cpu is None and result["batch"].memory == 2

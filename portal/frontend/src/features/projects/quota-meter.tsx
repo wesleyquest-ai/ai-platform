@@ -1,0 +1,26 @@
+import { percentage } from "../infrastructure/utilization"
+
+const scales: Record<string, number> = {
+  n: 1e-9, u: 1e-6, m: 1e-3, k: 1e3, M: 1e6, G: 1e9, T: 1e12, P: 1e15, E: 1e18,
+  Ki: 1024, Mi: 1024 ** 2, Gi: 1024 ** 3, Ti: 1024 ** 4, Pi: 1024 ** 5, Ei: 1024 ** 6,
+}
+
+export function quantity(raw?: string | null) {
+  const match = raw?.match(/^(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)([a-zA-Z]*)$/)
+  if (!match) return null
+  const value = Number(match[1]) * (match[2] ? scales[match[2]] : 1)
+  return Number.isFinite(value) ? value : null
+}
+
+export function QuotaMeter({ label, resource, used, hard }: {
+  label: string; resource: string; used: number | null; hard: number | null
+}) {
+  if (used === null || hard === null || hard <= 0) return null
+  const percent = used / hard * 100
+  return <div className="flex items-center gap-3 text-xs font-medium tabular-nums">
+    <progress className="capacity-progress min-w-0 flex-1" aria-label={label}
+      style={{ color: resource === "pods" ? "var(--primary)" : resource === "cpu" ? "var(--chart-cpu)" : "var(--chart-memory)" }}
+      max={100} value={Math.min(percent, 100)} aria-valuetext={percentage(percent)} />
+    <span>{percentage(percent)}</span>
+  </div>
+}

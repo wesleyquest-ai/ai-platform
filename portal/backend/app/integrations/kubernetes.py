@@ -20,7 +20,7 @@ from ..schemas import (
 logger = logging.getLogger(__name__)
 
 KubernetesMode = Literal["demo", "kubeconfig", "in-cluster"]
-_QUOTA_KEYS = ("requests.cpu", "requests.memory", "limits.cpu", "limits.memory", "cpu", "memory")
+_QUOTA_KEYS = ("requests.cpu", "requests.memory", "limits.cpu", "limits.memory", "cpu", "memory", "pods")
 _TIMEOUT = (3, 10)
 
 
@@ -61,6 +61,8 @@ def _pod(resource: client.V1Pod) -> Pod:
         condition.type == "Ready" and condition.status == "True" for condition in status.conditions or []
     )
     return Pod(
+        restarts=sum(c.restart_count or 0 for c in states),
+        created_at=resource.metadata.creation_timestamp,
         name=resource.metadata.name,
         phase=status.phase or "Unknown",
         ready=sum(container.ready for container in containers),
@@ -163,3 +165,120 @@ def read_project(namespace: str, mode: KubernetesMode, kubeconfig: str | None) -
         pods=sorted(pods, key=lambda pod: pod.name),
         quotas=sorted((quota for quota in quotas if quota.entries), key=lambda quota: quota.name),
     )
+
+
+def has_project_data(namespace: str, mode: KubernetesMode, kubeconfig: str | None) -> bool:
+    """Never retire a namespace that still contains Pods or volume claims."""
+    with _core_api(mode, kubeconfig) as api:
+        for read in (api.list_namespaced_pod, api.list_namespaced_persistent_volume_claim):
+            if read(namespace=namespace, limit=1, _request_timeout=_TIMEOUT).items:
+                return True
+        apps = client.AppsV1Api(api.api_client)
+        batch = client.BatchV1Api(api.api_client)
+        for read in (
+            apps.list_namespaced_deployment,
+            apps.list_namespaced_stateful_set,
+            apps.list_namespaced_daemon_set,
+            apps.list_namespaced_replica_set,
+            batch.list_namespaced_job,
+            batch.list_namespaced_cron_job,
+        ):
+            if read(namespace=namespace, limit=1, _request_timeout=_TIMEOUT).items:
+                return True
+    return False
+
+
+def quota_status(
+    namespace: str, mode: KubernetesMode, kubeconfig: str | None, expected: dict[str, str] | None
+) -> str:
+    from kubernetes.utils.quantity import parse_quantity
+
+    with _core_api(mode, kubeconfig) as api:
+        quota = next(
+            (
+                q
+                for q in _pages(api.list_namespaced_resource_quota, namespace)
+                if q.metadata.name == "project-capacity"
+            ),
+            None,
+        )
+        if not quota or not quota.status or not quota.status.hard:
+            return "Provisioning" if expected else "Unavailable"
+        observed = quota.status.hard
+        if expected is None:
+            if observed.get("pods") != "0":
+                return "Retiring"
+            if has_project_data(namespace, mode, kubeconfig):
+                return "Needs attention"
+            return "Archived"
+        if not all(
+            k in observed and parse_quantity(observed[k]) == parse_quantity(v) for k, v in expected.items()
+        ):
+            return "Updating"
+        return "Active"
+
+
+def read_inventory(
+    namespace: str, mode: KubernetesMode, kubeconfig: str | None, section: str
+) -> list[dict[str, str]]:
+    with _core_api(mode, kubeconfig) as api:
+        if section == "storage":
+            return [
+                {
+                    "name": p.metadata.name,
+                    "status": p.status.phase or "Unknown",
+                    "storage_class": p.spec.storage_class_name or "—",
+                    "capacity": (p.status.capacity or {}).get("storage", "—"),
+                }
+                for p in _pages(api.list_namespaced_persistent_volume_claim, namespace)
+            ]
+        if section == "events":
+            rows = []
+            for e in _pages(api.list_namespaced_event, namespace):
+                stamp = (
+                    (e.series and e.series.last_observed_time)
+                    or e.last_timestamp
+                    or e.event_time
+                    or e.metadata.creation_timestamp
+                )
+                rows.append(
+                    {
+                        "time": stamp.isoformat() if stamp else "",
+                        "type": e.type or "Unknown",
+                        "object": f"{e.involved_object.kind}/{e.involved_object.name}",
+                        "reason": e.reason or "—",
+                    }
+                )
+            return sorted(rows, key=lambda row: row["time"], reverse=True)[:50]
+        apps = client.AppsV1Api(api.api_client)
+        batch = client.BatchV1Api(api.api_client)
+        workloads = []
+        for kind, read in (
+            ("Deployment", apps.list_namespaced_deployment),
+            ("StatefulSet", apps.list_namespaced_stateful_set),
+            ("DaemonSet", apps.list_namespaced_daemon_set),
+            ("Job", batch.list_namespaced_job),
+            ("CronJob", batch.list_namespaced_cron_job),
+        ):
+            for item in _pages(read, namespace):
+                s = item.status
+                if kind == "Job":
+                    state = (
+                        f"{s.active or 0} active · {s.succeeded or 0} succeeded · {s.failed or 0} failed"
+                    )
+                elif kind == "CronJob":
+                    state = "Suspended" if item.spec.suspend else item.spec.schedule
+                elif kind == "DaemonSet":
+                    state = f"{s.number_ready}/{s.desired_number_scheduled} ready"
+                else:
+                    state = f"{s.ready_replicas or 0}/{item.spec.replicas} ready"
+                workloads.append({"kind": kind, "name": item.metadata.name, "state": state})
+        return workloads
+
+
+def quota_used(namespace: str, mode: KubernetesMode, kubeconfig: str | None) -> dict[str, str]:
+    with _core_api(mode, kubeconfig) as api:
+        for item in _pages(api.list_namespaced_resource_quota, namespace):
+            if item.metadata.name == "project-capacity" and item.status and item.status.used:
+                return item.status.used
+    raise ValueError("Quota usage unavailable")

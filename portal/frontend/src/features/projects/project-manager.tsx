@@ -1,0 +1,223 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useState, type FormEvent } from "react"
+import { ErrorState, LoadingState } from "@/components/common/feedback"
+import { Button } from "@/components/ui/button"
+import { Card, CardDescription, CardTitle } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { defaults, optionsQuery, type Definition, type Options } from "./management-api"
+import { ProjectState } from "./project-state"
+import { infrastructureQuery } from "../infrastructure/api"
+import { CapacityPreview } from "../infrastructure/allocation"
+
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router"
+import { apiQuery } from "@/lib/api"
+import { sessionQuery } from "../auth/api"
+import { ResourceEditor } from "./resource-editor"
+import { fields, type Field, parseQuota, presetFor, toInputs } from "./quota-input"
+
+const titles = {create:"New project", edit:"Edit project", resources:"Manage resources", delete:"Archive project"}
+export type Editor = {mode: keyof typeof titles; id: string}
+type Change = { confirmation?: string; action: string; id: string; previous?: Definition; project?: Definition }
+
+
+async function submit(change: Change): Promise<{ commit: string; url: string }> {
+  const response = await fetch("/api/v1/admin/projects", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change),
+  })
+  if (!response.ok) {
+    const body = await response.json().catch(() => null)
+    throw new Error(typeof body?.detail === "string" ? body.detail : "Check the project ID and quota values.")
+  }
+  return response.json()
+}
+
+function ProjectForm({ options, close, editor }: { options: Options; editor: Editor; close: () => void }) {
+  // Freeze the reviewed version while editing. The API checks it against the current catalog.
+  const [projects] = useState(options.projects)
+  const {mode, id: selected} = editor
+  const action = mode === "resources" || mode === "edit" ? "update" : mode
+  const previous = action === "create" ? undefined : projects[selected]
+  const initial = previous?.development ?? defaults
+  const [inputs, setInputs] = useState(() => toInputs(initial))
+  const [preset, setPreset] = useState(() => presetFor(initial))
+  const { quota: development, errors, valid } = parseQuota(inputs)
+  const client = useQueryClient()
+  const [review, setReview] = useState<Change | null>(null)
+  const needsCapacity = mode === "create" || mode === "resources"
+  const cluster = useQuery({
+    ...infrastructureQuery(false), enabled: needsCapacity, refetchInterval: 30_000,
+  })
+  const snapshot = !cluster.isError && cluster.data && "nodes" in cluster.data ? cluster.data : null
+  const cpu = snapshot?.allocatable.cpu_cores
+  const memory = snapshot?.allocatable.memory_bytes
+  const unavailable = !snapshot?.nodes.length || cpu == null || memory == null
+  if (needsCapacity && !unavailable) {
+    if (development.cpuRequestMillis > Number((cpu * 1000).toFixed(7)))
+      errors.cpuRequestMillis ??= `Exceeds cluster allocatable CPU (${Number(cpu.toFixed(3))} cores).`
+    if (development.memoryRequestMiB * 2**20 > memory)
+      errors.memoryRequestMiB ??= `Exceeds cluster allocatable memory (${Number((memory / 2**30).toFixed(3))} GiB).`
+  }
+  const minima = useQuery({
+    ...apiQuery<Omit<Definition["development"],"pods">>("/admin/projects/quota-defaults"),
+    enabled: needsCapacity && options.enabled, staleTime: 60000, retry: false,
+  })
+  const allocated = useQuery({
+    ...apiQuery<Definition["development"]>(`/admin/projects/${selected}/allocated`),
+    enabled: mode === "resources" && options.enabled, refetchInterval: 30000, retry: false,
+  })
+  const reducing = mode === "resources" && Object.keys(fields).some(k => development[k as Field] < initial[k as Field])
+  if (needsCapacity) {
+    for (const key of Object.keys(fields) as Field[]) {
+      const floor = key === "pods" ? 1 : minima.data?.[key]
+      const used = allocated.data?.[key]
+      const display = (value: number) => String(value / fields[key].scale)
+      if (floor != null && development[key] < floor)
+        errors[key] ??= `Minimum for one default container is ${display(floor)}.`
+      if (mode === "resources" && development[key] < initial[key] && used != null && development[key] < used)
+        errors[key] ??= `Already allocated: ${display(used)}. Release resources before reducing this quota.`
+    }
+  }
+  const blocked = !valid || Object.keys(errors).length > 0 ||
+    (needsCapacity && (unavailable || !minima.isSuccess)) || (reducing && !allocated.isSuccess)
+  const mutation = useMutation({ mutationFn: submit, retry: false })
+  if (selected && !previous) return <p>Project missing from catalog. <Button variant="outline" onClick={close}>Close</Button></p>
+  function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    const id = previous?.id ?? String(form.get("id")).trim()
+    if (blocked || mutation.isPending || !options.enabled) return
+    if (review) {
+      mutation.mutate(review)
+      return
+    }
+    const project = action === "delete" ? undefined : { id, name: mode === "resources" && previous ? previous.name : String(form.get("name")).trim(), development }
+    const change = { action, id, previous, project, confirmation: action === "delete" ? String(form.get("confirmation")) : undefined }
+    if (mode === "create") setReview(change)
+    else mutation.mutate(change)
+  }
+  if (mutation.data) return <div role="status" className="space-y-3">
+    <p>Saved to GitOps. Checking the catalog and Kubernetes quota.</p>
+    <ProjectState id={mutation.variables.id} expected={mutation.variables.project} operation={action} />
+    {action === "delete" && <p>The namespace is retained. Archived requires a zero Pod quota and no workloads or claims.</p>}
+    <a className="mr-4 text-primary underline" href={mutation.data.url} target="_blank" rel="noreferrer">
+      View commit {mutation.data.commit.slice(0, 8)}
+    </a>
+    <Button variant="outline" onClick={() => {
+      void client.invalidateQueries({queryKey:optionsQuery.queryKey})
+      void client.invalidateQueries({queryKey:["/projects"]})
+      close()
+    }}>Close</Button>
+  </div>
+  return <form onSubmit={send}>
+    <fieldset disabled={mutation.isPending} className="grid min-w-0 gap-4 text-sm">
+      {review?.project && <section className="space-y-3 rounded-lg border p-4">
+        <h2 className="font-semibold">Review development project</h2>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2">
+          <dt>Project ID</dt><dd className="break-all">{review.id}</dd>
+          <dt>Display name</dt><dd className="break-all">{review.project.name}</dd>
+          <dt>CPU</dt><dd>{inputs.cpuRequestMillis} requested / {inputs.cpuLimitMillis} cores limit</dd>
+          <dt>Memory</dt><dd>{inputs.memoryRequestMiB} requested / {inputs.memoryLimitMiB} GiB limit</dd>
+          <dt>Max Pods</dt><dd>{inputs.pods}</dd>
+        </dl>
+        <p className="text-muted-foreground">Assign members after the project and its Keycloak group are ready.</p>
+        {blocked && <p role="alert">Capacity or policy changed. Go back to check the quota.</p>}
+      </section>}
+      {action === "delete" ? <div className="space-y-3 rounded-lg border border-destructive/40 p-4" key={selected}>
+        <p>Remove {selected} from the portal and block new Pods. The namespace and policies will remain.
+          The ID cannot be reused. Existing workloads, Pods or volume claims block archiving.</p>
+        <label className="flex items-start gap-2">
+          <input type="checkbox" required className="mt-1" />
+          I have verified workloads, backups and data retention.
+        </label>
+        <label className="block">Type {selected} to confirm
+          <Input required name="confirmation" autoComplete="off" pattern={selected} />
+        </label>
+      </div> : <div className={review ? "hidden" : "grid gap-4 sm:grid-cols-2"} key={action + selected}>
+        {!previous && <label>Project ID
+          <Input name="id" placeholder="project-c" required pattern="project-[a-z0-9](?:[a-z0-9\-]{0,44}[a-z0-9])?" maxLength={54} />
+        </label>}
+        {mode !== "resources" && <label>Display name<Input name="name" defaultValue={previous?.name} required pattern=".*\S.*" maxLength={80} /></label>}
+        {mode !== "edit" && <>
+          {options.enabled && <div className="col-span-full space-y-2">
+            {minima.isError && <ErrorState error={minima.error} retry={() => void minima.refetch()} />}
+            {minima.isPending && <LoadingState />}
+            {mode === "resources" && allocated.isError && <div role="status">
+              Current allocation unavailable. Quota reductions are disabled.
+              <Button type="button" variant="outline" onClick={() => void allocated.refetch()}>Retry</Button>
+            </div>}
+            {mode === "resources" && allocated.isSuccess && <div className="rounded-lg bg-muted/50 p-3">
+              <h3 className="mb-1 font-medium">Currently allocated · Requests / limits</h3>
+              <div className="flex flex-wrap gap-x-6 gap-y-1 text-muted-foreground tabular-nums">
+                <span>CPU {allocated.data.cpuRequestMillis / 1000} / {allocated.data.cpuLimitMillis / 1000} cores</span>
+                <span>Memory {allocated.data.memoryRequestMiB / 1024} / {allocated.data.memoryLimitMiB / 1024} GiB</span>
+                <span>{allocated.data.pods} Pods</span>
+              </div>
+            </div>}
+          </div>}
+          <ResourceEditor inputs={inputs} errors={errors} preset={preset}
+            change={(next, name) => { setInputs(next); setPreset(name); mutation.reset() }} />
+          <div className="col-span-full">
+            {cluster.isPending ? <LoadingState /> : unavailable ?
+              <div role="alert" className="flex flex-wrap items-center gap-3">
+                Cluster capacity unavailable. Saving requires verified CPU and memory capacity.
+                <Button type="button" variant="outline" onClick={() => void cluster.refetch()}>Retry</Button>
+              </div> :
+              <CapacityPreview data={snapshot} draft={valid ? development : null}
+                previous={previous?.development} others={Object.values(projects).filter(p => p.id !== selected)} />}
+          </div>
+        </>}
+      </div>}
+      {!options.enabled && <p>Read only. GitOps writing is not configured.</p>}
+      {mutation.error && <p role="alert" className="text-destructive">{mutation.error.message}</p>}
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="outline" onClick={() => { if (review) { setReview(null); mutation.reset() } else close() }}>{review ? "Back" : "Cancel"}</Button>
+        <Button type="submit" variant={action === "delete" ? "destructive" : "default"}
+          disabled={!options.enabled || mutation.isPending || blocked}>
+          {mutation.isPending ? "Saving…" : action === "create" ? (review ? "Create project" : "Review project") : action === "update" ? "Save changes" : "Archive project"}
+        </Button>
+      </div>
+    </fieldset>
+  </form>
+}
+
+function ProjectManager({ close, editor }: { editor: Editor; close: () => void }) {
+  const query = useQuery({ ...optionsQuery, refetchOnMount: "always" })
+  return <Card className="p-5 shadow-none">
+    <div>
+      <CardTitle>{titles[editor.mode]} {editor.id && "· " + editor.id}</CardTitle>
+      <CardDescription>Changes are committed directly to GitOps main. Argo CD applies them asynchronously.</CardDescription>
+    </div>
+    {query.isPending && <LoadingState />}
+    {query.isError && <ErrorState error={query.error} retry={() => void query.refetch()} />}
+    {query.data && <ProjectForm options={query.data} editor={editor} close={close} />}
+    {query.isError && !query.data && <Button onClick={close}>Close</Button>}
+  </Card>
+}
+
+export function CreateProject() {
+  const session = useQuery(sessionQuery)
+  const navigate = useNavigate()
+  if (session.isPending) return <LoadingState />
+  if (!session.data?.user?.admin) return <Navigate replace to="/projects" />
+  return <div className="mx-auto w-full max-w-4xl">
+    <Link to="/projects" className="mb-4 inline-block text-sm text-muted-foreground hover:underline">Back to projects</Link>
+    <ProjectManager editor={{mode:"create",id:""}} close={() => navigate("/projects")} />
+  </div>
+}
+
+export function ProjectSettings({ id }: { id: string }) {
+  const [params,setParams] = useSearchParams()
+  const navigate = useNavigate()
+  const section = params.get("section")
+  const mode = section === "resources" || section === "delete" ? section : "edit"
+  return <div className="grid items-start gap-4 @3xl/main:grid-cols-[12rem_minmax(0,1fr)]">
+    <nav aria-label="Project settings" className="flex flex-wrap gap-1 @3xl/main:flex-col">
+      {(["edit","resources","delete"] as const).map(key =>
+        <Button key={key} variant={mode === key ? "secondary" : "ghost"} className="justify-start"
+          aria-current={mode === key ? "page" : undefined} onClick={() => setParams({section:key})}>
+          {{edit:"General",resources:"Resources",delete:"Danger zone"}[key]}
+        </Button>)}
+    </nav>
+    <ProjectManager key={id+mode} editor={{id, mode}} close={() => navigate("/projects")} />
+  </div>
+}

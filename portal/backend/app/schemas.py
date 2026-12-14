@@ -116,6 +116,8 @@ class ProjectDetail(DemoResponse):
 
 
 class Pod(BaseModel):
+    restarts: int = 0
+    created_at: datetime | None = None
     name: str
     phase: str
     ready: int
@@ -125,7 +127,9 @@ class Pod(BaseModel):
 
 
 class ResourceQuotaEntry(BaseModel):
-    resource: Literal["requests.cpu", "requests.memory", "limits.cpu", "limits.memory", "cpu", "memory"]
+    resource: Literal[
+        "requests.cpu", "requests.memory", "limits.cpu", "limits.memory", "cpu", "memory", "pods"
+    ]
     used: str | None = None
     hard: str
 

@@ -1,6 +1,6 @@
 # AI Platform Portal
 
-A read-only preview of the AI Platform console. Overview shows project status and cluster usage and the combined usage of assigned projects. Projects opens an environment summary. Development shows Pod status, quotas and usage. Production shows the current unprovisioned state. Infrastructure shows cluster and shared platform service usage, with node and namespace details for administrators. FastAPI serves demo data by default. Live project and infrastructure data require Kubernetes and Prometheus configuration.
+The AI Platform console starts in read-only mode. With the GitOps writer configured, platform administrators can manage development projects directly using Projects → New project and the row actions menu. Overview shows project status and cluster usage and the combined usage of assigned projects. Projects opens an environment summary. Development shows Pod status, quotas and usage. Production shows the current unprovisioned state. Infrastructure shows cluster and shared platform service usage, with node and namespace details for administrators. FastAPI serves demo data by default. Live project and infrastructure data require Kubernetes and Prometheus configuration.
 
 ## Overview metrics
 
@@ -126,3 +126,5 @@ uv run pytest
 The two Docker images can be deployed independently. For a future Kubernetes deployment, configure the Nginx upstream to point to the FastAPI Service and manage the deployment from the separate GitOps repository.
 
 Live workspace operations, Coder, and application deployment are future work. See [frontend notes](frontend/README.md) and [backend settings](backend/README.md).
+
+Platform admins use `/projects/new` to review a development project before committing it. Open `/projects/{id}/settings` for General, Resources and Danger zone. The resource editor checks the GitOps LimitRange and current Kubernetes quota usage. Changes require the matching backend version.

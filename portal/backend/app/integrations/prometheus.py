@@ -92,3 +92,77 @@ async def read_usage(url: HttpUrl | None, namespace: str) -> ProjectUsage:
             _read_metric(client, memory_query, timestamp),
         )
     return ProjectUsage(evaluated_at=evaluated_at, cpu_cores=cpu, memory_bytes=memory)
+
+
+class _Series(BaseModel):
+    values: list[tuple[int, float]]
+
+
+class _Matrix(BaseModel):
+    resultType: Literal["matrix"]
+    result: list[_Series]
+
+
+class _RangeResponse(BaseModel):
+    status: Literal["success"]
+    data: _Matrix
+    warnings: list[str] = []
+
+
+class HistoryPoint(BaseModel):
+    time: int
+    cpu: float | None
+    memory: float | None
+
+
+WINDOWS = {"1h": (3600, 60), "6h": (21600, 300), "24h": (86400, 900), "7d": (604800, 3600)}
+
+
+async def read_history(url: HttpUrl, namespace: str, window: str) -> list[HistoryPoint]:
+    duration, step = WINDOWS[window]
+    end = int(datetime.now(UTC).timestamp()) // step * step
+    start = end - duration
+
+    async def series(query: str) -> dict[int, float]:
+        response = await client.get(
+            "api/v1/query_range",
+            params={
+                "query": query,
+                "start": start,
+                "end": end,
+                "step": step,
+                "timeout": "8s",
+            },
+        )
+        response.raise_for_status()
+        payload = _RangeResponse.model_validate_json(response.content)
+        results = payload.data.result
+        if payload.warnings or len(results) > 1:
+            raise ValueError("Incomplete range")
+        if not results:
+            return {}
+        return {t: v for t, v in results[0].values if math.isfinite(v) and v >= 0}
+
+    async with httpx.AsyncClient(base_url=str(url).rstrip("/") + "/", timeout=10) as client:
+        cpu, memory = await asyncio.gather(*(series(q) for q in usage_queries(namespace)))
+    return [HistoryPoint(time=t, cpu=cpu.get(t), memory=memory.get(t)) for t in range(start, end + 1, step)]
+
+
+class PodMetrics(BaseModel):
+    cpu: float | None = None
+    memory: float | None = None
+
+
+async def read_pod_metrics(url: HttpUrl, namespace: str) -> dict[str, PodMetrics]:
+    queries = workload_usage_expressions(f"namespace={json.dumps(namespace)}")
+    timestamp = datetime.now(UTC).timestamp()
+    async with httpx.AsyncClient(base_url=str(url).rstrip("/") + "/", timeout=5) as client:
+        results = await asyncio.gather(
+            *(query_vector(client, f"sum by (pod) ({query})", timestamp) for query in queries)
+        )
+    pods: dict[str, PodMetrics] = {}
+    for key, samples in zip(("cpu", "memory"), results, strict=True):
+        for sample in samples:
+            if name := sample.metric.get("pod"):
+                setattr(pods.setdefault(name, PodMetrics()), key, sample_value(sample))
+    return pods

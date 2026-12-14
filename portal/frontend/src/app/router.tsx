@@ -5,6 +5,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { navigation } from "@/config/navigation"
 import { Infrastructure } from "@/features/infrastructure/infrastructure"
 import { Overview } from "@/features/overview/overview"
+import { CreateProject } from "@/features/projects/project-manager"
 import { ProjectDetail } from "@/features/projects/project-detail"
 import { Projects } from "@/features/projects/projects"
 import { Workspaces } from "@/features/workspaces/workspaces"
@@ -26,14 +27,18 @@ export const router = createBrowserRouter([{
     { index: true, element: <Overview /> },
     { path: "projects", children: [
       { index: true, element: <Projects /> },
+      { path: "new", element: <CreateProject /> },
+      { path: ":projectId/settings", element: <ProjectDetail /> },
       { path: ":projectId", element: <ProjectDetail /> },
       { path: ":projectId/development", element: <ProjectDetail /> },
       { path: ":projectId/production", element: <ProjectDetail /> },
+      { path: ":projectId/members", element: <ProjectDetail /> },
     ] },
     { path: "workspaces", element: <Workspaces /> },
     { path: "infrastructure", element: <Infrastructure /> },
     { path: "infrastructure/nodes", element: <Infrastructure /> },
     { path: "infrastructure/namespaces", element: <Infrastructure /> },
+    { path: "infrastructure/allocation", element: <Infrastructure /> },
     ...plannedRoutes,
     { path: "*", element: <PageHeading title="Page not found" description="This page could not be found."
       demo={false} action={<Link to="/" className="font-medium text-primary hover:underline">Back to overview</Link>} /> },

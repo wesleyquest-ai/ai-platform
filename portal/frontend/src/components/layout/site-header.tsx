@@ -44,7 +44,7 @@ export function SiteHeader({ user }: { user: PortalUser | null }) {
           </> : projectId ? <>
             <BreadcrumbItem><BreadcrumbLink asChild><Link to="/projects">Projects</Link></BreadcrumbLink></BreadcrumbItem>
             <BreadcrumbSeparator />
-            <BreadcrumbItem className="min-w-0"><BreadcrumbPage className="truncate">{projectId}</BreadcrumbPage></BreadcrumbItem>
+            <BreadcrumbItem className="min-w-0"><BreadcrumbPage className="truncate">{projectId === "new" ? "New project" : projectId}</BreadcrumbPage></BreadcrumbItem>
           </> : <BreadcrumbItem><BreadcrumbPage>{section?.label ?? "Page not found"}</BreadcrumbPage></BreadcrumbItem>}
         </BreadcrumbList>
       </Breadcrumb>

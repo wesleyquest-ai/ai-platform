@@ -56,6 +56,7 @@ export function DataTable<T extends { id: string; status: string }>({ data, colu
               "h-9 px-3 text-xs font-semibold text-muted-foreground @lg/table:px-5",
               secondaryColumns?.includes(header.column.id) && "hidden @lg/table:table-cell",
               secondaryColumns && header.column.id === "status" && "w-36 @lg/table:w-auto",
+              header.column.id === "actions" && "w-16",
             )}>
               {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
             </TableHead>)}

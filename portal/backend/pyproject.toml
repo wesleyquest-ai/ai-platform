@@ -8,6 +8,7 @@ dependencies = [
   "httpx>=0.28,<1",
   "kubernetes>=34,<38",
   "pydantic-settings>=2.7,<3",
+  "pyyaml>=6,<7",
   "redis>=6,<8",
   "uvicorn>=0.34,<1",
 ]

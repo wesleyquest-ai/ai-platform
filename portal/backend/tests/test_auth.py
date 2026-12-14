@@ -67,7 +67,7 @@ def test_forbidden_live_project_never_reaches_kubernetes_or_prometheus(monkeypat
     read_project = Mock()
     read_usage = AsyncMock()
     monkeypatch.setattr(kubernetes, "read_project", read_project)
-    monkeypatch.setattr("app.main.prometheus.read_usage", read_usage)
+    monkeypatch.setattr("app.integrations.prometheus.read_usage", read_usage)
     client = TestClient(configured_app(kubernetes_mode="in-cluster"), base_url=ORIGIN)
     sign_in(client, ["/projects/project-a"])
     assert client.get(f"{API}/projects/project-b").status_code == 403
@@ -211,3 +211,271 @@ def test_overview_uses_memberships_even_for_admins(monkeypatch):
         )
     )
     assert client.get(url).json()["membership"]["usage"]["cpu_cores"] == 1
+
+
+def catalog_project(key):
+    return {
+        "id": key,
+        "name": key.upper(),
+        "development": {
+            "cpuRequestMillis": 1000,
+            "cpuLimitMillis": 2000,
+            "memoryRequestMiB": 1024,
+            "memoryLimitMiB": 2048,
+            "pods": 10,
+        },
+    }
+
+
+def test_catalog_rotates_in_place_and_preserves_sessions(tmp_path, monkeypatch):
+    import json
+
+    from app.schemas import KubernetesProject, KubernetesProjects
+
+    def read(namespaces, *_):
+        return KubernetesProjects(
+            items=[
+                KubernetesProject(id=n, name=n, namespace=n, status="No workloads", pod_count=0)
+                for n in sorted(namespaces)
+            ]
+        )
+
+    monkeypatch.setattr(kubernetes, "read_projects", read)
+    path = tmp_path / "projects.json"
+    app = configured_app(projects_file=path, kubernetes_mode="in-cluster")
+    admin, member = (TestClient(app, base_url=ORIGIN) for _ in range(2))
+    token = sign_in(admin, ["/platform-admin"])
+    sign_in(member, ["/projects/project-a"])
+    url = f"{API}/projects"
+    assert admin.get(url).status_code == 503
+    projects = {key: catalog_project(key) for key in ("project-a", "project-b")}
+    path.write_text(json.dumps(projects))
+    assert len(admin.get(url).json()["items"]) == 2
+    assert member.get(url).json()["items"][0]["name"] == "PROJECT-A"
+    pending = tmp_path / "replacement"
+    projects["project-c"] = catalog_project("project-c")
+    pending.write_text(json.dumps(projects))
+    pending.replace(path)
+    assert [p["id"] for p in admin.get(url).json()["items"]] == list(projects)
+    assert admin.cookies.get(app.state.authentication.session_cookie) == token
+    assert [p["id"] for p in member.get(url).json()["items"]] == ["project-a"]
+    assert member.get(url + "/project-c").status_code == 403
+    assert member.get(url + "/project-c/usage").status_code == 403
+    for suffix in (
+        "history",
+        "pod-metrics",
+        "inventory/events",
+        "inventory/workloads",
+        "inventory/storage",
+    ):
+        assert member.get(f"{url}/project-c/{suffix}").status_code == 403
+    path.write_text("{}")
+    assert admin.get(url).json()["items"] == []
+    assert admin.get(url + "/project-a").status_code == 404
+    assert admin.get(url + "/project-a/usage").status_code == 404
+    path.write_text("invalid")
+    assert admin.get(url).status_code == 503
+
+
+def test_project_write_permissions_and_delete_guards(tmp_path, monkeypatch):
+    import json
+
+    from app.integrations import gitops
+
+    path = tmp_path / "projects.json"
+    snapshot = Mock(nodes=[Mock(), Mock()], allocatable=ComputeResources(cpu_cores=1, memory_bytes=2**30))
+    read = AsyncMock(return_value=snapshot)
+    monkeypatch.setattr(infrastructure, "read_snapshot", read)
+    existing = catalog_project("project-a")
+    path.write_text(json.dumps({"project-a": existing}))
+    app = configured_app(
+        projects_file=path,
+        kubernetes_mode="in-cluster",
+        gitops_repository="example/gitops",
+        gitops_write_token="test-value",
+        infrastructure_enabled=True,
+        prometheus_url="http://prometheus.test",
+    )
+    client = TestClient(app, base_url=ORIGIN)
+    url = f"{API}/admin/projects"
+    headers = {"Origin": ORIGIN}
+    create = {"id": "project-c", "action": "create", "project": catalog_project("project-c")}
+    post = AsyncMock(return_value={"commit": "abcdef", "url": "https://example.test/commit"})
+    monkeypatch.setattr(gitops, "commit", post)
+    assert client.get(url).status_code == 401
+    sign_in(client, ["/projects/project-a"])
+    assert client.get(url).status_code == 403
+    assert client.post(url, json=create, headers=headers).status_code == 403
+    sign_in(client, ["/platform-admin"])
+    assert client.get(url).json() == {"enabled": True, "projects": {"project-a": existing}}
+    assert client.post(url, json=create).status_code == 403
+    invalid = catalog_project("project-c")
+    invalid["development"]["cpuLimitMillis"] = 10
+    assert client.post(url, json={**create, "project": invalid}, headers=headers).status_code == 422
+    assert client.post(url, json={**create, "id": "project-a"}, headers=headers).status_code == 409
+    # Exact cluster capacity is allowed even though the existing project has the same quota.
+    for field, value in (("cpuRequestMillis", 1001), ("memoryRequestMiB", 1025)):
+        for action in ("create", "update"):
+            project = catalog_project("project-c" if action == "create" else "project-a")
+            project["development"][field] = value
+            body = {"id": project["id"], "action": action, "project": project}
+            if action == "update":
+                body["previous"] = existing
+            result = client.post(url, json=body, headers=headers)
+            assert result.status_code == 422 and "allocatable" in result.json()["detail"]
+    snapshot.allocatable.cpu_cores = None
+    assert client.post(url, json=create, headers=headers).status_code == 503
+    snapshot.allocatable.cpu_cores = 1
+    read.side_effect = ValueError("bad sample")
+    assert client.post(url, json=create, headers=headers).status_code == 503
+    read.side_effect = None
+    post.assert_not_called()
+    assert client.post(url, json=create, headers=headers).status_code == 200
+    read.reset_mock()
+    assert post.await_args.args[-1] == "tester"
+    update = {
+        "id": "project-a",
+        "action": "update",
+        "previous": existing,
+        "project": {**existing, "name": "Changed"},
+    }
+    assert client.post(url, json=update, headers=headers).status_code == 200
+    delete = {"id": "project-a", "action": "delete", "previous": existing}
+    assert client.post(url, json=delete, headers=headers).status_code == 422
+    delete["confirmation"] = "project-a"
+    check = Mock(return_value=True)
+    monkeypatch.setattr(kubernetes, "has_project_data", check)
+    assert client.post(url, json=delete, headers=headers).status_code == 409
+    check.side_effect = OSError()
+    assert client.post(url, json=delete, headers=headers).status_code == 503
+    assert post.await_count == 2
+    check.side_effect = None
+    check.return_value = False
+    assert client.post(url, json=delete, headers=headers).status_code == 200
+    read.assert_not_called()
+    assert post.await_count == 3
+    assert json.loads(path.read_text()) == {"project-a": existing}
+
+
+def test_admin_without_writer_token_is_read_only(tmp_path):
+    path = tmp_path / "projects.json"
+    path.write_text("{}")
+    app = configured_app(
+        projects_file=path,
+        kubernetes_mode="in-cluster",
+        gitops_repository="example/gitops",
+        gitops_write_token=None,
+    )
+    client = TestClient(app, base_url=ORIGIN)
+    sign_in(client, ["/platform-admin"])
+    url = f"{API}/admin/projects"
+    assert client.get(url).json()["enabled"] is False
+    create = {"id": "project-c", "action": "create", "project": catalog_project("project-c")}
+    assert client.post(url, headers={"Origin": ORIGIN}, json=create).status_code == 503
+
+
+def test_management_admin_and_origin(tmp_path, monkeypatch):
+    import json
+
+    from app.integrations import membership
+
+    path = tmp_path / "projects.json"
+    path.write_text(json.dumps({"project-a": catalog_project("project-a")}))
+    client = TestClient(
+        configured_app(
+            projects_file=path,
+            kubernetes_mode="in-cluster",
+            member_admin_url="https://admin.test",
+            member_secret="stub",
+        ),
+        base_url=ORIGIN,
+    )
+    access = AsyncMock(return_value=[membership.Member(id="uid", username="dev")])
+    monkeypatch.setattr(membership, "access", access)
+    state = Mock(return_value="Active")
+    monkeypatch.setattr(kubernetes, "quota_status", state)
+    url = API + "/admin/projects/project-a"
+    sign_in(client, ["/projects/project-a"])
+    for suffix in ("/members", "/state"):
+        assert client.get(url + suffix).status_code == 403
+    sign_in(client, ["/platform-admin"])
+    assert client.get(url + "/state").json()["state"] == "Active"
+    assert state.call_args.args[3]["pods"] == "10"
+    url += "/members"
+    edit = {"action": "add", "username": "dev"}
+    assert client.post(url, json=edit).status_code == 403
+    assert client.get(url.replace("project-a", "project-z")).status_code == 404
+    access.assert_not_called()
+    assert client.get(url).json() == [{"id": "uid", "username": "dev"}]
+    assert client.post(url, json=edit, headers={"Origin": ORIGIN}).status_code == 200
+    assert access.await_count == 2
+
+
+@pytest.mark.parametrize(
+    "field,used,minimum",
+    [
+        ("cpuRequestMillis", "749500u", 750),
+        ("cpuLimitMillis", "1.5", 1500),
+        ("memoryRequestMiB", "786431Ki", 768),
+        ("memoryLimitMiB", "1.5Gi", 1536),
+        ("pods", "4", 4),
+    ],
+)
+def test_quota_reduction(tmp_path, monkeypatch, field, used, minimum):
+    import json
+
+    from app.integrations import gitops
+    from app.quota import FIELDS
+
+    path = tmp_path / "projects.json"
+    old = catalog_project("project-a")
+    path.write_text(json.dumps({"project-a": old}))
+    client = TestClient(
+        configured_app(
+            projects_file=path,
+            kubernetes_mode="in-cluster",
+            gitops_repository="example/gitops",
+            gitops_write_token="stub",
+            infrastructure_enabled=True,
+            prometheus_url="http://prometheus.test",
+        ),
+        base_url=ORIGIN,
+    )
+    snapshot = Mock(
+        nodes=[Mock(), Mock()], allocatable=ComputeResources(cpu_cores=4, memory_bytes=4 * 2**30)
+    )
+    monkeypatch.setattr(infrastructure, "read_snapshot", AsyncMock(return_value=snapshot))
+    post = AsyncMock(return_value={"commit": "abc", "url": "example"})
+    monkeypatch.setattr(gitops, "commit", post)
+    key = next(k for k, (f, _) in FIELDS.items() if f == field)
+    values = dict.fromkeys(FIELDS, "0")
+    values[key] = used
+    read = Mock(return_value=values)
+    monkeypatch.setattr(kubernetes, "quota_used", read)
+    url = API + "/admin/projects"
+    allocated = url + "/project-a/allocated"
+    sign_in(client, ["/projects/project-a"])
+    assert client.get(allocated).status_code == 403
+    assert client.get(url + "/quota-defaults").status_code == 403
+    read.assert_not_called()
+    sign_in(client, ["/platform-admin"])
+    assert client.get(allocated).json()[field] == minimum
+
+    def change(value):
+        new = {**old, "development": {**old["development"], field: value}}
+        return client.post(
+            url,
+            headers={"Origin": ORIGIN},
+            json={"action": "update", "id": "project-a", "previous": old, "project": new},
+        )
+
+    assert change(minimum - 1).status_code == 422
+    read.return_value = {}
+    assert change(minimum).status_code == 503
+    read.side_effect = OSError()
+    assert change(minimum).status_code == 503
+    post.assert_not_called()
+    read.side_effect = None
+    read.return_value = values
+    assert change(minimum).status_code == 200
+    post.assert_awaited_once()

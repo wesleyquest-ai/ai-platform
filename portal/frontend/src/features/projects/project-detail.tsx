@@ -38,6 +38,7 @@ export function ProjectDetail() {
       busy={query.isFetching} refresh={() => {
         void query.refetch()
         void client.invalidateQueries({ queryKey: projectUsageQuery(projectId ?? "").queryKey })
+        void client.invalidateQueries({ queryKey: ["development", projectId] })
       }} />}
     {query.data?.demo && <>
       <PageHeading title={query.data.project.name}

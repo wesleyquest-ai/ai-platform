@@ -8,6 +8,10 @@ const error = "bg-rose-50 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300"
 
 const tones: Record<string, string> = {
   Healthy: positive,
+  Active: positive,
+  Updating: pending,
+  Retiring: pending,
+  Archived: active,
   Operational: positive,
   Completed: positive,
   Succeeded: positive,

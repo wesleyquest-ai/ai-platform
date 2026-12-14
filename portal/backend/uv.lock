@@ -17,6 +17,7 @@ dependencies = [
     { name = "httpx" },
     { name = "kubernetes" },
     { name = "pydantic-settings" },
+    { name = "pyyaml" },
     { name = "redis" },
     { name = "uvicorn" },
 ]
@@ -34,6 +35,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.28,<1" },
     { name = "kubernetes", specifier = ">=34,<38" },
     { name = "pydantic-settings", specifier = ">=2.7,<3" },
+    { name = "pyyaml", specifier = ">=6,<7" },
     { name = "redis", specifier = ">=6,<8" },
     { name = "uvicorn", specifier = ">=0.34,<1" },
 ]

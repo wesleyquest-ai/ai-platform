@@ -1,0 +1,21 @@
+import { useQuery } from "@tanstack/react-query"
+import { apiQuery } from "@/lib/api"
+import { StatusBadge } from "@/components/common/status-badge"
+import type { Definition } from "./management-api"
+
+type Observation = {state: string; definition: Definition | null}
+export function ProjectState({id, expected, operation}: {
+  id: string; expected?: Definition; operation?: string
+}) {
+  const query = useQuery({
+    ...apiQuery<Observation>(`/admin/projects/${encodeURIComponent(id)}/state`),
+    refetchInterval: operation ? 10000 : 30000, retry: false,
+  })
+  const current = query.data?.definition
+  const pending = operation === "delete" ? !!current : expected && (
+    !current || current.name !== expected.name || (Object.keys(expected.development) as (keyof Definition["development"])[])
+      .some(key => current.development[key] !== expected.development[key]))
+  const status = query.isError ? "Unavailable" : !query.data ? "Checking…" :
+    pending ? (operation === "delete" ? "Retiring" : operation === "create" ? "Provisioning" : "Updating") : query.data.state
+  return <StatusBadge status={status} />
+}

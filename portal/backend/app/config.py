@@ -1,0 +1,24 @@
+from pathlib import Path
+
+from pydantic import Field, HttpUrl, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from .auth import OIDCSettings
+from .integrations import kubernetes
+
+
+class Settings(BaseSettings, OIDCSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_prefix="PORTAL_")
+    service_urls: dict[str, HttpUrl] = {}
+    registry_name: str = "Container Registry"
+    kubernetes_mode: kubernetes.KubernetesMode = "demo"
+    kubeconfig: str | None = None
+    projects_file: Path | None = None
+    gitops_repository: str | None = Field(None, pattern=r"^[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+$")
+    member_secret: SecretStr | None = None
+    member_admin_url: HttpUrl | None = None
+    gitops_write_token: SecretStr | None = None
+    kubernetes_namespaces: set[str] = {"project-a", "project-b"}
+    prometheus_url: HttpUrl | None = None
+    infrastructure_enabled: bool = False
+    infrastructure_platform_namespaces: set[str] = {"argocd", "monitoring", "portal-dev"}

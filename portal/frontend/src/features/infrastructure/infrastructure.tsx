@@ -1,3 +1,4 @@
+import { Allocation } from "./allocation"
 import { useQuery } from "@tanstack/react-query"
 import { Navigate, useLocation, useNavigate } from "react-router"
 import { ErrorState, LoadingState } from "@/components/common/feedback"
@@ -108,10 +109,11 @@ function ClusterMetrics({ data }: { data: InfrastructureMetrics }) {
     ["Pending pods", data.pending_pods],
   ] as const
   return <Tabs value={tab} onValueChange={value => navigate(value === "overview" ? "/infrastructure" : "/infrastructure/" + value)} className="min-w-0 gap-4">
-    <TabsList variant="line" aria-label="Infrastructure views" className="max-w-full">
+    <TabsList variant="line" aria-label="Infrastructure views" className="max-w-full overflow-x-auto">
       <TabsTrigger value="overview">Overview</TabsTrigger>
       <TabsTrigger value="nodes">Nodes</TabsTrigger>
       <TabsTrigger value="namespaces">Namespaces</TabsTrigger>
+      <TabsTrigger value="allocation">Allocation</TabsTrigger>
     </TabsList>
     <TabsContent value="overview" className="grid min-w-0 gap-4">
       <dl className="grid grid-cols-2 gap-3 @2xl/main:grid-cols-4">
@@ -124,6 +126,7 @@ function ClusterMetrics({ data }: { data: InfrastructureMetrics }) {
     </TabsContent>
     <TabsContent value="nodes" className="min-w-0"><Nodes nodes={data.nodes} /></TabsContent>
     <TabsContent value="namespaces" className="min-w-0"><Namespaces groups={data.usage_groups} /></TabsContent>
+    <TabsContent value="allocation" className="min-w-0"><Allocation data={data} /></TabsContent>
   </Tabs>
 }
 

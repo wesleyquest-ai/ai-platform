@@ -1,0 +1,74 @@
+import logging
+from pathlib import Path
+from typing import Annotated, Literal
+
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
+
+ProjectId = Annotated[str, Field(pattern=r"^project-[a-z0-9](?:[a-z0-9-]{0,44}[a-z0-9])?$")]
+Quantity = Annotated[int, Field(gt=0, le=2147483647)]
+
+
+class Development(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    cpuRequestMillis: Quantity
+    cpuLimitMillis: Quantity
+    memoryRequestMiB: Quantity
+    memoryLimitMiB: Quantity
+    pods: Quantity
+
+    @model_validator(mode="after")
+    def check_limits(self):
+        if self.cpuRequestMillis > self.cpuLimitMillis or self.memoryRequestMiB > self.memoryLimitMiB:
+            raise ValueError("Requests cannot exceed limits.")
+        return self
+
+
+class Definition(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    id: ProjectId
+    name: str = Field(min_length=1, max_length=80)
+    development: Development
+
+    @field_validator("name")
+    @classmethod
+    def check_name(cls, value: str) -> str:
+        if not value.strip() or not value.isprintable():
+            raise ValueError("Invalid display name.")
+        return value
+
+
+class Change(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["create", "update", "delete"]
+    id: ProjectId
+    confirmation: str | None = None
+    previous: Definition | None = None
+    project: Definition | None = None
+
+    def validate_against(self, projects: dict[str, Definition]):
+        current = projects.get(self.id)
+        if current != self.previous or (current is None) != (self.action == "create"):
+            raise HTTPException(409, "The project changed or already exists. Refresh and try again.")
+        if self.action == "delete":
+            if self.confirmation != self.id:
+                raise HTTPException(422, "Type the exact project ID to confirm deletion.")
+            if self.project is not None:
+                raise HTTPException(422, "Deletion cannot change a definition.")
+        elif not self.project or self.project.id != self.id or self.project == current:
+            raise HTTPException(422, "Provide a changed definition with the same project ID.")
+
+
+adapter = TypeAdapter(dict[ProjectId, Definition])
+
+
+def read(path: Path) -> dict[str, Definition]:
+    # Reopen on each request so kubelet's atomic symlink replacement is visible.
+    try:
+        projects = adapter.validate_json(path.read_bytes())
+        if any(key != project.id for key, project in projects.items()):
+            raise ValueError("Project ID mismatch")
+        return projects
+    except (OSError, ValueError) as exc:
+        logging.getLogger(__name__).warning("Project catalog unavailable (%s)", type(exc).__name__)
+        raise HTTPException(503, "Project catalog is temporarily unavailable.") from exc

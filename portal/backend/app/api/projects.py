@@ -1,0 +1,128 @@
+import logging
+from typing import Annotated, Literal
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException
+from kubernetes.client.exceptions import ApiException
+from kubernetes.config import ConfigException
+from urllib3.exceptions import HTTPError
+
+from .. import demo
+from ..auth import Principal
+from ..integrations import kubernetes, prometheus
+from ..schemas import (
+    KubernetesProjectDetail,
+    KubernetesProjects,
+    ProjectDetail,
+    Projects,
+    ProjectUsage,
+)
+from .dependencies import Context
+
+logger = logging.getLogger(__name__)
+
+
+def _cluster_connection_error(error: Exception) -> HTTPException:
+    logger.warning("Kubernetes project connection failed (%s)", type(error).__name__)
+    return HTTPException(status_code=503, detail="The portal could not connect to Kubernetes.")
+
+
+def router(ctx: Context) -> APIRouter:
+    api = APIRouter()
+    settings = ctx.settings
+    Viewer = ctx.viewer
+
+    def require_project(user: Principal | None, project: str) -> None:
+        if user is not None and not user.can_read(project):
+            raise HTTPException(403, "You do not have access to this project.")
+
+    @api.get("/projects")
+    def projects(user: Viewer) -> Projects | KubernetesProjects:
+        if settings.kubernetes_mode == "demo":
+            return Projects(
+                items=[project for project in demo.PROJECTS if user is None or user.can_read(project.id)]
+            )
+        try:
+            registry = ctx.definitions()
+            namespaces = {
+                namespace
+                for namespace in (registry if settings.projects_file else settings.kubernetes_namespaces)
+                if user is None or user.can_read(namespace)
+            }
+            if not namespaces:
+                return KubernetesProjects(items=[])
+            result = kubernetes.read_projects(namespaces, settings.kubernetes_mode, settings.kubeconfig)
+            for project in result.items:
+                if project.id in registry:
+                    project.name = registry[project.id].name
+            return result
+        except (ConfigException, HTTPError, OSError) as exc:
+            raise _cluster_connection_error(exc) from exc
+
+    @api.get("/projects/{project_id}")
+    def project_detail(project_id: str, user: Viewer) -> ProjectDetail | KubernetesProjectDetail:
+        require_project(user, project_id)
+        if settings.kubernetes_mode != "demo" and project_id in ctx.project_ids():
+            try:
+                return kubernetes.read_project(project_id, settings.kubernetes_mode, settings.kubeconfig)
+            except ApiException as exc:
+                logger.warning("Kubernetes project read failed (status %s)", exc.status)
+                message = "Kubernetes project data is unavailable."
+                if exc.status in {401, 403}:
+                    message = "The portal lacks Kubernetes read access for this project."
+                raise HTTPException(status_code=503, detail=message) from exc
+            except (ConfigException, HTTPError, OSError) as exc:
+                raise _cluster_connection_error(exc) from exc
+        if (settings.projects_file or user is not None) and settings.kubernetes_mode != "demo":
+            raise HTTPException(404, "Project not found")
+        project = demo.PROJECT_DETAILS.get(project_id)
+        if project is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        return project
+
+    def readable_project(project_id: str, user: Viewer) -> str:
+        require_project(user, project_id)
+        if settings.kubernetes_mode == "demo" or project_id not in ctx.project_ids():
+            raise HTTPException(404, "Project usage is not available")
+        return project_id
+
+    LiveProject = Annotated[str, Depends(readable_project)]
+
+    @api.get("/projects/{project_id}/usage")
+    async def project_usage(project_id: LiveProject) -> ProjectUsage:
+        return await prometheus.read_usage(settings.prometheus_url, project_id)
+
+    @api.get("/projects/{project_id}/history")
+    async def history(
+        project_id: LiveProject, window: Literal["1h", "6h", "24h", "7d"] = "1h"
+    ) -> list[prometheus.HistoryPoint]:
+        if not settings.prometheus_url:
+            raise HTTPException(503, "Prometheus is not configured.")
+        try:
+            return await prometheus.read_history(settings.prometheus_url, project_id, window)
+        except (httpx.HTTPError, ValueError) as exc:
+            raise HTTPException(503, "Usage history is unavailable.") from exc
+
+    @api.get("/projects/{project_id}/pod-metrics")
+    async def pod_metrics(project_id: LiveProject) -> dict[str, prometheus.PodMetrics]:
+        if not settings.prometheus_url:
+            raise HTTPException(503, "Prometheus is not configured.")
+        try:
+            return await prometheus.read_pod_metrics(settings.prometheus_url, project_id)
+        except (httpx.HTTPError, ValueError) as exc:
+            raise HTTPException(503, "Pod metrics are unavailable.") from exc
+
+    @api.get("/projects/{project_id}/inventory/{section}")
+    def inventory(
+        project_id: LiveProject, section: Literal["events", "storage", "workloads"]
+    ) -> list[dict[str, str]]:
+        try:
+            return kubernetes.read_inventory(
+                project_id, settings.kubernetes_mode, settings.kubeconfig, section
+            )
+        except (ApiException, ConfigException, HTTPError, OSError) as exc:
+            raise HTTPException(
+                503, "Cannot read project resources. Check portal-reader permissions."
+            ) from exc
+
+    return api

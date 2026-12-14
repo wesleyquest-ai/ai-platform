@@ -16,7 +16,22 @@ Service keys are `prefect`, `openmetadata`, `mlflow`, `argocd`, `registry`, `pos
 
 ## Read projects from Kubernetes
 
-Live project listing and details are enabled for `project-a` and `project-b` by default when using a Kubernetes connection. Set `PORTAL_KUBERNETES_NAMESPACES` to a JSON array to override that list. Grant the backend identity only the `list` verb on the core API resources `pods` and `resourcequotas` in the selected namespaces. Keep the kubeconfig outside the repository.
+When configured, `PORTAL_PROJECTS_FILE` overrides the static list. Mount the generated JSON
+directory read-only at `/etc/portal/projects`. Each request opens `projects.json` again.
+The API returns 503 on an invalid catalog. The development namespace is the immutable ID.
+The optional admin-only `GET /api/v1/admin/projects` reads editable definitions.
+`POST /api/v1/admin/projects` checks OIDC, admin membership, Origin and the previous
+definition. Set `PORTAL_GITOPS_REPOSITORY` and inject `PORTAL_GITOPS_WRITE_TOKEN`
+from the backend-only `portal-project-writer` Secret. The token needs Contents write
+on that repository and permission to commit directly to main. The response identifies
+the GitHub commit. Check Argo CD separately for reconciliation.
+
+Deletion requires the exact ID, no Pods and no PVCs. The API needs list permission
+for persistentvolumeclaims in each managed namespace. Retired definitions keep the
+namespace and policies with a zero Pod quota. This does not remove external data,
+stop controllers or revoke Keycloak membership. See the GitOps README for setup.
+
+Without a catalog, live project listing and details are enabled for `project-a` and `project-b` by default when using a Kubernetes connection. Set `PORTAL_KUBERNETES_NAMESPACES` to a JSON array to override that list. Grant the backend identity only the `list` verb on pods, resourcequotas, persistentvolumeclaims, events, deployments, statefulsets, daemonsets, jobs and cronjobs in the selected namespaces. Keep the kubeconfig outside the repository.
 
 From `portal/backend/`:
 
@@ -75,7 +90,7 @@ over five minutes, and memory is the latest working set.
 
 Set `PORTAL_INFRASTRUCTURE_ENABLED=true` and `PORTAL_PROMETHEUS_URL` on an OIDC-enabled
 deployment or an operator-only preview. `PORTAL_INFRASTRUCTURE_PLATFORM_NAMESPACES` sets the Platform
-group, and `PORTAL_KUBERNETES_NAMESPACES` sets the Projects group. The API groups
+group, and the project catalog or `PORTAL_KUBERNETES_NAMESPACES` sets the Projects group. The API groups
 `kube-system` as System and other measured namespaces as Other.
 
 To verify, compare `GET /api/v1/infrastructure` with `kubectl get nodes -o json` and with
@@ -117,3 +132,31 @@ Set all four OIDC variables from [the environment template](.env.example) to req
 The UI and API share an origin. The browser receives an opaque HttpOnly cookie, marked Secure on HTTPS. The server-side session expires after 30 minutes and group changes take effect at the next sign-in. Sign-out revokes the portal session and uses the provider's end-session endpoint when it is advertised.
 
 For loopback development, FastAPI can store sessions in memory. Restarting that process ends those sessions. For a multi-replica deployment, set `PORTAL_SESSION_REDIS_URL` on each replica to the same private Redis 6.2 or newer service using a backend secret. Redis stores both the short-lived login transaction and the portal session, so a callback can reach any replica. FastAPI requires this setting for a non-loopback origin and returns HTTP 503 if the session store is unavailable. Use HTTPS for the portal and issuer outside loopback. If using a private CA, configure trust in the backend and browser.
+
+### Development resource APIs
+
+Under `/api/v1/projects/{project_id}`, the project membership and live catalog checks also cover
+`history?window=1h` (1h, 6h, 24h or 7d), `pod-metrics` and `inventory/{section}` (workloads, storage or events).
+History requires Prometheus range queries. Inventory requires the updated namespace-scoped portal-reader Role from GitOps. These routes do not write to Kubernetes.
+
+### Administration
+
+Platform admins with a live project catalog can query `GET /api/v1/admin/projects/{id}/state`.
+Active means all five observed ResourceQuota hard limits match the catalog. Unavailable includes RBAC or API failures. The archive check also lists ReplicaSets.
+The optional Keycloak group integration uses `PORTAL_MEMBER_ADMIN_URL` (HTTPS admin origin) and
+`PORTAL_MEMBER_SECRET` for the dedicated portal-members service account. Configure fine-grained permissions
+before enabling. GET and POST on `/api/v1/admin/projects/{id}/members` list direct members and add/remove
+an exact username. Removal requires the matching member ID. POST requires a matching Origin.
+Group membership is evaluated on sign-in, so existing sessions can retain access for 30 minutes.
+
+Creating a project or changing its development quota requires live infrastructure metrics.
+Before committing, the API checks CPU and memory request quotas against the sum of node
+allocatable resources reported by Prometheus. Equality is allowed. A single project exceeding
+either total returns 422. Missing or incomplete capacity returns 503. Aggregate project
+overcommit is advisory. Renaming and archiving do not require Prometheus.
+
+### Project quota checks
+
+The API routers live under `app/api/`. `app/services/projects.py` coordinates writes, `app/services/allocation.py` reads resource data and `app/quota.py` converts Kubernetes quantities to integer quota units. `app/main.py` assembles the routers and handles application lifecycle.
+
+Administrators can read the GitOps container defaults at `GET /api/v1/admin/projects/quota-defaults` and current quota consumption at `GET /api/v1/admin/projects/{project_id}/allocated`. Both use the existing reader or GitOps credentials. The writer checks the container defaults from the same Git revision as the proposed change. Quota reductions additionally require live ResourceQuota status for the reduced fields. Below-minimum values return 422. Missing policy or usage data blocks the affected change. The check is a snapshot and cannot lock the namespace during Argo CD reconciliation.
