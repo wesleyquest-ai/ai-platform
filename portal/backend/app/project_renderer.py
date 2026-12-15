@@ -5,12 +5,13 @@ import json
 import yaml
 
 # Bump only when the generated manifest contract changes incompatibly.
-FORMAT_VERSION = "1"
+FORMAT_VERSION = "2"
 FORMAT_PATH = "projects/renderer-version"
 TEMPLATES = ("application", "namespace", "policies")
 INDEX = "projects/kustomization.yaml"
 OVERLAY = "apps/portal/overlays/development"
 CATALOG = f"{OVERLAY}/projects.json"
+DELETED = f"{OVERLAY}/deleted.json"
 RETIRED = f"{OVERLAY}/retired.json"
 POOL = f"{OVERLAY}/pool.json"
 

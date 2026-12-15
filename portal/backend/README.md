@@ -27,9 +27,12 @@ on that repository and permission to commit directly to main. The response ident
 the GitHub commit. Check Argo CD separately for reconciliation.
 
 Deletion requires the exact ID, no Pods and no PVCs. The API needs list permission
-for persistentvolumeclaims in each managed namespace. Retired definitions keep the
-namespace and policies with a zero Pod quota. This does not remove external data,
-stop controllers or revoke Keycloak membership. See the GitOps README for setup.
+for persistentvolumeclaims in each managed namespace. Use action `purge` and the current definition as `previous` for active projects.
+Legacy archived projects omit `previous`. Old `delete` requests fail validation.
+The commit removes declarations and reserves the ID in `deleted.json`. Every 30 seconds
+each replica reconciles explicitly deleted IDs outside the active catalog, removing
+grants and auditing removed rows in one database transaction. User accounts remain.
+Complete scoped pruning in Argo CD as described in the GitOps projects README.
 
 Without a catalog, live project listing and details are enabled for `project-a` and `project-b` by default when using a Kubernetes connection. Set `PORTAL_KUBERNETES_NAMESPACES` to a JSON array to override that list. Grant the backend identity only the `list` verb on pods, resourcequotas, persistentvolumeclaims, events, deployments, statefulsets, daemonsets, jobs and cronjobs in the selected namespaces. Keep the kubeconfig outside the repository.
 
@@ -152,14 +155,14 @@ History requires Prometheus range queries. Inventory requires the updated namesp
 ### Administration
 
 Platform admins with a live project catalog can query `GET /api/v1/admin/projects/{id}/state`.
-Active means all five observed ResourceQuota hard limits match the catalog. Unavailable includes RBAC or API failures. The archive check also lists ReplicaSets.
+Active means all five observed ResourceQuota hard limits match the catalog. Unavailable includes RBAC or API failures. The deletion check also lists ReplicaSets.
 Set `PORTAL_DATABASE_URL` for authenticated catalogs. Use a dedicated PostgreSQL database and a non-superuser role with schema creation rights. The API applies numbered SQL files in `app/db` on startup under a transaction advisory lock. Add a new numbered file for future changes. Both replicas use the same database. Configuration failures block startup and database errors cannot restore access from stale session claims.
 
 `GET /api/v1/admin/projects/{id}/members` lists members for administrators and project owners. Same-origin POST accepts add, update or remove. Send the exact portal username and the role (viewer, developer or owner). Update and remove also require member_id and previous role. Only administrators can change owner assignments. Each write appends an event in the same transaction. The first sign-in registers the user by issuer and subject without granting project access. Assign roles in Projects → Members.
 
 To run the PostgreSQL integration tests, set `TEST_DATABASE_URL` to a disposable database and run `uv run pytest`. Tests create tables and synthetic records. Never point the tests at a live database.
 
-GET `/api/v1/admin/projects/{id}/archive-check` returns counts of Pods, workload controllers and PVCs. Archiving checks them again.
+GET `/api/v1/admin/projects/{id}/delete-check` returns counts of Pods, workload controllers and PVCs. Permanent deletion checks them again.
 Archival excludes the project from the active catalog. Historical membership records remain in PostgreSQL.
 
 Creating a project or changing its development quota requires live Kubernetes node access.
@@ -184,7 +187,7 @@ wait for catalog sync, then reload. This policy does not guarantee Pod schedulin
 
 The API routers live under `app/api/`. `app/services/projects.py` coordinates writes, `app/services/allocation.py` reads resource data and `app/quota.py` converts Kubernetes quantities to integer quota units. `app/main.py` assembles the routers and handles application lifecycle.
 
-Administrators can read the GitOps container defaults at `GET /api/v1/admin/projects/quota-defaults` and current quota consumption at `GET /api/v1/admin/projects/{project_id}/allocated`. The preview reads `limit-range.yaml` from the mounted portal-projects ConfigMap. Usage reads Kubernetes. Deploy the updated ConfigMap before upgrading the API. The same directory contains `retired.json` for early ID validation. Project IDs follow `^project-[a-z0-9](?:[a-z0-9-]{0,44}[a-z0-9])?$` without trimming. Unicode display names are supported. The writer checks the container defaults from the same Git revision as the proposed change. Quota reductions additionally require live ResourceQuota status for the reduced fields. Below-minimum values return 422. Missing policy or usage data blocks the affected change. The check is a snapshot and cannot lock the namespace during Argo CD reconciliation.
+Administrators can read the GitOps container defaults at `GET /api/v1/admin/projects/quota-defaults` and current quota consumption at `GET /api/v1/admin/projects/{project_id}/allocated`. The preview reads `limit-range.yaml` from the mounted portal-projects ConfigMap. Usage reads Kubernetes. Deploy the updated ConfigMap before upgrading the API. The same directory contains `retired.json` and `deleted.json` for early ID validation. Project IDs follow `^project-[a-z0-9](?:[a-z0-9-]{0,44}[a-z0-9])?$` without trimming. Unicode display names are supported. The writer checks the container defaults from the same Git revision as the proposed change. Quota reductions additionally require live ResourceQuota status for the reduced fields. Below-minimum values return 422. Missing policy or usage data blocks the affected change. The check is a snapshot and cannot lock the namespace during Argo CD reconciliation.
 
 ## Shared project renderer
 

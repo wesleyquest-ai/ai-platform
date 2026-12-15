@@ -24,6 +24,7 @@ def router(ctx: Context) -> APIRouter:
             "enabled": bool(settings.gitops_repository and settings.gitops_write_token),
             "projects": ctx.definitions(),
             "retired": catalog.retired(settings.projects_file),
+            "deleted": catalog.deleted(settings.projects_file),
         }
 
     @api.get("/admin/resource-pool")
@@ -49,10 +50,12 @@ def router(ctx: Context) -> APIRouter:
             raise HTTPException(503, "Check limit-range.yaml in the portal-projects ConfigMap.") from exc
         return container_defaults(source)
 
-    @api.get("/admin/projects/{project_id}/archive-check")
-    def archive_check(project_id: catalog.ProjectId, user: Viewer):
+    @api.get("/admin/projects/{project_id}/delete-check")
+    def delete_check(project_id: catalog.ProjectId, user: Viewer):
         ctx.require_operator(user)
-        if project_id not in ctx.definitions():
+        if project_id not in ctx.definitions() and project_id not in catalog.retired(
+            settings.projects_file
+        ):
             raise HTTPException(404, "Project not found")
         try:
             return kubernetes.archive_counts(project_id, settings.kubernetes_mode, settings.kubeconfig)
@@ -70,6 +73,8 @@ def router(ctx: Context) -> APIRouter:
     def state(project_id: catalog.ProjectId, user: Viewer):
         ctx.require_operator(user)
         target = ctx.definitions().get(project_id)
+        if not target and project_id not in catalog.retired(settings.projects_file):
+            raise HTTPException(404, "Project not found")
         try:
             value = kubernetes.quota_status(
                 project_id,

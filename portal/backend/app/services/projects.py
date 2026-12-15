@@ -28,7 +28,9 @@ async def manage_project(
         pool.validate(snapshot, projects, reserved, change.project)
         if change.previous:
             await check_reduction(change.previous, change.project, settings)
-    if change.action == "delete":
+    if change.action == "purge":
+        if change.id not in projects and change.id not in catalog.retired(settings.projects_file):
+            raise HTTPException(404, "Project not found")
         try:
             occupied = await asyncio.to_thread(
                 kubernetes.has_project_data, change.id, settings.kubernetes_mode, settings.kubeconfig
@@ -36,7 +38,7 @@ async def manage_project(
         except (ApiException, ConfigException, HTTPError, OSError) as exc:
             raise HTTPException(503, "Cannot verify the project's workloads and volume claims.") from exc
         if occupied:
-            raise HTTPException(409, "Remove workloads, Pods and volume claims before archiving.")
+            raise HTTPException(409, "Remove workloads, Pods and volume claims before permanent deletion.")
     receipt = await gitops.commit(
         change,
         projects,

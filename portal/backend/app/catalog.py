@@ -40,7 +40,7 @@ class Definition(BaseModel):
 
 class Change(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["create", "update", "delete"]
+    action: Literal["create", "update", "purge"]
     id: ProjectId
     confirmation: str | None = None
     previous: Definition | None = None
@@ -48,9 +48,11 @@ class Change(BaseModel):
 
     def validate_against(self, projects: dict[str, Definition]):
         current = projects.get(self.id)
-        if current != self.previous or (current is None) != (self.action == "create"):
+        if current != self.previous or (
+            self.action != "purge" and (current is None) != (self.action == "create")
+        ):
             raise HTTPException(409, "The project changed or already exists. Refresh and try again.")
-        if self.action == "delete":
+        if self.action == "purge":
             if self.confirmation != self.id:
                 raise HTTPException(422, "Type the exact project ID to confirm deletion.")
             if self.project is not None:
@@ -63,13 +65,21 @@ adapter = TypeAdapter(dict[ProjectId, Definition])
 
 
 def retired(path: Path) -> list[str]:
+    return project_index(path, "retired.json")
+
+
+def deleted(path: Path) -> list[str]:
+    return project_index(path, "deleted.json")
+
+
+def project_index(path: Path, filename: str) -> list[str]:
     try:
-        return TypeAdapter(list[ProjectId]).validate_json(path.with_name("retired.json").read_bytes())
+        return TypeAdapter(list[ProjectId]).validate_json(path.with_name(filename).read_bytes())
     except FileNotFoundError:
         # During rollout the old mount has no index. Git still rejects retired IDs.
         return []
     except (OSError, ValueError) as exc:
-        raise HTTPException(503, "Archived project index unavailable.") from exc
+        raise HTTPException(503, "Project ID index unavailable.") from exc
 
 
 def read(path: Path) -> dict[str, Definition]:

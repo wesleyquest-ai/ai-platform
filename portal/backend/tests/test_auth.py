@@ -31,35 +31,33 @@ def configured_app(**overrides):
     return create_app(Settings(_env_file=None, **values))
 
 
-def sign_in(client, groups):
+def sign_in(client, *, admin=False, roles=None):
     auth = client.app.state.authentication
+    groups = ["/platform-admin"] if admin else []
     user = Principal.from_claims({"sub": "tester", "preferred_username": "tester", "groups": groups})
     if auth.memberships is None:
         auth.memberships = Mock(roles=AsyncMock())
-    auth.memberships.roles.return_value = {
-        path.split("/")[-1]: "developer"
-        for path in groups
-        if path.startswith("/projects/") and path.count("/") == 2
-    }
+    auth.memberships.roles.return_value = roles or {}
     token = run(auth.sessions.add, user)
     client.cookies.set(auth.session_cookie, token)
     return token
 
 
 @pytest.mark.parametrize(
-    ("groups", "expected"),
+    ("admin", "roles", "expected"),
     [
-        (["/projects/project-a", "platform-admin"], {"project-a"}),
-        (["/projects/project-b", "/projects/project-b/deeper"], {"project-b"}),
-        (["/platform-admin"], {"project-a", "project-b", "model-evaluation"}),
-        ([], set()),
+        (False, {"project-a": "viewer"}, {"project-a"}),
+        (False, {"project-b": "developer"}, {"project-b"}),
+        (False, {"project-a": "owner"}, {"project-a"}),
+        (True, {}, {"project-a", "project-b", "model-evaluation"}),
+        (False, {}, set()),
     ],
 )
-def test_project_scopes_are_enforced_by_api(groups, expected):
+def test_project_scopes_are_enforced_by_api(admin, roles, expected):
     client = TestClient(configured_app(), base_url=ORIGIN)
     assert client.get(f"{API}/health").status_code == 200
     assert client.get(f"{API}/projects").status_code == 401
-    sign_in(client, groups)
+    sign_in(client, admin=admin, roles=roles)
     assert {p["id"] for p in client.get(f"{API}/projects").json()["items"]} == expected
     for path in ("workspaces", "overview/activities"):
         assert {item["project"] for item in client.get(f"{API}/{path}").json()["items"]} <= expected
@@ -76,7 +74,7 @@ def test_forbidden_live_project_never_reaches_kubernetes_or_prometheus(monkeypat
     monkeypatch.setattr(kubernetes, "read_project", read_project)
     monkeypatch.setattr("app.integrations.prometheus.read_usage", read_usage)
     client = TestClient(configured_app(kubernetes_mode="in-cluster"), base_url=ORIGIN)
-    sign_in(client, ["/projects/project-a"])
+    sign_in(client, roles={"project-a": "developer"})
     assert client.get(f"{API}/projects/project-b").status_code == 403
     assert client.get(f"{API}/projects/project-b/usage").status_code == 403
     read_project.assert_not_called()
@@ -101,14 +99,14 @@ def test_cluster_summary_hides_node_and_namespace_details(monkeypatch):
         base_url=ORIGIN,
     )
     assert client.get(f"{API}/infrastructure/summary").status_code == 401
-    sign_in(client, ["/projects/project-a"])
+    sign_in(client, roles={"project-a": "developer"})
     assert client.get(f"{API}/infrastructure").status_code == 403
     assert client.get(f"{API}/infrastructure/services/history").status_code == 403
     read_snapshot.assert_not_called()
     summary = client.get(f"{API}/infrastructure/summary").json()
     assert set(summary) == {"status", "evaluated_at", "capacity", "allocatable", "usage", "platform_usage"}
     assert summary["platform_usage"] == platform.model_dump()
-    sign_in(client, ["/platform-admin"])
+    sign_in(client, admin=True)
     assert client.get(f"{API}/infrastructure").json()["nodes"][0]["name"] == "node-a"
 
 
@@ -116,7 +114,7 @@ def test_logout_validates_origin_and_revokes_server_session(monkeypatch):
     client = TestClient(configured_app(), base_url=ORIGIN)
     auth = client.app.state.authentication
     monkeypatch.setattr(auth.client, "load_server_metadata", AsyncMock(return_value={}))
-    token = sign_in(client, ["/projects/project-a"])
+    token = sign_in(client, roles={"project-a": "developer"})
     assert client.get(f"{API}/auth/session").json()["status"] == "authenticated"
     assert (
         client.post(f"{API}/auth/logout", headers={"Origin": "https://elsewhere.test"}).status_code == 403
@@ -196,15 +194,15 @@ def test_overview_uses_memberships_even_for_admins(monkeypatch):
     )
     url = f"{API}/overview/usage"
     assert client.get(url).status_code == 401
-    sign_in(client, ["/platform-admin"])
+    sign_in(client, admin=True)
     admin = client.get(url).json()
     assert admin["membership"]["project_count"] == 0
     assert set(admin["projects"]) == {"project-a", "project-b"}
-    sign_in(client, ["/projects/project-a"])
+    sign_in(client, roles={"project-a": "developer"})
     member = client.get(url).json()
     assert set(member["projects"]) == {"project-a"}
     assert member["projects"]["project-a"]["limits"]["cpu_cores"] == 2
-    sign_in(client, ["/platform-admin", "/projects/project-a", "/projects/not-configured"])
+    sign_in(client, admin=True, roles={"project-a": "developer", "not-configured": "viewer"})
     result = client.get(url).json()
     assert "usage_groups" not in result and "nodes" not in result
     assert result["membership"] == {
@@ -212,7 +210,7 @@ def test_overview_uses_memberships_even_for_admins(monkeypatch):
         "usage": {"cpu_cores": 1, "memory_bytes": 20},
         "limits": {"cpu_cores": 2, "memory_bytes": 40},
     }
-    sign_in(client, ["/projects/project-a", "/projects/project-b"])
+    sign_in(client, roles={"project-a": "owner", "project-b": "viewer"})
     both = client.get(url).json()["membership"]
     assert both["limits"] == {"cpu_cores": 12, "memory_bytes": None}
     assert both["usage"] == totals.model_dump()
@@ -257,8 +255,8 @@ def test_catalog_rotates_in_place_and_preserves_sessions(tmp_path, monkeypatch):
     path = tmp_path / "projects.json"
     app = configured_app(projects_file=path, kubernetes_mode="in-cluster")
     admin, member = (TestClient(app, base_url=ORIGIN) for _ in range(2))
-    token = sign_in(admin, ["/platform-admin"])
-    sign_in(member, ["/projects/project-a"])
+    token = sign_in(admin, admin=True)
+    sign_in(member, roles={"project-a": "developer"})
     url = f"{API}/projects"
     assert admin.get(url).status_code == 503
     projects = {key: catalog_project(key) for key in ("project-a", "project-b")}
@@ -319,11 +317,16 @@ def test_project_write_permissions_and_delete_guards(tmp_path, monkeypatch):
     post = AsyncMock(return_value={"commit": "abcdef", "url": "https://example.test/commit"})
     monkeypatch.setattr(gitops, "commit", post)
     assert client.get(url).status_code == 401
-    sign_in(client, ["/projects/project-a"])
+    sign_in(client, roles={"project-a": "developer"})
     assert client.get(url).status_code == 403
     assert client.post(url, json=create, headers=headers).status_code == 403
-    sign_in(client, ["/platform-admin"])
-    assert client.get(url).json() == {"enabled": True, "projects": {"project-a": existing}, "retired": []}
+    sign_in(client, admin=True)
+    assert client.get(url).json() == {
+        "enabled": True,
+        "projects": {"project-a": existing},
+        "retired": [],
+        "deleted": [],
+    }
     assert client.get(url + "/quota-defaults").status_code == 503
     (tmp_path / "limit-range.yaml").write_text(
         "kind: LimitRange\nspec:\n  limits:\n    - type: Container\n"
@@ -403,6 +406,12 @@ def test_project_write_permissions_and_delete_guards(tmp_path, monkeypatch):
     delete = {"id": "project-a", "action": "delete", "previous": existing}
     assert client.post(url, json=delete, headers=headers).status_code == 422
     delete["confirmation"] = "project-a"
+    # A stale UI must never turn Archive into a permanent operation.
+    assert client.post(url, json=delete, headers=headers).status_code == 422
+    delete["action"] = "purge"
+    assert (
+        client.post(url, json={**delete, "confirmation": "project-b"}, headers=headers).status_code == 422
+    )
     check = Mock(return_value=True)
     monkeypatch.setattr(kubernetes, "has_project_data", check)
     assert client.post(url, json=delete, headers=headers).status_code == 409
@@ -414,6 +423,11 @@ def test_project_write_permissions_and_delete_guards(tmp_path, monkeypatch):
     assert client.post(url, json=delete, headers=headers).status_code == 200
     read.assert_not_called()
     assert post.await_count == 4
+    legacy = {"action": "purge", "id": "project-old", "confirmation": "project-old"}
+    assert client.post(url, json=legacy, headers=headers).status_code == 200
+    unknown = {"action": "purge", "id": "project-x", "confirmation": "project-x"}
+    assert client.post(url, json=unknown, headers=headers).status_code == 404
+    assert post.await_count == 5
     assert json.loads(path.read_text()) == {"project-a": existing}
 
 
@@ -427,7 +441,7 @@ def test_admin_without_writer_token_is_read_only(tmp_path):
         gitops_write_token=None,
     )
     client = TestClient(app, base_url=ORIGIN)
-    sign_in(client, ["/platform-admin"])
+    sign_in(client, admin=True)
     url = f"{API}/admin/projects"
     assert client.get(url).json()["enabled"] is False
     create = {"id": "project-c", "action": "create", "project": catalog_project("project-c")}
@@ -454,11 +468,11 @@ def test_management_admin_and_origin(tmp_path, monkeypatch):
     state = Mock(return_value="Active")
     monkeypatch.setattr(kubernetes, "quota_status", state)
     url = API + "/admin/projects/project-a"
-    sign_in(client, ["/projects/project-a"])
+    sign_in(client, roles={"project-a": "developer"})
     assert client.post(url + "/group", headers={"Origin": ORIGIN}).status_code == 404
-    for suffix in ("/members", "/state", "/archive-check"):
+    for suffix in ("/members", "/state", "/delete-check"):
         assert client.get(url + suffix).status_code == 403
-    sign_in(client, ["/platform-admin"])
+    sign_in(client, admin=True)
     assert client.get(url + "/state").json()["state"] == "Active"
     assert state.call_args.args[3]["pods"] == "10"
     url += "/members"
@@ -471,7 +485,7 @@ def test_management_admin_and_origin(tmp_path, monkeypatch):
     store.edit.assert_awaited_once()
     counts = {"controllers": 0, "pods": 1, "claims": 2}
     monkeypatch.setattr(kubernetes, "archive_counts", Mock(return_value=counts))
-    assert client.get(API + "/admin/projects/project-a/archive-check").json() == counts
+    assert client.get(API + "/admin/projects/project-a/delete-check").json() == counts
 
 
 @pytest.mark.parametrize(
@@ -525,11 +539,11 @@ def test_quota_reduction(tmp_path, monkeypatch, field, used, minimum):
     monkeypatch.setattr(kubernetes, "quota_used", read)
     url = API + "/admin/projects"
     allocated = url + "/project-a/allocated"
-    sign_in(client, ["/projects/project-a"])
+    sign_in(client, roles={"project-a": "developer"})
     assert client.get(allocated).status_code == 403
     assert client.get(url + "/quota-defaults").status_code == 403
     read.assert_not_called()
-    sign_in(client, ["/platform-admin"])
+    sign_in(client, admin=True)
     assert client.get(allocated).json()[field] == minimum
 
     def change(value):
@@ -575,9 +589,11 @@ def test_project_coder_access(tmp_path, monkeypatch):
             )
         ),
     )
-    sign_in(client, ["/projects/project-b"])
+    sign_in(client, roles={"project-b": "developer"})
     assert client.get(f"{API}/projects/project-a").status_code == 403
-    sign_in(client, ["/projects/project-a"])
+    sign_in(client, roles={"project-a": "viewer"})
+    assert client.get(f"{API}/projects/project-a").json().get("coder_url") is None
+    sign_in(client, roles={"project-a": "developer"})
     assert client.get(f"{API}/projects/project-a").json()["coder_url"] == link
     with pytest.raises(ValidationError):
         Settings(_env_file=None, coder_project_urls={"project-a": link + "?token=secret"})

@@ -77,6 +77,16 @@ async def test_first_login_and_project_roles():
                 "SELECT count(*) AS n FROM membership_events WHERE issuer=%s", (issuer,)
             )
             assert (await row.fetchone())["n"] == 4
+        await store.remove_deleted_grants({"project-b"})
+        assert len(await store.members(project, 0)) == 1
+        await store.remove_deleted_grants({project})
+        await store.remove_deleted_grants({project})
+        assert await store.members(project, 0) == []
+        async with store.pool.connection() as conn:
+            row = await conn.execute(
+                "SELECT count(*) AS n FROM membership_events WHERE issuer=%s", (issuer,)
+            )
+            assert (await row.fetchone())["n"] == 5
     finally:
         await store.pool.close()
 

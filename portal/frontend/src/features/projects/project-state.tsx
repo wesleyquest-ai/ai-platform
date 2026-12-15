@@ -12,10 +12,10 @@ export function ProjectState({id, expected, operation}: {
     refetchInterval: operation ? 10000 : 30000, retry: false,
   })
   const current = query.data?.definition
-  const pending = operation === "delete" ? !!current : expected && (
+  const pending = expected && (
     !current || current.name !== expected.name || (Object.keys(expected.development) as (keyof Definition["development"])[])
       .some(key => current.development[key] !== expected.development[key]))
   const status = query.isError ? "Unavailable" : !query.data ? "Checking…" :
-    pending ? (operation === "delete" ? "Retiring" : operation === "create" ? "Provisioning" : "Updating") : query.data.state
+    pending ? (operation === "create" ? "Provisioning" : "Updating") : query.data.state
   return <StatusBadge status={status} />
 }

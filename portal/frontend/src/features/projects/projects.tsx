@@ -5,7 +5,7 @@ import { sessionQuery } from "../auth/api"
 import { Ellipsis, Plus } from "lucide-react"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react"
-import type { Editor } from "./project-manager"
+import { LegacyProjects, type Editor } from "./project-manager"
 import { useQuery } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
 import { FolderKanban } from "lucide-react"
@@ -99,7 +99,7 @@ export function ProjectTable({ projects, preview = false, usage, edit }: {
         <DropdownMenuItem asChild><Link to={`/projects/${id}`}>View details</Link></DropdownMenuItem>
         <DropdownMenuItem onSelect={() => edit({id, mode:"edit"})}>Edit project</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => edit({id, mode:"resources"})}>Manage resources</DropdownMenuItem>
-        <DropdownMenuItem variant="destructive" onSelect={() => edit({id, mode:"delete"})}>Archive project</DropdownMenuItem>
+        <DropdownMenuItem variant="destructive" onSelect={() => edit({id, mode:"delete"})}>Permanently delete project</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   }})
@@ -145,6 +145,7 @@ export function Projects() {
         <dd className="mt-1 text-2xl font-semibold tabular-nums">{value}</dd>
       </div>)}
     </dl>}
+    {operator && <LegacyProjects />}
     {projects && <ProjectTable projects={projects} usage={usage} edit={operator ? ({id, mode}) => navigate(`/projects/${id}/settings?section=${mode}`) : undefined} />}
   </>
 }

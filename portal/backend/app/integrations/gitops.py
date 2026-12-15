@@ -44,15 +44,29 @@ def render(change: Change, projects: dict[str, Definition], files: dict[str, str
     archived = f"projects/retired/{key}.yaml"
     paths = renderer.paths(key)
     current = adapter.validate_json(files[CATALOG])
-    if files[archived] is not None and change.action == "create":
-        raise HTTPException(409, "This project ID is archived and cannot be reused.")
-    if current != projects or files[archived] is not None:
+    deleting = change.action == "purge"
+    legacy = files[archived] is not None
+    deleted = json.loads(files[renderer.DELETED])
+    retired = json.loads(files[renderer.RETIRED])
+    if (
+        current != projects
+        or key in deleted
+        or legacy != (key in retired)
+        or (legacy and (not deleting or key in current or files[active] is not None))
+    ):
+        raise conflict()
+    if deleting and not legacy and key not in current:
         raise conflict()
     change.validate_against(current)
     templates = {name: files[f"projects/templates/{name}.yaml"] for name in TEMPLATES}
-    deleting = change.action == "delete"
-    project = current[key] if deleting else change.project
-    generated = renderer.manifests(project.model_dump(), templates, deleting)
+    project = (
+        Definition.model_validate(yaml.safe_load(files[archived]))
+        if legacy
+        else (current[key] if deleting else change.project)
+    )
+    if project.id != key:
+        raise conflict()
+    generated = renderer.manifests(project.model_dump(), templates, legacy)
     ns = yaml.safe_load(generated[paths["namespace"]])
     policy = yaml.safe_load(generated[paths["policies"]])
     scope, app = yaml.safe_load_all(generated[paths["application"]])
@@ -76,34 +90,34 @@ def render(change: Change, projects: dict[str, Definition], files: dict[str, str
         raise conflict()
     index = yaml.safe_load(files[INDEX])
     entries = index["resources"]
-    if not isinstance(entries, list) or not all(f"{name}/namespace" in entries for name in current):
+    expected = [f"{name}/namespace" for name in [*current, *retired]]
+    if files[INDEX] != renderer.index(expected):
         raise conflict()
     updates = generated
     if change.action == "create":
-        if f"{key}/namespace" in entries or any(files[p] is not None for p in (*generated, active)):
-            raise conflict()
-        if files[INDEX] != renderer.index(entries):
+        if any(files[p] is not None for p in (*generated, active)):
             raise conflict()
         updates[INDEX] = renderer.index([*entries, f"{key}/namespace"])
     else:
-        previous = renderer.manifests(current[key].model_dump(), templates)
-        if Definition.model_validate(yaml.safe_load(files[active])) != current[key] or any(
-            files[path] != content for path, content in previous.items()
-        ):
+        previous = generated if deleting else renderer.manifests(current[key].model_dump(), templates)
+        if not legacy and Definition.model_validate(yaml.safe_load(files[active])) != current[key]:
+            raise conflict()
+        if any(files[path] != content for path, content in previous.items()):
             raise conflict()
     if deleting:
-        current.pop(key)
-        # The namespace index retains archived IDs even after removal from the catalog.
-        retired = {entry.split("/")[0] for entry in entries} - current.keys()
-        updates[renderer.RETIRED] = renderer.catalog(sorted(retired))
-        updates[archived] = files[active]
-        updates[active] = None
+        current.pop(key, None)
+        updates = {path: None for path in generated}
+        updates[archived if legacy else active] = None
+        updates[INDEX] = renderer.index(entry for entry in entries if entry != f"{key}/namespace")
+        updates[renderer.RETIRED] = renderer.catalog(sorted(set(retired) - {key}))
+        updates[renderer.DELETED] = renderer.catalog(sorted([*deleted, key]))
     else:
         current[key] = project
         updates[active] = yaml.safe_dump(project.model_dump(), sort_keys=False, allow_unicode=True)
     try:
         updates[CATALOG] = renderer.catalog(adapter.dump_python(current))
-        if len((updates[CATALOG] + updates.get(renderer.RETIRED, "")).encode()) > 950_000:
+        indexes = (CATALOG, renderer.RETIRED, renderer.DELETED)
+        if sum(len(updates.get(path, files[path]).encode()) for path in indexes) > 950_000:
             raise ValueError("Catalog too large")
     except ValueError as exc:
         raise HTTPException(422, "Project catalog is too large.") from exc
@@ -136,6 +150,8 @@ async def commit(
         paths.extend(
             [
                 INDEX,
+                renderer.RETIRED,
+                renderer.DELETED,
                 f"projects/definitions/{key}.yaml",
                 f"projects/retired/{key}.yaml",
                 RENDERER,

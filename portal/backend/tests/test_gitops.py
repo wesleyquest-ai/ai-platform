@@ -28,6 +28,8 @@ spec:
       default: {cpu: 500m, memory: 512Mi}
 """,
         gitops.POOL: '{"cpuMillis":0,"memoryMiB":0}\n',
+        gitops.renderer.DELETED: "[]\n",
+        gitops.renderer.RETIRED: "[]\n",
         gitops.CATALOG: "{}\n",
         gitops.INDEX: "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n",
         "projects/templates/namespace.yaml": """
@@ -59,7 +61,7 @@ spec:
 
 
 @pytest.mark.anyio
-async def test_atomic_commit_and_retirement(monkeypatch):
+async def test_atomic_commit_and_purge(monkeypatch):
     files = fixture_files()
     requests = []
     rejected = False
@@ -123,7 +125,7 @@ async def test_atomic_commit_and_retirement(monkeypatch):
             id=project.id,
             previous=previous,
             project=new,
-            confirmation=project.id if action == "delete" else None,
+            confirmation=project.id if action == "purge" else None,
         )
         return await gitops.commit(
             change,
@@ -145,7 +147,7 @@ async def test_atomic_commit_and_retirement(monkeypatch):
             await save("create", new=project.model_copy(update={"development": updated}))
         assert invalid.value.status_code == 422
     assert requests == []
-    files[gitops.RENDERER] = "2"
+    files[gitops.RENDERER] = "unsupported"
     with pytest.raises(HTTPException) as mismatch:
         await save("create", new=project)
     assert mismatch.value.status_code == 409
@@ -163,12 +165,11 @@ async def test_atomic_commit_and_retirement(monkeypatch):
     changed = project.model_copy(update={"name": "Updated"})
     await save("update", project, changed)
     assert len(requests[-1]["fileChanges"]["additions"]) == 2
-    await save("delete", changed)
+    await save("purge", changed)
     assert json.loads(files[gitops.CATALOG]) == {}
-    assert json.loads(files[gitops.renderer.RETIRED]) == ["project-c"]
-    assert "projects/definitions/project-c.yaml" not in files
-    assert "projects/retired/project-c.yaml" in files
-    assert "pods: '0'" in files["projects/project-c/policies/kustomization.yaml"]
+    assert json.loads(files[gitops.renderer.DELETED]) == ["project-c"]
+    assert yaml.safe_load(files[gitops.INDEX])["resources"] == []
+    assert not any("project-c" in path for path in files)
     with pytest.raises(HTTPException):
         await save("create", new=project)
     assert len(requests) == 4
@@ -213,3 +214,35 @@ def test_github_trusts_public_roots_with_custom_ca(monkeypatch, tmp_path):
     context = gitops.github_tls()
     assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
     assert len(context.get_ca_certs()) > 1
+
+
+def test_purge_legacy_archive_only_with_matching_manifests():
+    files = fixture_files()
+    key = "project-c"
+    files[gitops.renderer.RETIRED] = '["project-c"]'
+    files[gitops.INDEX] = gitops.renderer.index(["project-c/namespace"])
+    files["projects/definitions/project-c.yaml"] = None
+    project = {
+        "id": key,
+        "name": "C",
+        "development": {
+            "cpuRequestMillis": 500,
+            "cpuLimitMillis": 1000,
+            "memoryRequestMiB": 256,
+            "memoryLimitMiB": 1024,
+            "pods": 3,
+        },
+    }
+    files["projects/retired/project-c.yaml"] = yaml.safe_dump(project)
+    templates = {n: files[f"projects/templates/{n}.yaml"] for n in gitops.TEMPLATES}
+    generated = gitops.renderer.manifests(project, templates, True)
+    files.update(generated)
+    change = catalog.Change(id=key, action="purge", confirmation=key)
+    updates = gitops.render(change, {}, files, "example/gitops")
+    assert all(updates[p] is None for p in generated)
+    assert updates["projects/retired/project-c.yaml"] is None
+    assert json.loads(updates[gitops.renderer.RETIRED]) == []
+    assert json.loads(updates[gitops.renderer.DELETED]) == [key]
+    files[next(iter(generated))] += "# drift"
+    with pytest.raises(HTTPException):
+        gitops.render(change, {}, files, "example/gitops")

@@ -84,6 +84,21 @@ class Memberships:
             )
             return [Member.model_validate(r) async for r in rows]
 
+    async def remove_deleted_grants(self, projects: set[str]):
+        if not projects:
+            return
+        async with self.pool.connection() as conn:
+            # Concurrent replicas only audit the rows they actually removed.
+            await conn.execute(
+                """WITH removed AS (
+                    DELETE FROM project_members WHERE issuer=%s AND project=ANY(%s)
+                    RETURNING issuer,project,subject,role
+                )
+                INSERT INTO membership_events (issuer,project,subject,actor,old_role,new_role)
+                SELECT issuer,project,subject,'system:project-deletion',role,NULL FROM removed""",
+                (self.issuer, sorted(projects)),
+            )
+
     async def edit(self, project: str, actor: str, admin: bool, edit: Edit):
         async with self.pool.connection() as conn:
             # Serialize changes across replicas, including owner demotions.

@@ -17,7 +17,7 @@ import { sessionQuery } from "../auth/api"
 import { ResourceEditor } from "./resource-editor"
 import { fields, type Field, parseQuota, presetFor, toInputs } from "./quota-input"
 
-const titles = {create:"New project", edit:"Edit project", resources:"Manage resources", delete:"Archive project"}
+const titles = {create:"New project", edit:"Edit project", resources:"Manage resources", delete:"Permanently delete project"}
 export type Editor = {mode: keyof typeof titles; id: string}
 type Change = { confirmation?: string; action: string; id: string; previous?: Definition; project?: Definition }
 
@@ -28,7 +28,7 @@ function validateId(id: string, options: Options) {
   if (!/^project-[a-z0-9](?:[a-z0-9-]{0,44}[a-z0-9])?$/.test(id))
     return "Start with project- and use lowercase English letters, digits and internal hyphens. Maximum 54 characters."
   if (options.projects[id]) return "This project ID is already in use."
-  if (options.retired?.includes(id)) return "Archived project IDs cannot be reused."
+  if (options.retired?.includes(id) || options.deleted?.includes(id)) return "Reserved project IDs cannot be reused."
 }
 
 async function submit(change: Change): Promise<{ commit: string; url: string }> {
@@ -103,35 +103,39 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
       if (errors[limit] && !errors[req]) errors[req] = errors[limit] + " Raise the request or set a separate limit."
     }
   }
-  const archive = useQuery({
-    ...apiQuery<Record<"pods"|"controllers"|"claims",number>>(`/admin/projects/${selected}/archive-check`),
+  const checks = useQuery({
+    ...apiQuery<Record<"pods"|"controllers"|"claims",number>>(`/admin/projects/${selected}/delete-check`),
     enabled: mode === "delete" && options.enabled, refetchInterval: 30000, retry:false,
   })
-  const occupied = mode === "delete" && (!archive.isSuccess || Object.values(archive.data).some(n => n !== 0))
+  const occupied = mode === "delete" && (!checks.isSuccess || Object.values(checks.data).some(n => n !== 0))
   const mixedIncrease = recovering && increase && rows?.some(r => development[r.request] > r.available)
   const blocked = !!idError || occupied || !!mixedIncrease || !valid || Object.keys(errors).length > 0 ||
     (needsCapacity && (unavailable || !minima.isSuccess)) || (reducing && !allocated.isSuccess)
   const mutation = useMutation({ mutationFn: submit, retry: false })
-  if (selected && !previous) return <p>Project missing from catalog. <Button variant="outline" onClick={close}>Close</Button></p>
+  if (!mutation.data && selected && !previous && !(mode === "delete" && options.retired?.includes(selected))) return <p>Project missing from catalog. <Button variant="outline" onClick={close}>Close</Button></p>
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
-    const id = previous?.id ?? projectId
+    const id = mode === "create" ? projectId : selected
     if (blocked || mutation.isPending || !options.enabled) return
     if (review) {
       mutation.mutate(review)
       return
     }
     const project = action === "delete" ? undefined : { id, name: mode === "resources" && previous ? previous.name : String(form.get("name")).trim(), development }
-    const change = { action, id, previous, project, confirmation: action === "delete" ? String(form.get("confirmation")) : undefined }
+    const change = { action: action === "delete" ? "purge" : action, id, previous, project, confirmation: action === "delete" ? String(form.get("confirmation")) : undefined }
     if (mode === "create") setReview(change)
     else mutation.mutate(change)
   }
   if (mutation.data) return <div role="status" className="space-y-3">
+    {action === "delete" ? <>
+      <p>Removed {selected} from GitOps. Cluster cleanup is still required.</p>
+      <p>In Argo CD, prune only {selected}-policies in onprem-project-policies, then the {selected} namespace in onprem-projects. Check for new workloads and claims first.</p>
+    </> : <>
     <p>Saved to GitOps. Checking the catalog and Kubernetes quota.</p>
     <ProjectState id={mutation.variables.id} expected={mutation.variables.project} operation={action} />
     {action === "create" && <p>When the project is active, open Members to assign roles.</p>}
-    {action === "delete" && <p>The namespace is retained. Archived requires a zero Pod quota and no workloads or claims.</p>}
+    </>}
     <a className="mr-4 text-primary underline" href={mutation.data.url} target="_blank" rel="noreferrer">
       View commit {mutation.data.commit.slice(0, 8)}
     </a>
@@ -157,20 +161,20 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
         {blocked && <p role="alert">{idError ?? "Capacity or policy changed. Go back to check the quota."}</p>}
       </section>}
       {action === "delete" ? <div className="space-y-3 rounded-lg border border-destructive/40 p-4" key={selected}>
-        <p>Remove {selected} from the portal and block new Pods. The namespace and policies will remain.
-          The ID cannot be reused. Existing workloads, Pods or volume claims block archiving.</p>
-        <h3 className="font-semibold">Pre-archive checks</h3>
-        {options.enabled && archive.isPending && <LoadingState />}
-        {archive.isError && <ErrorState error={archive.error} retry={() => void archive.refetch()} />}
-        {archive.data && <dl className="divide-y rounded-lg border px-4">
+        <p>Permanently remove {selected} and its member access. Finish in Argo CD to delete the namespace and all resources inside it. This cannot be undone.
+          The ID cannot be reused. Existing workloads, Pods or volume claims block deletion.</p>
+        <h3 className="font-semibold">Pre-deletion checks</h3>
+        {options.enabled && checks.isPending && <LoadingState />}
+        {checks.isError && <ErrorState error={checks.error} retry={() => void checks.refetch()} />}
+        {checks.data && <dl className="divide-y rounded-lg border px-4">
           {(["pods","controllers","claims"] as const).map(key => <div key={key} className="flex justify-between gap-3 py-2">
             <dt>{{pods:"Pods (all phases)",controllers:"Workload controllers",claims:"Persistent volume claims"}[key]}</dt>
-            <dd className={archive.data[key] ? "font-medium text-destructive" : "font-medium"}>
-              {archive.data[key] || "Clear"}
+            <dd className={checks.data[key] ? "font-medium text-destructive" : "font-medium"}>
+              {checks.data[key] || "Clear"}
             </dd>
           </div>)}
         </dl>}
-        {occupied && archive.isSuccess && <p role="alert">Clear all listed resources before archiving.</p>}
+        {occupied && checks.isSuccess && <p role="alert">Clear all listed resources before deletion.</p>}
         <label className="flex items-start gap-2">
           <input type="checkbox" required className="mt-1" />
           I have verified workloads, backups and data retention.
@@ -257,7 +261,7 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
         <Button type="button" variant="outline" onClick={() => { if (review) { setReview(null); mutation.reset() } else close() }}>{review ? "Back" : "Cancel"}</Button>
         <Button type="submit" variant={action === "delete" ? "destructive" : "default"}
           disabled={!options.enabled || mutation.isPending || blocked}>
-          {mutation.isPending ? "Saving…" : action === "create" ? (review ? "Create project" : "Review project") : action === "update" ? "Save changes" : "Archive project"}
+          {mutation.isPending ? "Saving…" : action === "create" ? (review ? "Create project" : "Review project") : action === "update" ? "Save changes" : "Permanently delete project"}
         </Button>
       </div>
     </fieldset>
@@ -304,4 +308,18 @@ export function ProjectSettings({ id }: { id: string }) {
     </nav>
     <ProjectManager key={id+mode} editor={{id, mode}} close={() => navigate("/projects")} />
   </div>
+}
+
+export function LegacyProjects() {
+  const query = useQuery({...optionsQuery, refetchInterval: 30000})
+  const [selected, select] = useState("")
+  if (selected) return <ProjectManager key={selected} editor={{id:selected,mode:"delete"}} close={() => select("")} />
+  if (!query.data?.retired?.length) return null
+  return <Card className="gap-3 p-5 shadow-none">
+    <CardTitle>Previously archived projects</CardTitle>
+    {query.data.retired.map(id => <div key={id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+      <span>{id}</span>
+      <Button variant="outline" onClick={() => select(id)}>Review permanent deletion</Button>
+    </div>)}
+  </Card>
 }
