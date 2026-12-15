@@ -2,25 +2,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Card, CardTitle } from "@/components/ui/card"
+import { CardTitle } from "@/components/ui/card"
 import { LoadingState, ErrorState } from "@/components/common/feedback"
-import { StatusBadge } from "@/components/common/status-badge"
+import { useNavigate } from "react-router"
 import { apiQuery } from "@/lib/api"
 import type { Definition } from "./management-api"
 
-const steps = {
-  freeze: "Blocking new workloads and storage",
-  drain: "Stopping workloads",
-  release: "Checking storage and preparing cleanup",
-  purge: "Removing project resources from GitOps",
-  verify: "Waiting for cluster cleanup",
-  done: "Cleanup verified",
-}
-type Job = { project: string; phase: keyof typeof steps; failure: string | null; state: string; attempts: number }
-type Entry = { project: string; actor: string; occurred_at: string; phase: string; detail: string | null; revision: string | null }
 type Preview = { uid: string; claims: number; workloads: Record<string, number> }
-
-export const deletionQuery = apiQuery<{ jobs: Job[]; events: Entry[] }>("/admin/deletions")
 
 async function post(path: string, body?: unknown) {
   const result = await fetch("/api/v1/admin/deletions/" + path, {
@@ -30,49 +18,7 @@ async function post(path: string, body?: unknown) {
     const message = await result.json().catch(() => null)
     throw new Error(typeof message?.detail === "string" ? message.detail : "Refresh the project and check the deletion status.")
   }
-}
-
-function Progress({ job }: { job: Job }) {
-  const client = useQueryClient()
-  const retry = useMutation({
-    mutationFn: () => post(job.project + "/retry"),
-    onSuccess: () => client.invalidateQueries({queryKey:deletionQuery.queryKey}),
-    retry: false,
-  })
-  return <div className="space-y-2 text-sm" role="status">
-    <div className="flex flex-wrap items-center gap-3">
-      <strong>{job.project}</strong><StatusBadge status={job.state} />
-      <span>{steps[job.phase]}</span>
-    </div>
-    {job.failure && <>
-      <p className="text-destructive">{job.failure}</p>
-      <Button size="sm" variant="outline" disabled={retry.isPending} onClick={() => retry.mutate()}>
-        Retry cleanup
-      </Button>
-    </>}
-    {retry.error && <p role="alert">{retry.error.message}</p>}
-  </div>
-}
-
-export function DeletionHistory() {
-  const history = useQuery({...deletionQuery, refetchInterval:q =>
-    q.state.data?.jobs.some(j => j.state === "Deleting") ? 5000 : 30000})
-  if (history.isError) return <ErrorState error={history.error} retry={() => void history.refetch()} />
-  if (!history.data?.jobs.length) return null
-  return <Card className="gap-3 p-5 shadow-none">
-    {history.data.jobs.filter(j => j.state !== "Deleted").map(j => <Progress job={j} key={j.project} />)}
-    <details>
-      <summary className="cursor-pointer text-sm font-medium">Project deletion history</summary>
-      <ol className="mt-3 divide-y text-xs">
-        {history.data.events.map((e,i) => <li className="flex flex-wrap gap-3 py-3" key={i}>
-          <time>{new Date(e.occurred_at).toLocaleString()}</time>
-          <strong>{e.project}</strong><span>{e.phase}</span><span className="break-all">{e.actor}</span>
-          {e.revision && <code>{e.revision.slice(0,8)}</code>}
-          {e.detail && <span className="break-all">{e.detail}</span>}
-        </li>)}
-      </ol>
-    </details>
-  </Card>
+  return result.json() as Promise<{operation_id?:string}>
 }
 
 export function DeleteProject({ project, enabled, close }: {
@@ -80,14 +26,16 @@ export function DeleteProject({ project, enabled, close }: {
 }) {
   const [id,setId] = useState("")
   const client = useQueryClient()
+  const navigate=useNavigate()
   const key = project.id
   const preview = useQuery({...apiQuery<Preview>(`/admin/projects/${key}/delete-check`),
     enabled, retry:false, refetchInterval:30000})
   const submit = useMutation({
     mutationFn: (uid:string) => post(key,{confirmation:id, uid, previous:project, stop_workloads:true}),
-    onSuccess: () => {
-      void client.invalidateQueries({queryKey:deletionQuery.queryKey})
-      close()
+    onSuccess: result => {
+      void client.invalidateQueries({queryKey:["operations"]})
+      if (result.operation_id) navigate("/projects?operation="+result.operation_id)
+      else close()
     },
     retry:false,
   })

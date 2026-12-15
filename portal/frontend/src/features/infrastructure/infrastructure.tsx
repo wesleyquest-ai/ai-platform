@@ -1,3 +1,4 @@
+import { StackedBar } from "@/components/charts/stacked-bar"
 import { useEffect, useRef } from "react"
 import { Services } from "./services"
 import { Allocation } from "./allocation"
@@ -25,11 +26,23 @@ function ComputeValue({ value, format }: { value: number | null; format: (amount
   return <span className="tabular-nums">{format(value)}</span>
 }
 
+const groupColors = {platform:"var(--primary)",projects:"var(--chart-cpu)",system:"var(--chart-memory)",other:"var(--muted-foreground)"}
+
 function Distribution({ groups, total }: { groups: UsageGroup[]; total: ComputeResources }) {
   return <Card className="min-w-0 gap-3 overflow-hidden py-5 shadow-none">
     <div className="px-5">
       <CardTitle><h2>Resource distribution</h2></CardTitle>
       <CardDescription className="mt-1">Share of measured cluster usage. Select a group to view its namespaces.</CardDescription>
+    </div>
+    <div className="grid gap-4 px-5 py-2 @2xl/main:grid-cols-2">
+      {metrics.map(({key,title,format})=>{
+        const amount=total[key]
+        const segments=groups.map(({name,usage})=>({label:groupLabels[name],value:usage[key]??0,backgroundColor:groupColors[name],path:"/infrastructure/namespaces?group="+name}))
+        return <div key={key} className="space-y-2 text-sm">
+          <div className="flex justify-between font-medium">{title}<span>{amount===null?"No data":format(amount)}</span></div>
+          {amount!==null && amount>0 && <StackedBar segments={segments} total={amount} format={format}/>}
+        </div>
+      })}
     </div>
     <div className="hidden grid-cols-3 gap-8 px-5 text-xs text-muted-foreground @2xl/main:grid">
       <span>Group</span><span>CPU</span><span>Memory</span>
@@ -37,7 +50,7 @@ function Distribution({ groups, total }: { groups: UsageGroup[]; total: ComputeR
     <div className="divide-y border-t">
       {groups.map(({ name, usage }) => <Link key={name} to={"/infrastructure/namespaces?group=" + name}
         className="focus-ring grid items-center gap-3 px-5 py-4 hover:bg-muted/40 @2xl/main:grid-cols-3 @2xl/main:gap-8">
-        <span className="text-sm font-medium">{groupLabels[name]} <span aria-hidden>→</span></span>
+        <span className="flex items-center gap-2 text-sm font-medium"><span className="size-2.5 rounded-sm" style={{backgroundColor:groupColors[name]}}/>{groupLabels[name]} <span aria-hidden>→</span></span>
         {metrics.map(metric => <UsageShare key={metric.key} metric={metric} name={groupLabels[name]} usage={usage} total={total} />)}
       </Link>)}
     </div>
@@ -86,6 +99,7 @@ function ClusterMetrics({ data }: { data: InfrastructureMetrics }) {
     else if (item.left < bounds.left) list.scrollLeft -= bounds.left - item.left + 4
   }, [tab])
   if (!("nodes" in data)) return tab === "overview" ? <Summary data={data} /> : <Navigate replace to="/infrastructure" />
+  const unhealthy=data.nodes.filter(n=>n.ready===false || n.memory_pressure || n.disk_pressure)
   const counts = [
     ["Ready nodes", data.nodes.length ? `${data.nodes.filter(node => node.ready).length} / ${data.nodes.length}` : null],
     ["Namespaces", data.namespace_count],
@@ -107,6 +121,9 @@ function ClusterMetrics({ data }: { data: InfrastructureMetrics }) {
           <dd className="mt-2 text-2xl font-semibold tabular-nums">{count ?? "No data"}</dd>
         </div>)}
       </dl>
+      {unhealthy.length>0 && <Link className="rounded-lg border border-amber-500/50 p-3 text-sm hover:underline" to="/infrastructure/nodes">
+        Node readiness or resource pressure needs attention · {unhealthy.map(n=>n.name).join(", ")}
+      </Link>}
       <Summary data={data} />
     </TabsContent>
     <TabsContent value="nodes" className="min-w-0"><Nodes nodes={data.nodes} /></TabsContent>

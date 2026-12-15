@@ -1,12 +1,16 @@
+import { QuotaMeter } from "./quota-meter"
+import { Favorite,roleFor,usePreferences,type ProjectInfo } from "./preferences"
+import { useUrlFilter } from "@/hooks/use-url-filter"
 import { useMemo } from "react"
-import { useNavigate } from "react-router"
+import { useNavigate, useSearchParams } from "react-router"
 import { Button } from "@/components/ui/button"
 import { sessionQuery } from "../auth/api"
 import { Ellipsis, Plus } from "lucide-react"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react"
 import type { Editor } from "./project-manager"
-import { DeletionHistory, deletionQuery } from "./deletions"
+import { operations } from "@/components/operations/api"
+import { OperationSheet } from "@/components/operations/operation-sheet"
 import { useQuery } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
 import { FolderKanban } from "lucide-react"
@@ -20,11 +24,13 @@ import { metrics } from "../infrastructure/utilization"
 import { ProjectResource, useProjectResources } from "./project-resources"
 import { projectsQuery, type KubernetesProject, type Project, type ProjectDirectory } from "./api"
 
-type ProjectRow = (Project | KubernetesProject) & { measured?: {cpu_cores:number|null; memory_bytes:number|null} }
+type ProjectRow = (Project | KubernetesProject) & {info?:ProjectInfo; measured?: {cpu_cores:number|null; memory_bytes:number|null} }
 
 const projectColumn: ColumnDef<ProjectRow> = {
   id: "name", accessorFn: row => row.name + " " + row.id, header: "Project", cell: ({ row }) => (
-    <Link className="focus-ring inline-flex max-w-full items-center gap-2 font-semibold whitespace-normal hover:text-primary"
+    <div className="flex min-w-0 items-center gap-1 @lg/table:min-w-48">
+      <Favorite id={row.original.id} info={row.original.info}/>
+    <Link title={row.original.info?.description} className="focus-ring inline-flex max-w-full items-center gap-2 font-semibold whitespace-normal hover:text-primary"
       to={`/projects/${encodeURIComponent(row.original.id)}`}>
       <span className="hidden size-7 shrink-0 place-items-center rounded-md bg-muted/70 text-primary @lg/table:grid">
         <FolderKanban className="size-4" aria-hidden="true" />
@@ -36,7 +42,7 @@ const projectColumn: ColumnDef<ProjectRow> = {
             Pods · {row.original.pod_count}{row.original.pod_quota && " / " + row.original.pod_quota}
           </span>}
       </span>
-    </Link>
+    </Link></div>
   ),
 }
 
@@ -56,22 +62,27 @@ const demoColumns: ColumnDef<ProjectRow>[] = [
 ]
 
 const podColumn: ColumnDef<ProjectRow> = { accessorKey: "pod_count", header: "Pods", cell: ({ row }) => (
-  "pod_count" in row.original ? row.original.pod_count == null ? "Unavailable" : row.original.pod_count + (row.original.pod_quota ? " / " + row.original.pod_quota : "") : null
+  "pod_count" in row.original ? row.original.pod_count == null ? "Unavailable" : <div className="min-w-20 space-y-2 text-xs tabular-nums">{row.original.pod_count}{row.original.pod_quota ? " / "+row.original.pod_quota : ""}
+    <QuotaMeter resource="pods" label={row.original.id+" pod quota"} used={row.original.pod_count} hard={row.original.pod_quota??null}/></div> : null
 ) }
 
 const demoPreviewColumns = [projectColumn, statusColumn]
-const secondaryColumns = ["team", "environment", "namespace", "lifecycle", "pod_count", "cpu_cores", "memory_bytes"]
+const secondaryColumns = ["updated","team", "environment", "namespace", "lifecycle", "pod_count", "cpu_cores", "memory_bytes"]
 const attentionStatuses = new Set(["Needs attention", "Unavailable", "Provisioning"])
 
 export function ProjectTable({ projects, preview = false, usage, edit }: {
   edit?: (editor: Editor) => void
   projects: ProjectDirectory; preview?: boolean; usage: ReturnType<typeof useProjectResources>
 }) {
-  const jobs = useQuery({...deletionQuery, enabled:!!edit})
+  const [params] = useSearchParams()
+  const user=useQuery(sessionQuery).data?.user
+  const prefs=usePreferences(!projects.demo)
+  const [scope,setScope]=useUrlFilter("scope","all")
+  const jobs = useQuery({...operations(), enabled:!!edit})
   const liveColumns: ColumnDef<ProjectRow>[] = [projectColumn, statusColumn, podColumn]
-  if (!preview) liveColumns.splice(1, 0, { id: "environment", header: "Environments", cell: ({row}) => <div className="text-xs">
+  if (!preview) liveColumns.splice(1, 0, { id: "environment", header: "Env. / Role", cell: ({row}) => <div className="text-xs">
     <Link className="hover:underline" to={`/projects/${row.original.id}/development`}>Development</Link>
-    <div className="text-muted-foreground">Production · Not provisioned</div>
+    <span className="block text-muted-foreground capitalize">{roleFor(user,row.original.id)}</span>
   </div> })
   for (const metric of metrics) {
     liveColumns.push({
@@ -90,15 +101,26 @@ export function ProjectTable({ projects, preview = false, usage, edit }: {
     })
   }
   if (edit) {
-    liveColumns.splice(2, 0, { id:"lifecycle", header:"Project state", cell: ({row}) => <StatusBadge status={jobs.data?.jobs.find(j => j.project===row.original.id)?.state || ("lifecycle" in row.original && row.original.lifecycle) || "Unavailable"} /> })
+    liveColumns.splice(2, 0, { id:"lifecycle", header:"Project state", cell: ({row}) => {
+      const op=jobs.data?.items.find(j => j.project===row.original.id)
+      const status=("lifecycle" in row.original && row.original.lifecycle) || "Unavailable"
+      if (!op) return <StatusBadge status={status}/>
+      return <Link className="focus-ring" to={"?"+new URLSearchParams({...Object.fromEntries(params),operation:op.id})} aria-label={"View latest operation for "+op.project}>
+        <StatusBadge status={op.status==="Running" ? (op.kind==="delete" ? "Deleting" : op.kind==="create" ? "Provisioning":"Updating") : status} />
+      </Link>
+    } })
     liveColumns[liveColumns.indexOf(statusColumn)] = {...statusColumn, header:"Workloads"}
   }
+  if(!preview)liveColumns.push({id:"updated",header:"Last change",cell:({row})=>
+    row.original.info?.updated_at ? <time title="Last verified portal change">{new Date(row.original.info.updated_at).toLocaleDateString()}</time>:"—"})
   if (edit) liveColumns.push({ id: "actions", header: () => <span className="sr-only">Actions</span>, cell: ({row}) => {
     const id = row.original.id
     return <DropdownMenu>
       <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" aria-label={`Actions for ${id}`}><Ellipsis /></Button></DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem asChild><Link to={`/projects/${id}`}>View details</Link></DropdownMenuItem>
+        <DropdownMenuItem asChild><Link to={`/projects/${id}/development`}>Development</Link></DropdownMenuItem>
+        <DropdownMenuItem asChild><Link to={`/projects/${id}/members`}>Members</Link></DropdownMenuItem>
         <DropdownMenuItem onSelect={() => edit({id, mode:"edit"})}>Edit project</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => edit({id, mode:"resources"})}>Manage resources</DropdownMenuItem>
         <DropdownMenuItem variant="destructive" onSelect={() => edit({id, mode:"delete"})}>Permanently delete project</DropdownMenuItem>
@@ -107,13 +129,35 @@ export function ProjectTable({ projects, preview = false, usage, edit }: {
   }})
   const columns = projects.demo ? (preview ? demoPreviewColumns : demoColumns) : liveColumns
   const data = useMemo(() => {
-    if (preview) return [...projects.items].sort((a,b) =>
+    const rows=projects.items.map(row=>({...row,info:projects.demo?undefined:prefs.data?.[row.id]}))
+    if (preview) return rows.sort((a,b) =>
       Number(attentionStatuses.has(b.status)) - Number(attentionStatuses.has(a.status)),
     ).slice(0,5)
     const readings = usage.data?.status === "live" ? usage.data.projects : undefined
-    return projects.items.map(row => ({ ...row, measured: readings?.[row.id]?.usage }))
-  }, [preview,projects.items,usage.data])
-  return <DataTable data={data} columns={columns} noun="projects" preview={preview} extraStatuses={["attention"]} secondaryColumns={secondaryColumns} />
+    return rows.filter(row=>projects.demo || (scope==="favorites"?row.info?.favorite:scope==="mine"?user?.projects.includes(row.id):true))
+      .map(row => ({ ...row, measured: readings?.[row.id]?.usage }))
+  }, [preview,projects.items,projects.demo,usage.data,prefs.data,scope,user])
+  return <>
+    {!projects.demo && !preview && user && <div className="flex flex-wrap items-center gap-2">
+      {([["all","All projects"],["favorites","Favorites"],...(user.admin?[["mine","My projects"]]:[])]).map(([key,label])=>
+        <Button key={key} size="sm" variant={scope===key?"secondary":"ghost"} aria-pressed={scope===key} onClick={()=>setScope(key)}>{label}</Button>)}
+      {prefs.isError && <span role="status" className="text-sm text-destructive">Preferences unavailable</span>}
+    </div>}
+    <DataTable<ProjectRow> data={data} columns={columns} noun="projects" preview={preview} extraStatuses={["attention"]} secondaryColumns={secondaryColumns} /></>
+}
+
+function RecentOperations() {
+  const [params] = useSearchParams()
+  const query=useQuery(operations())
+  if (query.isError) return <ErrorState error={query.error} retry={()=>void query.refetch()}/>
+  const items=query.data?.items.filter(op=>op.status!=="Succeeded") ?? []
+  if (!items.length) return null
+  return <section className="rounded-xl border bg-card p-4 text-sm">
+    <div className="mb-2 flex justify-between"><strong>Project operations</strong><Link className="text-primary underline" to="/activity">View activity</Link></div>
+    {items.map(op=><Link className="flex flex-wrap items-center gap-3 py-2 hover:underline" key={op.id} to={"?"+new URLSearchParams({...Object.fromEntries(params),operation:op.id})}>
+      <StatusBadge status={op.status}/><span className="capitalize">{op.kind}</span>{op.project}
+    </Link>)}
+  </section>
 }
 
 export function Projects() {
@@ -139,7 +183,7 @@ export function Projects() {
     {projects && !projects.demo && <dl className="grid grid-cols-2 gap-3 @2xl/main:grid-cols-4">
       {[
         ["Total projects",projects.items.length],
-        ["Healthy workloads",projects.items.filter(p=>p.status==="Healthy").length],
+        ["Healthy projects",projects.items.filter(p=>p.status==="Healthy").length],
         ["No workloads",projects.items.filter(p=>p.status==="No workloads").length],
         ["Needs attention",projects.items.filter(p=>attentionStatuses.has(p.status)).length],
       ].map(([label,value]) => <div key={label} className="rounded-xl border bg-card p-4">
@@ -147,7 +191,8 @@ export function Projects() {
         <dd className="mt-1 text-2xl font-semibold tabular-nums">{value}</dd>
       </div>)}
     </dl>}
-    {operator && <DeletionHistory />}
-    {projects && <ProjectTable projects={projects} usage={usage} edit={operator ? ({id, mode}) => navigate(`/projects/${id}/settings?section=${mode}`) : undefined} />}
+    {operator && <><RecentOperations /><OperationSheet /></>}
+    {projects && !projects.items.length && <p className="rounded-lg border p-5 text-sm">{operator?"Create a project to begin.":"Ask a project owner to add your account to a project."}</p>}
+    {projects && projects.items.length>0 && <ProjectTable projects={projects} usage={usage} edit={operator ? ({id, mode}) => navigate(`/projects/${id}/settings?section=${mode}`) : undefined} />}
   </>
 }

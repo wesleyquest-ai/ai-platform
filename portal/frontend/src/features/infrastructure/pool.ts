@@ -27,13 +27,18 @@ export function budget(data: InfrastructureSnapshot | null, reserve: Reserve | u
     memory += memory_bytes
   }
   const totals = { cpuMillis: Math.floor(Number((cpu * 1000).toFixed(7))), memoryMiB: Math.floor(memory / 2**20) }
+  const nodes=data.nodes.filter(eligible)
   return resources.map(resource => {
     const { field, request, limit } = resource
     const capacity = totals[field]
+    const raw = nodes.reduce((sum,node)=>sum+(field==="cpuMillis"
+      ? (node.capacity?.cpu_cores??NaN)*1000
+      : (node.capacity?.memory_bytes??NaN)/2**20),0)
+    const physical=Number.isFinite(raw)&&raw>=capacity?Math.floor(raw):null
     const pool = capacity - reserve[field]
     const assigned = projects.reduce((sum, p) => sum + p.development[request], 0)
     const limits = projects.reduce((sum, p) => sum + p.development[limit], 0)
-    return { ...resource, capacity, pool, assigned, limits, available: pool - assigned }
+    return { ...resource, physical, capacity, pool, assigned, limits, available: pool - assigned }
   })
 }
 export type Budget = NonNullable<ReturnType<typeof budget>>

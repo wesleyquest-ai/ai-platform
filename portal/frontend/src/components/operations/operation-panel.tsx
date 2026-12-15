@@ -1,0 +1,144 @@
+import { useState } from "react"
+import { Clock3 } from "lucide-react"
+import { Logs } from "./operation-logs"
+import { Steps } from "./operation-timeline"
+import { Resources } from "./operation-resources"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Button } from "@/components/ui/button"
+import { ErrorState, LoadingState } from "@/components/common/feedback"
+import { StatusBadge } from "@/components/common/status-badge"
+import { runningRefreshMs, elapsed, timeline } from "./api"
+export function OperationPanel({ id }: { id: string }) {
+  const [tab, setTab] = useState("overview")
+  return <OperationContent key={id} id={id} tab={tab} onTabChange={setTab} />
+}
+
+function OperationContent({
+  id,
+  tab,
+  onTabChange,
+}: {
+  id: string
+  tab: string
+  onTabChange: (value: string) => void
+}) {
+  const query = useQuery(timeline(id))
+  const client = useQueryClient()
+  const retry = useMutation({
+    mutationFn: async (project: string) => {
+      const res = await fetch("/api/v1/admin/deletions/" + encodeURIComponent(project) + "/retry", {
+        method: "POST",
+      })
+      if (!res.ok) throw new Error("Unable to retry cleanup. Refresh Activity.")
+    },
+    retry: false,
+    onSuccess: () => client.invalidateQueries({ queryKey: ["operations"] }),
+  })
+  if (query.isError) return <ErrorState error={query.error} retry={() => void query.refetch()} />
+  if (!query.data) return <LoadingState />
+  const { op, events } = query.data
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-3 text-sm">
+      <header className="space-y-3">
+        <div className="pr-9">
+          <h2 className="text-lg font-semibold tracking-tight first-letter:uppercase">{op.kind} project</h2>
+          <p className="break-all text-muted-foreground">{op.project}</p>
+        </div>
+        <div className="flex items-center justify-between">
+          <StatusBadge status={op.status} />
+          <span className="flex items-center gap-1.5 text-xs tabular-nums">
+            <Clock3 size={14} />
+            {elapsed(op.started_at, op.status === "Running" ? query.dataUpdatedAt : op.updated_at)}
+          </span>
+        </div>
+      </header>
+      <Tabs value={tab} onValueChange={onTabChange} className="min-h-0 flex-1 gap-0">
+        <TabsList variant="line" aria-label="Operation views" className="w-full shrink-0 border-b">
+          {["Overview", "Logs", "Resources", "Details"].map((t) => (
+            <TabsTrigger className="px-1 text-xs sm:text-sm" key={t} value={t.toLowerCase()}>
+              {t}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        <TabsContent className="min-h-0 space-y-4 overflow-y-auto overscroll-contain py-4" value="overview">
+          <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-1.5 border-b pb-4 text-sm">
+            <dt className="text-muted-foreground">Requested by</dt>
+            <dd className="break-all">{op.username}</dd>
+            <dt className="text-muted-foreground">Started</dt>
+            <dd>{new Date(op.started_at).toLocaleString()}</dd>
+            {op.status !== "Running" && (
+              <>
+                <dt className="text-muted-foreground">{op.status === "Failed" ? "Failed" : "Completed"}</dt>
+                <dd>{new Date(op.updated_at).toLocaleString()}</dd>
+              </>
+            )}
+          </dl>
+
+          {op.kind === "delete" && op.status !== "Succeeded" && (
+            <p className="text-muted-foreground">
+              CPU and memory requests remain assigned until cleanup is verified.
+            </p>
+          )}
+          <Steps op={op} events={events} now={query.dataUpdatedAt} />
+          {op.failure && (
+            <div role="alert" className="space-y-2 text-destructive">
+              <p>{op.failure}</p>
+              {op.kind === "delete" && (
+                <Button variant="outline" disabled={retry.isPending} onClick={() => retry.mutate(op.project)}>
+                  Retry cleanup
+                </Button>
+              )}
+              {retry.error?.message}
+            </div>
+          )}
+        </TabsContent>
+        <TabsContent
+          className="min-h-0 min-w-0 pt-3 data-[state=active]:flex data-[state=active]:flex-col"
+          value="logs"
+        >
+          <Logs op={op} events={events} />
+        </TabsContent>
+        <TabsContent className="min-h-0 overflow-y-auto overscroll-contain py-4" value="resources">
+          <Resources op={op} />
+        </TabsContent>
+        <TabsContent
+          value="details"
+          className="min-h-0 space-y-3 overflow-y-auto overscroll-contain py-4 break-all"
+        >
+          <p>Operation ID · {op.id}</p>
+          <p>Requester ID · {op.actor}</p>
+          {events.map(
+            (e) =>
+              e.revision &&
+              op.repository && (
+                <a
+                  className="block text-primary underline"
+                  key={e.id}
+                  href={"https://github.com/" + op.repository + "/commit/" + e.revision}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Commit {e.revision}
+                </a>
+              ),
+          )}
+          <h3 className="font-semibold">Recorded API calls</h3>
+          {!events.some((e) => e.calls.length) && <p>No calls recorded.</p>}
+          {events.map((e) =>
+            e.calls.map((c, i) => (
+              <div className="rounded-md bg-muted p-2 font-mono text-xs" key={e.id + "-" + i}>
+                {c.method} {c.path} · {c.status || "No response"} · {c.ms} ms
+              </div>
+            )),
+          )}
+        </TabsContent>
+      </Tabs>
+      {op.status === "Running" && (
+        <p className="shrink-0 border-t pt-3 text-xs text-muted-foreground">
+          Refreshes every {runningRefreshMs / 1000} seconds while visible
+        </p>
+      )}
+    </div>
+  )
+}

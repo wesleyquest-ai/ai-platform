@@ -1,3 +1,5 @@
+import { projectsQuery } from "../projects/api"
+import { Navigate } from "react-router"
 import { useQuery } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
 import { Terminal } from "lucide-react"
@@ -29,7 +31,11 @@ const columns: ColumnDef<Workspace>[] = [
 ]
 
 export function Workspaces() {
-  const query = useQuery(workspacesQuery)
+  const projects=useQuery(projectsQuery)
+  const query = useQuery({...workspacesQuery,enabled:!!projects.data?.demo})
+  if(projects.isError)return <ErrorState error={projects.error} retry={()=>void projects.refetch()}/>
+  if(!projects.data)return <LoadingState/>
+  if(!projects.data.demo)return <Navigate replace to="/projects"/>
   return <>
     <PageHeading title="Workspaces" description="Browse development environments and their current status." />
     {query.isPending && <LoadingState />}

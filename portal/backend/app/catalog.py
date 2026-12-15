@@ -29,6 +29,14 @@ class Definition(BaseModel):
     id: ProjectId
     name: str = Field(min_length=1, max_length=80)
     development: Development
+    description: str = Field(default="", max_length=300, exclude_if=lambda v: not v)
+
+    @field_validator("description")
+    @classmethod
+    def check_description(cls, value: str):
+        if not value.isprintable() or value != value.strip():
+            raise ValueError("Use a single line without leading or trailing spaces.")
+        return value
 
     @field_validator("name")
     @classmethod

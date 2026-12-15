@@ -1,3 +1,4 @@
+import { QuotaMeter } from "./quota-meter"
 import { useQuery } from "@tanstack/react-query"
 import { metrics } from "../infrastructure/utilization"
 import { overviewUsageQuery } from "../overview/api"
@@ -16,10 +17,8 @@ export function ProjectResource({ id, metric, query }: {
   const used = resources?.usage[metric.key]
   const limit = resources?.limits[metric.key]
   if (query.isPending) return <span>Loading…</span>
-  return <div className="min-w-32 space-y-2 text-xs tabular-nums">
+  return <div className="min-w-28 space-y-2 text-xs tabular-nums">
     <span>{used == null ? "No data" : metric.format(used)} / {limit == null ? "—" : metric.format(limit)}</span>
-    {used != null && limit != null && limit > 0 && <progress className="capacity-progress"
-      aria-label={id + " " + metric.title} value={Math.min(used, limit)} max={limit}
-      style={{ color: metric.key === "cpu_cores" ? "var(--chart-cpu)" : "var(--chart-memory)" }} />}
+    {used != null && limit != null && limit > 0 && <QuotaMeter label={id+" "+metric.title} resource={metric.key==="cpu_cores"?"cpu":"memory"} used={used} hard={limit} />}
   </div>
 }

@@ -1,0 +1,113 @@
+"""Track project writes independently of the lifetime of an HTTP request."""
+
+import asyncio
+import logging
+
+from fastapi import HTTPException
+from psycopg.types.json import Jsonb
+
+from .. import catalog
+from ..integrations import gitops, kubernetes, trace
+
+
+async def holds(store):
+    if not store:
+        return {}
+    async with store.pool.connection() as conn:
+        rows = await conn.execute(
+            "SELECT project,definition FROM project_deletions WHERE issuer=%s AND phase!='done'",
+            (store.issuer,),
+        )
+        return {r["project"]: catalog.Definition.model_validate(r["definition"]) async for r in rows}
+
+
+async def transition(conn, oid, phase, calls, revision=None, failure=None):
+    await conn.execute(
+        """UPDATE project_changes SET phase=%s,revision=coalesce(%s,revision),
+        failure=%s,updated_at=clock_timestamp() WHERE id=%s""",
+        (phase, revision, failure, oid),
+    )
+    await conn.execute(
+        """INSERT INTO change_events(operation_id,phase,detail,revision,calls)
+        VALUES (%s,%s,%s,%s,%s)""",
+        (oid, phase, failure, revision, Jsonb(calls)),
+    )
+
+
+async def track(store, change, actor, write):
+    async with store.pool.connection() as conn:
+        row = await conn.execute(
+            """INSERT INTO project_changes(issuer,project,actor,kind,definition)
+            VALUES (%s,%s,%s,%s,%s) RETURNING id""",
+            (store.issuer, change.id, actor, change.action, Jsonb(change.project.model_dump())),
+        )
+        oid = (await row.fetchone())["id"]
+        await conn.execute("INSERT INTO change_events(operation_id,phase) VALUES (%s,'requested')", (oid,))
+    with trace.capture() as calls:
+        try:
+            receipt = await write()
+        except Exception as exc:
+            code = f" (HTTP {exc.status_code})" if isinstance(exc, HTTPException) else ""
+            async with store.pool.connection() as conn:
+                await transition(
+                    conn,
+                    oid,
+                    "commit",
+                    calls,
+                    failure=f"Could not confirm GitOps write{code}. Check main before retrying.",
+                )
+            raise
+        async with store.pool.connection() as conn:
+            await transition(conn, oid, "sync", calls, receipt["commit"])
+        return {**receipt, "operation_id": oid}
+
+
+async def tick(store, settings):
+    async with store.pool.connection() as conn:
+        rows = await conn.execute(
+            """SELECT *,started_at < now()-interval '15 minutes' AS expired
+            FROM project_changes WHERE issuer=%s AND failure IS NULL
+            AND (phase='sync' OR (phase='commit' AND started_at < now()-interval '15 minutes'))
+            ORDER BY updated_at LIMIT 1 FOR UPDATE SKIP LOCKED""",
+            (store.issuer,),
+        )
+        job = await rows.fetchone()
+        if not job:
+            return
+        oid = job["id"]
+        if job["expired"]:
+            await transition(
+                conn,
+                oid,
+                job["phase"],
+                [],
+                failure="Verification timed out. Check GitOps, Argo CD and the live quota.",
+            )
+            return
+        target = catalog.Definition.model_validate(job["definition"])
+        await conn.execute("UPDATE project_changes SET updated_at=now() WHERE id=%s", (oid,))
+        with trace.capture() as calls:
+            try:
+                if catalog.read(settings.projects_file).get(target.id) != target:
+                    return
+                state = await asyncio.to_thread(
+                    kubernetes.quota_status,
+                    target.id,
+                    settings.kubernetes_mode,
+                    settings.kubeconfig,
+                    gitops.hard_limits(target),
+                )
+            except Exception as exc:
+                logging.getLogger(__name__).warning("Verification deferred (%s)", type(exc).__name__)
+                return
+            if state == "Active":
+                await transition(conn, oid, "done", calls)
+
+
+async def worker(store, settings):
+    while True:
+        try:
+            await tick(store, settings)
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Change worker deferred (%s)", type(exc).__name__)
+        await asyncio.sleep(5)

@@ -6,7 +6,7 @@ from urllib3.exceptions import HTTPError
 from .. import catalog, pool
 from ..integrations import drain, gitops, kubernetes
 from ..quota import FIELDS, container_defaults
-from ..services import deletions
+from ..services import deletions, operations
 from ..services import projects as management
 from ..services.allocation import allocated
 from .dependencies import Context
@@ -19,9 +19,11 @@ def router(ctx: Context) -> APIRouter:
     Viewer = ctx.viewer
 
     @api.get("/admin/projects")
-    def project_options(user: Viewer):
+    async def project_options(user: Viewer):
         ctx.require_operator(user)
+        held = await operations.holds(auth.memberships) if settings.database_url else {}
         return {
+            **({"holds": held} if held else {}),
             "enabled": bool(settings.gitops_repository and settings.gitops_write_token),
             "projects": ctx.definitions(),
             "deleted": catalog.deleted(settings.projects_file),
@@ -37,7 +39,13 @@ def router(ctx: Context) -> APIRouter:
         ctx.require_operator(user)
         if not user or not auth.origin or request.headers.get("origin") != auth.origin:
             raise HTTPException(403, "Invalid request origin.")
-        return await management.update_reserve(change, ctx.definitions(), settings, user)
+        return await management.update_reserve(
+            change,
+            ctx.definitions(),
+            settings,
+            user,
+            await operations.holds(auth.memberships) if settings.database_url else {},
+        )
 
     @api.get("/admin/projects/quota-defaults")
     def quota_defaults(user: Viewer) -> dict[str, int]:
@@ -97,7 +105,17 @@ def router(ctx: Context) -> APIRouter:
                 )
                 if await pending.fetchone():
                     raise HTTPException(409, "Deletion already recorded for this project ID.")
-        return await management.manage_project(change, ctx.definitions(), settings, user)
+        projects = ctx.definitions()
+        if settings.database_url and auth.memberships and change.action != "purge":
+            change.validate_against(projects)
+            held = await operations.holds(auth.memberships)
+            return await operations.track(
+                auth.memberships,
+                change,
+                user.id,
+                lambda: management.manage_project(change, projects, settings, user, held),
+            )
+        return await management.manage_project(change, projects, settings, user)
 
     def store(user, request=None):
         ctx.require_operator(user)

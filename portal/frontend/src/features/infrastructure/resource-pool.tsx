@@ -1,3 +1,4 @@
+import { StackedBar } from "@/components/charts/stacked-bar"
 import { PlatformReserve } from "./platform-reserve"
 import { useState, type FormEvent } from "react"
 import { useQuery, useMutation } from "@tanstack/react-query"
@@ -11,17 +12,16 @@ import { budget, poolQuery, resources, type Budget, type Reserve } from "./pool"
 
 function BudgetBreakdown({ row }: { row: Budget[number] }) {
   const color = row.field === "cpuMillis" ? "var(--chart-cpu)" : "var(--chart-memory)"
+  const total=row.physical??row.capacity
   const segments = [
+    ...(row.physical==null?[]:[{label:"Node reservations & overhead",value:total-row.capacity,backgroundColor:"var(--primary)"}]),
     { label: "Platform reserve", value: row.capacity - row.pool, backgroundColor: "var(--muted-foreground)" },
     { label: "Assigned requests", value: row.assigned, backgroundColor: color },
     { label: "Available", value: Math.max(0, row.available), backgroundColor: `color-mix(in srgb, ${color} 24%, var(--card))` },
   ]
   const showBar = row.capacity > 0 && row.available >= 0
   return <>
-    {showBar && <div aria-hidden className="flex h-3 overflow-hidden rounded-full">
-      {segments.map(({label, value, backgroundColor}) =>
-        <span key={label} style={{ width: value / row.capacity * 100 + "%", backgroundColor }} />)}
-    </div>}
+    {showBar && <StackedBar segments={segments} total={total} format={row.format}/>}
     <dl className="grid grid-cols-[1fr_auto] gap-x-2 gap-y-1.5">
       {segments.map(({label, value, backgroundColor}) => <div key={label} className="contents">
         <dt className="flex items-center gap-2">
@@ -32,6 +32,7 @@ function BudgetBreakdown({ row }: { row: Budget[number] }) {
       </div>)}
     </dl>
     <dl className="grid grid-cols-[1fr_auto] gap-2 border-t pt-3 text-muted-foreground [&_dd]:text-right">
+      {row.physical!=null && <><dt>Eligible node capacity</dt><dd>{row.format(total)}</dd></>}
       <dt>Schedulable capacity</dt><dd>{row.format(row.capacity)}</dd>
       <dt>Project pool</dt><dd>{row.format(Math.max(0,row.pool))}</dd>
       <dt>Combined limits</dt><dd>{row.format(row.limits)}</dd>
@@ -63,7 +64,7 @@ export function ResourcePool({data, options}: {data: InfrastructureSnapshot; opt
   const draft = {cpuMillis: Math.round(Number(cpu)*1000), memoryMiB: Number(memory)*1024}
   const invalid = !cpu || !memory || draft.cpuMillis/1000 !== Number(cpu) ||
     Object.values(draft).some(n => !Number.isInteger(n) || n < 0 || n > 2147483647)
-  const rows = budget(data, editing && !invalid ? draft : reserve, Object.values(options.projects))
+  const rows = budget(data, editing && !invalid ? draft : reserve, Object.values({...options.holds,...options.projects}))
   const reducing = resources.every(r => draft[r.field] <= reserve[r.field])
   const blocked = invalid || stale || !rows || (!reducing && rows.some(r => r.available < 0)) ||
     resources.every(r => draft[r.field] === reserve[r.field]) || mutation.isPending || !options.enabled

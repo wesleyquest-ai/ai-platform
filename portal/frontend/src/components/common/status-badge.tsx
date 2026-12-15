@@ -17,7 +17,7 @@ const tones: Record<string, string> = {
   Completed: positive,
   Succeeded: positive,
   Ready: positive,
-  Running: active,
+  Running: "bg-blue-50 text-blue-800 dark:bg-blue-950 dark:text-blue-300",
   Created: active,
   Starting: pending,
   Pending: pending,

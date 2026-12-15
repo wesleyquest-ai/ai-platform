@@ -80,9 +80,10 @@ function QuotaBudget({projects}: {projects: Definition[]}) {
 export function Allocation({data}: {data:InfrastructureSnapshot}) {
   const query = useQuery({...optionsQuery,refetchInterval:30000})
   return <div className="grid min-w-0 gap-4">
+    {query.data?.holds && <p className="text-sm">Requests remain assigned until cleanup is verified for {Object.keys(query.data.holds).join(", ")}.</p>}
     {query.isSuccess && <ResourcePool data={data} options={query.data} />}
     {query.isPending ? <LoadingState /> : query.isError ? <ErrorState error={query.error} retry={() => void query.refetch()} /> :
-      <QuotaBudget projects={Object.values(query.data.projects)} />}
+      <QuotaBudget projects={Object.values({...query.data.holds,...query.data.projects})} />}
     <Headroom nodes={data.nodes} />
     <Card className="min-w-0 gap-3 py-4 shadow-none">
       <CardTitle className="px-4">Node allocation</CardTitle>

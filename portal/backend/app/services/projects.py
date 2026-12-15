@@ -10,7 +10,11 @@ from .allocation import check_reduction, read_capacity
 
 
 async def manage_project(
-    change: catalog.Change, projects: dict[str, catalog.Definition], settings: Settings, user: Principal
+    change: catalog.Change,
+    projects: dict[str, catalog.Definition],
+    settings: Settings,
+    user: Principal,
+    holds: dict[str, catalog.Definition] | None = None,
 ):
     if not settings.gitops_repository or not settings.gitops_write_token:
         raise HTTPException(503, "GitOps writes are disabled.")
@@ -21,7 +25,7 @@ async def manage_project(
     ):
         snapshot = await read_capacity(settings)
         reserved = pool.read(settings.projects_file)
-        pool.validate(snapshot, projects, reserved, change.project)
+        pool.validate(snapshot, {**(holds or {}), **projects}, reserved, change.project)
         if change.previous:
             await check_reduction(change.previous, change.project, settings)
     if change.action == "purge":
@@ -45,7 +49,11 @@ async def manage_project(
 
 
 async def update_reserve(
-    change: pool.ReserveChange, projects: dict[str, catalog.Definition], settings: Settings, user: Principal
+    change: pool.ReserveChange,
+    projects: dict[str, catalog.Definition],
+    settings: Settings,
+    user: Principal,
+    holds: dict[str, catalog.Definition] | None = None,
 ):
     if not settings.gitops_repository or not settings.gitops_write_token:
         raise HTTPException(503, "GitOps writes are disabled.")
@@ -54,7 +62,9 @@ async def update_reserve(
     if change.previous == change.reserved:
         raise HTTPException(422, "Provide a changed reserve.")
     snapshot = await read_capacity(settings)
-    pool.validate(snapshot, projects, change.reserved, previous_reserve=change.previous)
+    pool.validate(
+        snapshot, {**(holds or {}), **projects}, change.reserved, previous_reserve=change.previous
+    )
     return await gitops.commit(
         change,
         projects,

@@ -208,3 +208,28 @@ The API never runs remote Python.
 
 Configure `PORTAL_CODER_PROJECT_URLS` with a JSON map of project IDs to HTTPS Coder links.
 Only authenticated project readers receive their link. Coder controls access and provisioning.
+
+## Project activity
+
+Deploy the backend first. Startup applies `003_operations.sql` under the existing migration lock. Previous deletion records get stable operation IDs. Create and update tracking begins with this release. Keep the existing portal database and volume.
+
+Platform administrators can read the following endpoints under `/api/v1/admin/operations`.
+
+- GET the collection with `q`, `project`, `kind`, `hours` (24, 168 or 720), `status` and `page` for 15 results per page. Counts cover all matching operations before status filtering and pagination. Use `latest=true` for the latest operation per project excluding completed deletions.
+- GET `/{id}` for status and requester. GET `/{id}/events?after=0` for up to 100 events. Advance the cursor to the last event ID while `more` is true.
+- Project writes return `operation_id`. Workers verify matching catalog and quota state for up to 15 minutes. A timeout does not undo a Git commit. Row locks with SKIP LOCKED allow replicas to verify different projects independently.
+- The project budget counts pending and failed deletions until cleanup completes. The GitOps catalog remains unchanged by this calculation.
+
+The timeline records selected request methods, paths, HTTP statuses and durations. It omits headers, query strings and request and response bodies. The UI offers read-only command examples and never executes them.
+
+Run the database integration tests with `TEST_DATABASE_URL` pointing to a disposable PostgreSQL database. The backend CI job supplies one automatically.
+
+## Project preferences
+
+The startup migration `004_project_preferences.sql` stores favorites and visits per issuer, subject and project. GET `/api/v1/me/projects` returns only accessible catalog entries and aggregate member counts. POST `/api/v1/me/projects/{id}` accepts a single `action` of `favorite`, `unfavorite` or `visit` from the configured portal origin. The [PostgreSQL upsert](https://www.postgresql.org/docs/current/sql-insert.html) preserves the other field when multiple replicas handle requests.
+
+Roll out the updated GitOps validator and all backend replicas before allowing editors to save descriptions. Older catalog readers reject unknown fields. Project descriptions are optional single-line text up to 300 characters. Live mode excludes sample workspace, summary, resource, service and activity endpoints. Use the live usage and infrastructure APIs and administrator operations instead.
+
+### Cluster usage history
+
+`GET /api/v1/overview/history?window=1h` uses the overview viewer policy and requires live infrastructure metrics and Prometheus. It returns aggregate container CPU in cores and memory working set in bytes across nodes, with Unix timestamps in seconds. It exposes no namespace or node labels. Windows 1h, 6h, 24h and 7d use steps of 60, 300, 900 and 3600 seconds respectively. Missing samples are null. Project history remains scoped to an authorized project.

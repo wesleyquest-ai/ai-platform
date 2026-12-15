@@ -16,6 +16,7 @@ from .. import project_renderer as renderer
 from ..catalog import Change, Definition, adapter
 from ..pool import Reserve, ReserveChange
 from ..quota import check_minimum, container_defaults
+from .trace import request
 
 LIMIT_RANGE = "projects/base/policies/limit-range.yaml"
 CATALOG = renderer.CATALOG
@@ -255,16 +256,13 @@ async def commit(
                 },
                 "fileChanges": changes,
             }
-            result = (
-                (
-                    await client.post(
-                        "https://api.github.com/graphql",
-                        json={"query": COMMIT, "variables": {"input": payload}},
-                    )
+            with request("POST", "/graphql") as call:
+                response = await client.post(
+                    "https://api.github.com/graphql",
+                    json={"query": COMMIT, "variables": {"input": payload}},
                 )
-                .raise_for_status()
-                .json()
-            )
+                call["status"] = response.status_code
+            result = response.raise_for_status().json()
             if result.get("errors"):
                 raise HTTPException(
                     409, "Commit rejected. Check main, branch rules and writer permissions."

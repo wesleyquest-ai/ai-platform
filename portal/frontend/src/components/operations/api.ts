@@ -1,0 +1,66 @@
+import { queryOptions } from "@tanstack/react-query"
+import { readApi } from "@/lib/api"
+
+export const runningRefreshMs = 5_000
+
+export type Operation = {
+  id: string
+  project: string
+  kind: "create" | "update" | "delete"
+  status: "Running" | "Succeeded" | "Failed"
+  phase: string
+  started_at: string
+  updated_at: string
+  username: string
+  actor: string
+  failure: string | null
+  revision: string | null
+  repository?: string
+}
+export type Entry = {
+  id: number
+  phase: string
+  occurred_at: string
+  detail: string | null
+  revision: string | null
+  calls: { method: string; path: string; status: number | null; ms: number }[]
+}
+type Page = {
+  items: Operation[]
+  more?: boolean
+  counts?: Record<"total" | "running" | "succeeded" | "failed", number>
+}
+type Timeline = { op: Operation; events: Entry[] }
+
+export const operations = (params = "latest=true") =>
+  queryOptions({
+    queryKey: ["operations", "list", params],
+    queryFn: ({ signal }) => readApi<Page>("/admin/operations?" + params, signal),
+    refetchInterval: (query) =>
+      query.state.data?.counts?.running || query.state.data?.items.some((o) => o.status === "Running")
+        ? runningRefreshMs
+        : 30000,
+  })
+
+export const timeline = (id: string) =>
+  queryOptions({
+    queryKey: ["operations", id],
+    queryFn: async ({ client, queryKey, signal }): Promise<Timeline> => {
+      const path = "/admin/operations/" + encodeURIComponent(id)
+      const op = await readApi<Operation>(path, signal)
+      const events = [...(client.getQueryData<Timeline>(queryKey)?.events ?? [])]
+      // Read after the status so a terminal transition includes its final event.
+      for (;;) {
+        const after = events.at(-1)?.id ?? 0
+        const page = await readApi<{ items: Entry[]; more: boolean }>(path + "/events?after=" + after, signal)
+        events.push(...page.items)
+        if (!page.more) return { op, events }
+      }
+    },
+    refetchInterval: (query) => (query.state.data?.op.status === "Running" ? runningRefreshMs : false),
+  })
+
+export function elapsed(start: string, end: string | number) {
+  const seconds = Math.max(0, Math.floor((new Date(end).getTime() - Date.parse(start)) / 1000))
+  return seconds < 60 ? seconds + "s" : Math.floor(seconds / 60) + "m " + (seconds % 60) + "s"
+}

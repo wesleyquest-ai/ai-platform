@@ -53,7 +53,7 @@ export function DataTable<T extends { id: string; status: string }>({ data, colu
         <TableHeader className="bg-background">
           {table.getHeaderGroups().map(group => <TableRow key={group.id}>
             {group.headers.map(header => <TableHead key={header.id} scope="col" aria-sort={header.column.getIsSorted() === "asc" ? "ascending" : header.column.getIsSorted() === "desc" ? "descending" : undefined} className={cn(
-              "h-9 px-3 text-xs font-semibold text-muted-foreground @lg/table:px-5",
+              "h-9 px-3 text-xs font-semibold text-muted-foreground @lg/table:px-3 @7xl/table:px-5",
               secondaryColumns?.includes(header.column.id) && "hidden @lg/table:table-cell",
               secondaryColumns && header.column.id === "status" && "w-36 @lg/table:w-auto",
               header.column.id === "actions" && "w-16",
@@ -65,7 +65,7 @@ export function DataTable<T extends { id: string; status: string }>({ data, colu
         <TableBody>
           {rows.map(row => <TableRow key={row.id}>
             {row.getVisibleCells().map(cell => <TableCell key={cell.id} className={cn(
-              "px-3 py-3 @lg/table:px-5",
+              "px-3 py-3 @lg/table:px-3 @7xl/table:px-5",
               secondaryColumns?.includes(cell.column.id) && "hidden @lg/table:table-cell",
             )}>
               {flexRender(cell.column.columnDef.cell, cell.getContext())}

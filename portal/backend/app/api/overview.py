@@ -1,10 +1,11 @@
 import logging
+from typing import Literal
 
 import httpx
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 
 from .. import demo
-from ..integrations import infrastructure
+from ..integrations import infrastructure, prometheus
 from ..schemas import (
     Activities,
     InfrastructureDisabled,
@@ -26,8 +27,13 @@ def router(ctx: Context) -> APIRouter:
     Viewer = ctx.viewer
     ProjectIds = ctx.project_ids_dependency
 
+    def demo_only():
+        if settings.kubernetes_mode != "demo":
+            raise HTTPException(404, "Demo data is disabled.")
+
     @api.get("/overview/summary")
     def summary(user: Viewer) -> Summary:
+        demo_only()
         return Summary(
             total_projects=sum(user is None or user.can_read(project.id) for project in demo.PROJECTS),
             active_workspaces=sum(
@@ -40,10 +46,12 @@ def router(ctx: Context) -> APIRouter:
 
     @api.get("/overview/resources")
     def resources() -> Resources:
+        demo_only()
         return Resources(items=demo.RESOURCES, trend=demo.TREND)
 
     @api.get("/overview/services")
     def services() -> Services:
+        demo_only()
         return Services(
             items=[
                 service.model_copy(
@@ -58,11 +66,27 @@ def router(ctx: Context) -> APIRouter:
 
     @api.get("/overview/activities")
     def activities(user: Viewer) -> Activities:
+        demo_only()
         return Activities(
             items=[
                 activity for activity in demo.ACTIVITIES if user is None or user.can_read(activity.project)
             ]
         )
+
+    @api.get("/overview/history")
+    async def cluster_history(
+        user: Viewer, window: Literal["1h", "6h", "24h", "7d"] = "1h"
+    ) -> list[prometheus.HistoryPoint]:
+        if (
+            settings.kubernetes_mode == "demo"
+            or not settings.infrastructure_enabled
+            or not settings.prometheus_url
+        ):
+            raise HTTPException(503, "Cluster history is disabled.")
+        try:
+            return await prometheus.read_history(settings.prometheus_url, None, window)
+        except (httpx.HTTPError, ValueError) as exc:
+            raise HTTPException(503, "Cluster history is unavailable.") from exc
 
     @api.get("/overview/usage")
     async def overview_usage(user: Viewer, ids: ProjectIds) -> OverviewUsage | InfrastructureDisabled:
@@ -95,6 +119,7 @@ def router(ctx: Context) -> APIRouter:
 
     @api.get("/workspaces")
     def workspaces(user: Viewer) -> Workspaces:
+        demo_only()
         return Workspaces(
             items=[
                 workspace

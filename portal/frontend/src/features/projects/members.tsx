@@ -41,6 +41,7 @@ export function Members({ id, admin }: { id: string; admin: boolean }) {
       }
     },
     onSuccess: async (_, change) => {
+      void client.invalidateQueries({queryKey:["preferences"]})
       if (change.action === "add") {
         setUsername("")
         setRole("viewer")

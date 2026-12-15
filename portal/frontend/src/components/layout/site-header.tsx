@@ -1,3 +1,4 @@
+import { ProjectSwitcher } from "@/features/projects/project-switcher"
 import { useMutation } from "@tanstack/react-query"
 import { CircleUserRound, Moon, Sun } from "lucide-react"
 import { useState } from "react"
@@ -36,15 +37,13 @@ export function SiteHeader({ user }: { user: PortalUser | null }) {
             <BreadcrumbItem><BreadcrumbLink asChild><Link to={section.href}>{section.label}</Link></BreadcrumbLink></BreadcrumbItem>
             {projectId && <>
               <BreadcrumbSeparator />
-              <BreadcrumbItem className="min-w-0"><BreadcrumbLink asChild>
-                <Link className="truncate" to={`/projects/${encodeURIComponent(projectId)}`}>{projectId}</Link>
-              </BreadcrumbLink></BreadcrumbItem>
+              <BreadcrumbItem className="min-w-0"><ProjectSwitcher id={projectId} section={child}/></BreadcrumbItem>
             </>}
             <BreadcrumbSeparator /><BreadcrumbItem><BreadcrumbPage className="capitalize">{child}</BreadcrumbPage></BreadcrumbItem>
           </> : projectId ? <>
             <BreadcrumbItem><BreadcrumbLink asChild><Link to="/projects">Projects</Link></BreadcrumbLink></BreadcrumbItem>
             <BreadcrumbSeparator />
-            <BreadcrumbItem className="min-w-0"><BreadcrumbPage className="truncate">{projectId === "new" ? "New project" : projectId}</BreadcrumbPage></BreadcrumbItem>
+            <BreadcrumbItem className="min-w-0">{projectId === "new" ? <BreadcrumbPage>New project</BreadcrumbPage> : <ProjectSwitcher id={projectId}/>}</BreadcrumbItem>
           </> : <BreadcrumbItem><BreadcrumbPage>{section?.label ?? "Page not found"}</BreadcrumbPage></BreadcrumbItem>}
         </BreadcrumbList>
       </Breadcrumb>

@@ -1,17 +1,15 @@
 import { useSyncExternalStore } from "react"
 
-const mobileQuery = "(max-width: 767px)"
-
-function subscribe(callback: () => void) {
-  const media = window.matchMedia(mobileQuery)
-  media.addEventListener("change", callback)
-  return () => media.removeEventListener("change", callback)
+export function useMediaQuery(query: string) {
+  const media = window.matchMedia(query)
+  return useSyncExternalStore(
+    (callback) => {
+      media.addEventListener("change", callback)
+      return () => media.removeEventListener("change", callback)
+    },
+    () => media.matches,
+  )
 }
-
-function getSnapshot() {
-  return window.matchMedia(mobileQuery).matches
-}
-
 export function useIsMobile() {
-  return useSyncExternalStore(subscribe, getSnapshot)
+  return useMediaQuery("(max-width: 767px)")
 }

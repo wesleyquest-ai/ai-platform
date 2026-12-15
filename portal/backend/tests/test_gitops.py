@@ -164,8 +164,9 @@ async def test_atomic_commit_and_purge(monkeypatch):
     await save("create", new=project)
     assert len(requests[-1]["fileChanges"]["additions"]) == 6
     assert yaml.safe_load(files[gitops.INDEX])["resources"] == ["project-c/namespace"]
-    changed = project.model_copy(update={"name": "Updated"})
+    changed = project.model_copy(update={"name": "Updated", "description": "예측 모델 개발"})
     await save("update", project, changed)
+    assert json.loads(files[gitops.CATALOG])["project-c"]["description"] == "예측 모델 개발"
     assert len(requests[-1]["fileChanges"]["additions"]) == 2
     with pytest.raises(HTTPException):
         await save("purge", changed, step="freeze")

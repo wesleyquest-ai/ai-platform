@@ -21,6 +21,6 @@ export function QuotaMeter({ label, resource, used, hard }: {
     <progress className="capacity-progress min-w-0 flex-1" aria-label={label}
       style={{ color: resource === "pods" ? "var(--primary)" : resource === "cpu" ? "var(--chart-cpu)" : "var(--chart-memory)" }}
       max={100} value={Math.min(percent, 100)} aria-valuetext={percentage(percent)} />
-    <span>{percentage(percent)}</span>
+    <span className={percent>=100?"text-destructive":percent>=85?"text-amber-700 dark:text-amber-400":undefined}>{percentage(percent)}</span>
   </div>
 }

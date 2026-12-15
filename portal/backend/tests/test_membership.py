@@ -143,12 +143,33 @@ def test_membership_api_across_replicas(tmp_path):
     ):
         authenticate(admin, "operator", True)
         authenticate(other, "alice")
+        prefs = "/api/v1/me/projects"
+        target = prefs + "/project-c"
+        star = {"action": "favorite"}
+        assert other.get(prefs).json() == {}
+        assert other.post(target, headers=headers, json=star).status_code == 404
+        for route in (
+            "workspaces",
+            "overview/summary",
+            "overview/services",
+            "overview/resources",
+            "overview/activities",
+        ):
+            assert admin.get("/api/v1/" + route).status_code == 404
         assert other.get(url).status_code == 403
         edit = {"action": "add", "username": "alice", "role": "owner"}
         assert admin.post(url, json=edit).status_code == 403
         assert admin.post(url, json=edit, headers=headers).status_code == 200
         assert other.get(session).json()["user"]["roles"] == {"project-c": "owner"}
         assert other.get(url).status_code == 200
+        assert other.post(target, json=star).status_code == 403
+        assert other.post(target, json=star, headers=headers).status_code == 200
+        assert other.post(target, json={"action": "visit"}, headers=headers).status_code == 200
+        meta = other.get(prefs).json()["project-c"]
+        assert meta["favorite"] and meta["visited_at"] and meta["members"] == 1
+        assert not admin.get(prefs).json()["project-c"]["favorite"]
+        assert other.post(target, json={"action": "unfavorite"}, headers=headers).status_code == 200
+        assert other.get(prefs).json()["project-c"]["visited_at"] == meta["visited_at"]
         edit.update(action="update", member_id="alice", previous="owner", role="viewer")
         assert other.post(url, json=edit, headers=headers).status_code == 403
         assert admin.post(url, json=edit, headers=headers).status_code == 200
@@ -157,3 +178,4 @@ def test_membership_api_across_replicas(tmp_path):
         path.write_text("{}")
         assert other.get(session).json()["user"]["projects"] == []
         assert admin.get(url).status_code == 404
+        assert other.get(prefs).json() == {}

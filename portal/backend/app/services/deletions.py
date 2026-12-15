@@ -11,7 +11,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict
 
 from .. import catalog
-from ..integrations import drain, gitops
+from ..integrations import drain, gitops, trace
 
 log = logging.getLogger(__name__)
 NEXT = {"freeze": "drain", "drain": "release", "release": "purge", "purge": "verify", "verify": "done"}
@@ -25,11 +25,11 @@ class Confirm(BaseModel):
     stop_workloads: Literal[True]
 
 
-async def event(conn, issuer, key, actor, phase, detail=None, revision=None):
+async def event(conn, issuer, key, actor, phase, detail=None, revision=None, calls=None):
     await conn.execute(
-        """INSERT INTO deletion_events (issuer,project,actor,phase,detail,revision)
-        VALUES (%s,%s,%s,%s,%s,%s)""",
-        (issuer, key, actor, phase, detail, revision),
+        """INSERT INTO deletion_events (issuer,project,actor,phase,detail,revision,calls,occurred_at)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,clock_timestamp())""",
+        (issuer, key, actor, phase, detail, revision, Jsonb(calls or [])),
     )
 
 
@@ -59,13 +59,30 @@ async def enqueue(store, key, actor, confirm, settings, projects):
         if len(projects.keys() - existing) <= 1:
             raise HTTPException(409, "Automatic deletion of the last project is disabled.")
         await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (key,))
-        await conn.execute(
+        inserted = await conn.execute(
             """INSERT INTO project_deletions
-            (issuer,project,actor,namespace_uid,definition,phase) VALUES (%s,%s,%s,%s,%s,'freeze')""",
+            (issuer,project,actor,namespace_uid,definition,phase) VALUES (%s,%s,%s,%s,%s,'freeze')
+            RETURNING operation_id""",
             (store.issuer, key, actor, confirm.uid, Jsonb(confirm.previous.model_dump())),
         )
-        await event(conn, store.issuer, key, actor, "requested", str(report["workloads"]))
-    return {"project": key, "state": "Deleting"}
+        await event(
+            conn,
+            store.issuer,
+            key,
+            actor,
+            "requested",
+            ", ".join(
+                f"{kind.replace('_', ' ')} × {count}"
+                for kind, count in report["workloads"].items()
+                if count
+            )
+            or "No workloads",
+        )
+        return {
+            "project": key,
+            "state": "Deleting",
+            "operation_id": (await inserted.fetchone())["operation_id"],
+        }
 
 
 async def history(store):
@@ -141,12 +158,14 @@ async def tick(store, settings):
             return
         phase, key = job["phase"], job["project"]
         failure = revision = None
+        calls = []
         try:
             if datetime.now(UTC) > job["deadline"]:
                 raise HTTPException(
                     409, "Timed out. Inspect Argo CD sync, workload termination and finalizers."
                 )
-            phase, revision = await advance(job, settings)
+            with trace.capture() as calls:
+                phase, revision = await advance(job, settings)
         except HTTPException as exc:
             failure = str(exc.detail)
         except ApiException as exc:
@@ -156,9 +175,11 @@ async def tick(store, settings):
         if phase == "done":
             await store.remove_deleted_grants({key}, connection=conn)
         if failure or phase != job["phase"]:
-            await event(conn, store.issuer, key, "system:deletion", phase, failure, revision)
+            await event(conn, store.issuer, key, "system:deletion", phase, failure, revision, calls)
+        elif any(c["method"] == "DELETE" for c in calls):
+            await event(conn, store.issuer, key, "system:deletion", "stopping", calls=calls)
         await conn.execute(
-            """UPDATE project_deletions SET phase=%s, failure=%s,updated_at=now(),
+            """UPDATE project_deletions SET phase=%s, failure=%s,updated_at=clock_timestamp(),
             revision=coalesce(%s,revision),deadline=CASE WHEN phase<>%s THEN now()+interval '15 minutes'
             ELSE deadline END WHERE issuer=%s AND project=%s""",
             (phase, failure, revision, phase, store.issuer, key),

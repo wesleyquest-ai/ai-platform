@@ -1,3 +1,4 @@
+import { UsageRing } from "@/components/charts/usage-ring"
 import type { ComputeResources } from "./api"
 import { Cpu, MemoryStick } from "lucide-react"
 import { cpuLabel, memoryLabel, percentage } from "@/lib/format-compute"
@@ -39,10 +40,18 @@ export function Utilization({ metric, usage, limit, large = false, label }: {
   const used = usage[key]
   const total = limit[key]
   const percent = used !== null && total !== null && total > 0 ? used / total * 100 : null
+  if(large) return <div className="flex flex-wrap items-center gap-3 tabular-nums">
+    <UsageRing percent={percent} color={key==="cpu_cores"?"var(--chart-cpu)":"var(--chart-memory)"}/>
+    <div className="min-w-28 flex-1 space-y-1">
+      <div className="text-sm font-medium">{label??title}</div>
+      <strong className="text-lg font-semibold">{used===null?"No data":format(used)}</strong>
+      <div className="text-xs text-muted-foreground">of {total===null?"—":format(total)}</div>
+    </div>
+  </div>
   return <div className="space-y-2.5 tabular-nums">
     <div className="flex items-center justify-between gap-2">
       <span className="flex items-center gap-2 text-sm font-medium"><Icon className="size-4 text-muted-foreground" />{label ?? title}</span>
-      <strong className={large ? "text-3xl font-semibold tracking-tight" : "text-lg font-semibold"}>
+      <strong className="text-lg font-semibold">
         {percent === null ? "—" : percentage(percent)}
       </strong>
     </div>

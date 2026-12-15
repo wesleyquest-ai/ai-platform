@@ -8,7 +8,7 @@ import { quantity, QuotaMeter } from "./quota-meter"
 import { projectUsageQuery, type KubernetesProjectDetail, type UsageReading } from "./api"
 import { DevelopmentResources } from "./development-resources"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { UsageHistory } from "./usage-history"
+import { UsageHistory } from "@/components/charts/usage-history"
 
 type Quota = KubernetesProjectDetail["quotas"][number]
 type Entry = Quota["entries"][number]

@@ -29,8 +29,11 @@ class _Response(BaseModel):
     warnings: list[str] = []
 
 
-def usage_queries(namespace: str) -> tuple[str, str]:
-    cpu, memory = workload_usage_expressions(f"namespace={json.dumps(namespace)}")
+def usage_queries(namespace: str | None) -> tuple[str, str]:
+    cpu, memory = workload_usage_expressions(
+        'namespace!=""' if namespace is None else f"namespace={json.dumps(namespace)}",
+        by_node=namespace is None,
+    )
     return f"sum({cpu})", f"sum({memory})"
 
 
@@ -139,7 +142,7 @@ async def query_range(
     return payload.data.result
 
 
-async def read_history(url: HttpUrl, namespace: str, window: str) -> list[HistoryPoint]:
+async def read_history(url: HttpUrl, namespace: str | None, window: str) -> list[HistoryPoint]:
     duration, step = WINDOWS[window]
     end = int(datetime.now(UTC).timestamp()) // step * step
     start = end - duration

@@ -121,3 +121,22 @@ async def test_pod_metrics_merge_by_name(monkeypatch):
     result = await prometheus.read_pod_metrics(HttpUrl("http://prometheus.test"), "project-b")
     assert result["worker"].cpu == 2 and result["worker"].memory is None
     assert result["batch"].cpu is None and result["batch"].memory == 2
+
+
+async def test_cluster_history_aggregates_all_nodes_and_preserves_gaps(monkeypatch):
+    async def samples(client, query, start, end, step):
+        assert query.startswith("sum(") and 'namespace!=""' in query
+        assert "namespace,node,pod,container" in query and "node=" not in query
+        return [prometheus.RangeSeries(values=[(start, 0), (end, 2)])]
+
+    monkeypatch.setattr(prometheus, "query_range", samples)
+    points = await prometheus.read_history(HttpUrl("http://prometheus.test"), None, "6h")
+    assert len(points) == 73
+    assert points[0].cpu == 0 and points[1].memory is None and points[-1].cpu == 2
+
+
+async def test_cluster_history_disabled_and_invalid_window():
+    app = create_app(Settings(_env_file=None, kubernetes_mode="demo"))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        assert (await client.get("/api/v1/overview/history")).status_code == 503
+        assert (await client.get("/api/v1/overview/history?window=2y")).status_code == 422

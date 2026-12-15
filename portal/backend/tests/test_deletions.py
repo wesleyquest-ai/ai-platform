@@ -13,7 +13,7 @@ from test_auth import API, ORIGIN, catalog_project, configured_app, sign_in
 
 from app import catalog, db
 from app.integrations import drain, gitops
-from app.services import deletions
+from app.services import deletions, operations
 
 
 @pytest.fixture
@@ -154,6 +154,7 @@ async def test_deletion_across_replicas(tmp_path, monkeypatch):
         drain.observe.side_effect = HTTPException(409, "PVC present")
         await deletions.tick(other, settings)
         assert (await job())["state"] == "DeleteFailed"
+        assert await operations.holds(other) == {key: projects[key]}
         await deletions.retry(store, key, "admin")
         drain.observe.side_effect = None
         for phase in ["release", "purge", "verify"]:
@@ -165,9 +166,11 @@ async def test_deletion_across_replicas(tmp_path, monkeypatch):
         drain.observe.return_value = False
         await deletions.tick(store, settings)
         assert len(await store.members(key, 0)) == 1
+        assert await operations.holds(other) == {key: projects[key]}
         drain.observe.return_value = True
         await deletions.tick(other, settings)
         assert (await job())["state"] == "Deleted"
+        assert await operations.holds(other) == {}
         assert await store.members(key, 0) == []
         assert (await deletions.history(store))["events"][0]["phase"] == "done"
     finally:

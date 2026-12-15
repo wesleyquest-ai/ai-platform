@@ -7,6 +7,7 @@ export type NavigationItem = {
   label: string
   href: string
   icon: LucideIcon
+  adminOnly?: boolean
   planned?: boolean
   showInSidebar?: boolean
 }
@@ -15,6 +16,7 @@ export const navigation: NavigationItem[] = [
   { label: "Overview", href: "/", icon: LayoutDashboard, showInSidebar: true },
   { label: "Projects", href: "/projects", icon: FolderKanban, showInSidebar: true },
   { label: "Infrastructure", href: "/infrastructure", icon: Server, showInSidebar: true },
+  { label: "Activity", href: "/activity", icon: Activity, showInSidebar: true, adminOnly: true },
   { label: "Workspaces", href: "/workspaces", icon: Terminal },
   { label: "DataOps", href: "/dataops", icon: Database, planned: true },
   { label: "MLOps", href: "/mlops", icon: Boxes, planned: true },

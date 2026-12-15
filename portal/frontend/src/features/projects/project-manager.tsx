@@ -32,7 +32,7 @@ function validateId(id: string, options: Options) {
   if (options.deleted?.includes(id)) return "Reserved project IDs cannot be reused."
 }
 
-async function submit(change: Change): Promise<{ commit: string; url: string }> {
+async function submit(change: Change): Promise<{ operation_id?:string; commit: string; url: string }> {
   const response = await fetch("/api/v1/admin/projects", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change),
   })
@@ -67,7 +67,7 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
   const snapshot = !cluster.isError && cluster.data && "nodes" in cluster.data ? cluster.data : null
   const reserve = useQuery({...poolQuery, enabled:needsCapacity, refetchInterval:30000})
   const rows = budget(snapshot, reserve.isError ? undefined : reserve.data,
-    Object.values(options.projects).filter(p => p.id !== selected))
+    Object.values({...options.holds,...options.projects}).filter(p => p.id !== selected))
   const unavailable = !rows
   const recovering = !!previous && rows?.some(r => r.available < initial[r.request])
   const increase = (Object.keys(fields) as Field[]).some(key => development[key] > initial[key])
@@ -120,7 +120,8 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
       mutation.mutate(review)
       return
     }
-    const project = { id, name: mode === "resources" && previous ? previous.name : String(form.get("name")).trim(), development }
+    const description = mode === "resources" ? previous?.description : String(form.get("description") ?? "").trim()
+    const project = { id, ...(description ? {description} : {}), name: mode === "resources" && previous ? previous.name : String(form.get("name")).trim(), development }
     const change = { action, id, previous, project }
     if (mode === "create") setReview(change)
     else mutation.mutate(change)
@@ -129,6 +130,7 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
     <p>Saved to GitOps. Checking the catalog and Kubernetes quota.</p>
     <ProjectState id={mutation.variables.id} expected={mutation.variables.project} operation={action} />
     {action === "create" && <p>When the project is active, open Members to assign roles.</p>}
+    {mutation.data.operation_id && <Link className="mr-4 text-primary underline" to={"/projects?operation="+mutation.data.operation_id}>View operation</Link>}
     <a className="mr-4 text-primary underline" href={mutation.data.url} target="_blank" rel="noreferrer">
       View commit {mutation.data.commit.slice(0, 8)}
     </a>
@@ -144,6 +146,7 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
         <h2 className="font-semibold">Review development project</h2>
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2">
           <dt>Project ID</dt><dd className="break-all">{review.id}</dd>
+          {review.project.description && <><dt>Description</dt><dd className="break-all">{review.project.description}</dd></>}
           <dt>Display name</dt><dd className="break-all">{review.project.name}</dd>
           <dt>CPU</dt><dd>{inputs.cpuRequestMillis} requested / {inputs.cpuLimitMillis} cores limit</dd>
           <dt>Memory</dt><dd>{inputs.memoryRequestMiB} requested / {inputs.memoryLimitMiB} GiB limit</dd>
@@ -173,6 +176,9 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
           </p>
         </div>}
         {mode !== "resources" && <label>Display name<Input name="name" defaultValue={previous?.name} required pattern=".*\S.*" maxLength={80} /></label>}
+        {mode !== "resources" && <label className="sm:col-span-2">Description (optional)
+          <Input name="description" defaultValue={previous?.description} placeholder="What is this project for?" maxLength={300}/>
+        </label>}
         {mode !== "edit" && <>
           {options.enabled && <div className="col-span-full space-y-2 empty:hidden">
             {minima.isError && <ErrorState error={minima.error} retry={() => void minima.refetch()} />}

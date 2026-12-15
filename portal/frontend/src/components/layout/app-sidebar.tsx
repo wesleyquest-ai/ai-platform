@@ -1,3 +1,6 @@
+import { operations } from "@/components/operations/api"
+import { useQuery } from "@tanstack/react-query"
+import { sessionQuery } from "@/features/auth/api"
 import { Layers3 } from "lucide-react"
 import { NavLink } from "react-router"
 import { navigation } from "@/config/navigation"
@@ -8,6 +11,8 @@ import {
 
 // The collapsible navigation follows sidebar-07.
 export function AppSidebar() {
+  const admin = useQuery(sessionQuery).data?.user?.admin
+  const running=useQuery({...operations(),enabled:!!admin}).data?.items.filter(o=>o.status==="Running").length
   const { isMobile, setOpenMobile } = useSidebar()
   function closeMobileMenu() {
     if (isMobile) setOpenMobile(false)
@@ -34,13 +39,14 @@ export function AppSidebar() {
           <SidebarGroupContent>
             <nav aria-label="Primary navigation">
               <SidebarMenu className="gap-1">
-                {navigation.filter(item => item.showInSidebar).map(({ label, href, icon: Icon }) => (
-                  <SidebarMenuItem key={href}>
+                {navigation.filter(item => item.showInSidebar && (!item.adminOnly || admin)).map(({ label, href, icon: Icon }) => (
+                  <SidebarMenuItem key={href} className={href==="/infrastructure"?"mt-3 border-t pt-3":undefined}>
                     <SidebarMenuButton asChild tooltip={label}
                       className="h-9 gap-2.5 text-sidebar-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-semibold aria-[current=page]:text-sidebar-accent-foreground">
                       <NavLink to={href} end={href === "/"} onClick={closeMobileMenu}>
                         <Icon aria-hidden="true" />
                         <span>{label}</span>
+                        {href==="/activity" && !!running && <span className="ml-auto rounded-full bg-primary px-2 text-xs text-primary-foreground" aria-label={running+" running operations"}>{running}</span>}
                       </NavLink>
                     </SidebarMenuButton>
                   </SidebarMenuItem>

@@ -1,3 +1,4 @@
+import { Activity } from "@/features/activity/activity"
 import { Link, createBrowserRouter } from "react-router"
 import { PageHeading } from "@/components/common/page-heading"
 import { AppLayout } from "@/components/layout/app-layout"
@@ -25,6 +26,7 @@ export const router = createBrowserRouter([{
   element: <AppLayout />,
   children: [
     { index: true, element: <Overview /> },
+    { path: "activity", element: <Activity /> },
     { path: "projects", children: [
       { index: true, element: <Projects /> },
       { path: "new", element: <CreateProject /> },

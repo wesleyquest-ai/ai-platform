@@ -72,6 +72,18 @@ jobs:
     if: needs.select.outputs.components != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:
+        image: ${{ matrix.component == 'backend' && 'postgres:17' || '' }}
+        env:
+          POSTGRES_USER: portal
+          POSTGRES_PASSWORD: test-${{ github.run_id }}
+          POSTGRES_DB: portal
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U portal -d portal"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     permissions:
       contents: read
       packages: write
@@ -111,6 +123,8 @@ jobs:
       - name: Check the backend
         if: matrix.component == 'backend'
         working-directory: portal/backend
+        env:
+          TEST_DATABASE_URL: postgresql://portal:test-${{ github.run_id }}@127.0.0.1:${{ job.services.postgres.ports[5432] }}/portal
         run: |
           uv run --locked ruff check .
           uv run --locked ruff format --check .

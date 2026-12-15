@@ -1,5 +1,9 @@
-import { useQuery } from "@tanstack/react-query"
-import { ArrowRight, ArrowUpRight } from "lucide-react"
+import { UsageHistory } from "@/components/charts/usage-history"
+import { sessionQuery } from "../auth/api"
+import { RecentOperations } from "../activity/recent-operations"
+import { Shortcuts,ServiceSummary } from "./shortcuts"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { ArrowRight, ArrowUpRight, FolderKanban, CircleCheck, TriangleAlert } from "lucide-react"
 import { Link } from "react-router"
 import { EmptyState, ErrorState, LoadingState } from "@/components/common/feedback"
 import { PageHeading } from "@/components/common/page-heading"
@@ -104,12 +108,20 @@ function useProjects() {
 export function Overview() {
   const projects = useProjects()
   const items = projects.data?.items
+  const admin=useQuery(sessionQuery).data?.user?.admin && projects.data?.demo===false
   const usage = useProjectResources(projects.data?.demo === false)
   const data = usage.data?.status === "live" ? usage.data : null
   const mine = data?.membership
+  const client = useQueryClient()
   const busy = projects.isFetching || usage.isFetching
   function refresh() {
     void projects.refetch()
+    void client.invalidateQueries({queryKey:["cluster-history"]})
+    void client.invalidateQueries({queryKey:["preferences"]})
+    if(admin){
+      void client.invalidateQueries({queryKey:["operations","list"]})
+      void client.invalidateQueries({queryKey:["/infrastructure"]})
+    }
     if (projects.data?.demo === false) void usage.refetch()
   }
 
@@ -118,17 +130,22 @@ export function Overview() {
       action={<Refresh busy={busy} refresh={refresh} updated={projects.dataUpdatedAt} />} />
     {(projects.isRefetchError || usage.isRefetchError) &&
       <p role="status" className="text-sm text-destructive">Refresh failed. Some values may be out of date.</p>}
+    {projects.data?.demo===false && <Shortcuts projects={projects.data}/>}
     {items && <section aria-label="Project summary" className="grid grid-cols-3 gap-2 sm:gap-4">
       {[
-        { title: "Projects", path: "/projects", count: items.length },
-        { title: "Needs attention", path: "/projects?status=attention", count: items.filter(p => ["Unavailable", "Needs attention", "Provisioning"].includes(p.status)).length },
-        { title: "No workloads", path: "/projects?status=No+workloads", count: items.filter(p => p.status === "No workloads").length },
-      ].map(({ title, count, path }) => <Link to={path} key={title} className="focus-ring flex flex-col justify-between gap-2 rounded-xl border bg-card p-3 hover:bg-muted/50 sm:p-5">
-        <span className="text-xs font-medium text-muted-foreground sm:text-sm">{title}</span>
+        { icon:FolderKanban, title: admin||projects.data?.demo?"Projects":"My projects", path: "/projects", count: items.length },
+        { icon:TriangleAlert, title: "Needs attention", path: "/projects?status=attention", count: items.filter(p => ["Unavailable", "Needs attention", "Provisioning"].includes(p.status)).length },
+        { icon:CircleCheck, title: "Healthy projects", path: "/projects?status=Healthy", count: items.filter(p => p.status === "Healthy").length },
+      ].map(({ title, count, path, icon:Icon }) => <Link to={path} key={title} className="focus-ring flex flex-col justify-between gap-2 rounded-xl border bg-card p-3 hover:bg-muted/50 sm:p-5">
+        <span className="flex items-center justify-between text-xs font-medium text-muted-foreground sm:text-sm">{title}<Icon aria-hidden className="hidden size-5 sm:block"/></span>
         <strong className={`text-2xl font-semibold tracking-tight sm:text-3xl ${title === "Needs attention" && count ? "text-amber-600" : ""}`}>{count}</strong>
       </Link>)}
     </section>}
-    <OverviewProjects query={projects} usage={usage} />
+    {items?.length===0 ? <Card className="gap-2 p-5 shadow-none">
+      <CardTitle>{admin?"No projects yet":"No assigned projects"}</CardTitle>
+      {admin?<Link className="text-sm text-primary underline" to="/projects/new">Create a project</Link>
+        :<p className="text-sm text-muted-foreground">Ask a project owner to add your account. Your projects will appear here.</p>}
+    </Card> : <OverviewProjects query={projects} usage={usage} />}
     {projects.data?.demo === false && usage.isPending && <LoadingState />}
     {usage.isError && !usage.data && <ErrorState error={usage.error} retry={refresh} />}
     {usage.data?.status === "disabled" && <EmptyState message="Live usage metrics are disabled." />}
@@ -137,7 +154,7 @@ export function Overview() {
         {[
           { title: "Cluster usage", path: "/infrastructure", description: "All containers / allocatable across nodes", values: data, limit: data.allocatable },
           { title: "My resource usage", path: "/projects", description: `${mine?.project_count ?? "—"} assigned ${mine?.project_count === 1 ? "project" : "projects"} / combined quota limits`, values: mine, limit: mine?.limits },
-        ].map(({ title, path, description, values, limit }) => <Card key={title} className="gap-5 p-5 shadow-none">
+        ].sort((a,b)=>admin?0:Number(b.values===mine)-Number(a.values===mine)).map(({ title, path, description, values, limit }) => <Card key={title} className="gap-5 p-5 shadow-none">
           <div>
             <h2 className="font-semibold"><Link className="focus-ring flex items-center justify-between hover:underline" to={path}>
               {title}<ArrowUpRight className="size-4 text-muted-foreground" />
@@ -146,11 +163,13 @@ export function Overview() {
           </div>
           {!values || !limit ? <EmptyState message="Project metrics unavailable." />
             : "project_count" in values && !values.project_count ? <EmptyState message="No assigned projects." />
-            : metrics.map(metric => <Utilization key={metric.key} metric={metric} usage={values.usage} limit={limit} />)}
+            : <div className="grid gap-4 @4xl/main:grid-cols-2">{metrics.map(metric => <Utilization large key={metric.key} metric={metric} usage={values.usage} limit={limit} />)}</div>}
         </Card>)}
       </section>
-      <p className="text-xs text-muted-foreground">CPU 5m average · Memory working set · Evaluated {new Date(data.evaluated_at).toLocaleString("en")} · Refreshes every 30s while visible</p>
+      <p className="text-xs text-muted-foreground">CPU 5m average · Memory working set · Evaluated {new Date(data.evaluated_at).toLocaleString("en")} · Current values refresh every 30s while visible</p>
+      <UsageHistory />
     </>}
+    {admin && <div className="grid min-w-0 gap-4 @2xl/main:grid-cols-2"><RecentOperations/><ServiceSummary/></div>}
     {projects.data?.demo && <>
       <div className="grid items-start gap-4 @3xl/main:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <ResourceTrend />
