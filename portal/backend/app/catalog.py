@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
 
-ProjectId = Annotated[str, Field(pattern=r"^project-[a-z0-9](?:[a-z0-9-]{0,44}[a-z0-9])?$")]
+ProjectId = Annotated[str, Field(strict=True, pattern=r"^project-[a-z0-9](?:[a-z0-9-]{0,44}[a-z0-9])?$")]
 Quantity = Annotated[int, Field(gt=0, le=2147483647)]
 
 
@@ -60,6 +60,16 @@ class Change(BaseModel):
 
 
 adapter = TypeAdapter(dict[ProjectId, Definition])
+
+
+def retired(path: Path) -> list[str]:
+    try:
+        return TypeAdapter(list[ProjectId]).validate_json(path.with_name("retired.json").read_bytes())
+    except FileNotFoundError:
+        # During rollout the old mount has no index. Git still rejects retired IDs.
+        return []
+    except (OSError, ValueError) as exc:
+        raise HTTPException(503, "Archived project index unavailable.") from exc
 
 
 def read(path: Path) -> dict[str, Definition]:

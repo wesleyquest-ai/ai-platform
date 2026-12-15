@@ -316,7 +316,33 @@ def test_project_write_permissions_and_delete_guards(tmp_path, monkeypatch):
     assert client.get(url).status_code == 403
     assert client.post(url, json=create, headers=headers).status_code == 403
     sign_in(client, ["/platform-admin"])
-    assert client.get(url).json() == {"enabled": True, "projects": {"project-a": existing}}
+    assert client.get(url).json() == {"enabled": True, "projects": {"project-a": existing}, "retired": []}
+    assert client.get(url + "/quota-defaults").status_code == 503
+    (tmp_path / "limit-range.yaml").write_text(
+        "kind: LimitRange\nspec:\n  limits:\n    - type: Container\n"
+        "      defaultRequest: {cpu: 100m, memory: 128Mi}\n"
+        "      default: {cpu: 500m, memory: 512Mi}\n"
+    )
+    assert client.get(url + "/quota-defaults").json()["cpuLimitMillis"] == 500
+    (tmp_path / "retired.json").write_text('["project-old"]')
+    assert client.get(url).json()["retired"] == ["project-old"]
+    for bad_id in [
+        "",
+        " ",
+        "project-한글",
+        "project-A",
+        "project-a ",
+        " project-a",
+        "project-1 2",
+        "project-c\n",
+        "project-1_",
+        "project--x",
+        "project-x-",
+        "project-" + "x" * 47,
+        123,
+        None,
+    ]:
+        assert client.post(url, json={**create, "id": bad_id}, headers=headers).status_code == 422
     assert client.post(url, json=create).status_code == 403
     invalid = catalog_project("project-c")
     invalid["development"]["cpuLimitMillis"] = 10
@@ -356,7 +382,8 @@ def test_project_write_permissions_and_delete_guards(tmp_path, monkeypatch):
     assert client.post(pool_url, json=reserve, headers=headers).status_code == 409
     assert client.post(url, json=create, headers=headers).status_code == 422
     pool_file.write_text(json.dumps(baseline))
-    assert client.post(url, json=create, headers=headers).status_code == 200
+    result = client.post(url, json=create, headers=headers)
+    assert result.status_code == 200 and result.json()["group_ready"] is False
     read.reset_mock()
     assert post.await_args.args[-1] == "tester"
     update = {
@@ -422,7 +449,8 @@ def test_management_admin_and_origin(tmp_path, monkeypatch):
     monkeypatch.setattr(kubernetes, "quota_status", state)
     url = API + "/admin/projects/project-a"
     sign_in(client, ["/projects/project-a"])
-    for suffix in ("/members", "/state"):
+    assert client.post(url + "/group", headers={"Origin": ORIGIN}).status_code == 403
+    for suffix in ("/members", "/state", "/archive-check"):
         assert client.get(url + suffix).status_code == 403
     sign_in(client, ["/platform-admin"])
     assert client.get(url + "/state").json()["state"] == "Active"
@@ -435,6 +463,14 @@ def test_management_admin_and_origin(tmp_path, monkeypatch):
     assert client.get(url).json() == [{"id": "uid", "username": "dev"}]
     assert client.post(url, json=edit, headers={"Origin": ORIGIN}).status_code == 200
     assert access.await_count == 2
+    assert client.post(API + "/admin/projects/project-a/group").status_code == 403
+    assert (
+        client.post(API + "/admin/projects/project-a/group", headers={"Origin": ORIGIN}).status_code == 200
+    )
+    assert access.await_args.kwargs["ensure_group"] is True
+    counts = {"controllers": 0, "pods": 1, "claims": 2}
+    monkeypatch.setattr(kubernetes, "archive_counts", Mock(return_value=counts))
+    assert client.get(API + "/admin/projects/project-a/archive-check").json() == counts
 
 
 @pytest.mark.parametrize(

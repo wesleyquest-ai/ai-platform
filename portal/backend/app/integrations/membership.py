@@ -1,4 +1,4 @@
-"""Keycloak direct membership only, scoped to an existing project group."""
+"""Keycloak direct membership only, scoped to a project group."""
 
 import logging
 from typing import Literal
@@ -37,6 +37,7 @@ async def access(
     edit: Edit | None = None,
     *,
     first: int = 0,
+    ensure_group: bool = False,
 ) -> list[Member]:
     base = admin_url.rstrip("/") + "/admin/realms/" + segment(issuer.rstrip("/").split("/")[-1]) + "/"
     try:
@@ -53,12 +54,24 @@ async def access(
             client.headers["Authorization"] = f"Bearer {token}"
             path = "/projects/" + segment(project)
             response = await client.get("group-by-path" + path)
+            if response.status_code == 404 and ensure_group:
+                parent = (await client.get("group-by-path/projects")).raise_for_status().json()
+                if parent["path"] != "/projects":
+                    raise ValueError("Unexpected parent group")
+                created = await client.post(
+                    f"groups/{segment(parent['id'])}/children", json={"name": project}
+                )
+                if created.status_code != 409:
+                    created.raise_for_status()
+                response = await client.get("group-by-path" + path)
             if response.status_code == 404:
-                raise HTTPException(409, "Create the project group in Keycloak before managing members.")
+                raise HTTPException(409, "The Keycloak project group is not ready.")
             group = response.raise_for_status().json()
             if group["path"] != path:
                 raise ValueError("Unexpected group")
             group_id = segment(group["id"])
+            if ensure_group:
+                return []
             if edit is None:
                 result = await client.get(
                     f"groups/{group_id}/members",

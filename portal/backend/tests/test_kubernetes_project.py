@@ -266,7 +266,9 @@ def test_archive_blocks_suspended_cronjobs(monkeypatch):
         "job",
         "cron_job",
     ):
-        getattr(api, "list_namespaced_" + kind).return_value.items = []
+        page = getattr(api, "list_namespaced_" + kind).return_value
+        page.items = []
+        page.metadata._continue = None
     assert not kubernetes.has_project_data("project-a", "in-cluster", None)
     api.list_namespaced_cron_job.return_value.items = [Mock()]
     assert kubernetes.has_project_data("project-a", "in-cluster", None)

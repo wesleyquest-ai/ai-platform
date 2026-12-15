@@ -4,7 +4,7 @@ import { ErrorState, LoadingState } from "@/components/common/feedback"
 import { Button } from "@/components/ui/button"
 import { Card, CardTitle, CardDescription } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
-import { apiQuery } from "@/lib/api"
+import { ApiError, apiQuery } from "@/lib/api"
 
 type Member = { id: string; username: string }
 type Change = { action: "add" | "remove"; username: string; member_id?: string }
@@ -15,6 +15,14 @@ export function Members({ id }: { id: string }) {
   const client = useQueryClient()
   const path = `/admin/projects/${encodeURIComponent(id)}/members`
   const query = useQuery({ ...apiQuery<Member[]>(path + "?first=" + first), queryKey: [path, String(first)] })
+  const group = useMutation({
+    retry: false,
+    mutationFn: async () => {
+      const response = await fetch(`/api/v1/admin/projects/${encodeURIComponent(id)}/group`, {method:"POST"})
+      if (!response.ok) throw new Error("Group setup failed. Check portal-members permissions on /projects.")
+    },
+    onSuccess: () => query.refetch(),
+  })
   const edit = useMutation({
     retry: false,
     mutationFn: async (change: Change) => {
@@ -37,7 +45,11 @@ export function Members({ id }: { id: string }) {
     <CardDescription>Direct members of /projects/{id} in Keycloak. Changes take effect on next sign-in.
       Existing sessions may last up to 30 minutes.</CardDescription>
     {query.isPending && <LoadingState />}
-    {query.isError ? <ErrorState error={query.error} retry={() => void query.refetch()} /> : query.data && <>
+    {query.error instanceof ApiError && query.error.status === 409 ? <div className="space-y-2">
+      <p>Keycloak group pending · /projects/{id}</p>
+      <Button disabled={group.isPending} onClick={() => group.mutate()}>Set up group</Button>
+      {group.isError && <p role="alert">{group.error.message}</p>}
+    </div> : query.isError ? <ErrorState error={query.error} retry={() => void query.refetch()} /> : query.data && <>
       <form className="flex flex-wrap gap-2" onSubmit={event => {
         event.preventDefault()
         if (!edit.isPending && username.trim()) edit.mutate({ action:"add", username:username.trim() })

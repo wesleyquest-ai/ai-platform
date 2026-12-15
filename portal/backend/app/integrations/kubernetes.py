@@ -125,12 +125,23 @@ def _project_status(pods: list[Pod]) -> KubernetesProjectStatus:
     return "Needs attention"
 
 
-def read_projects(namespaces: Set[str], mode: KubernetesMode, kubeconfig: str | None) -> KubernetesProjects:
+def read_projects(
+    namespaces: Set[str],
+    mode: KubernetesMode,
+    kubeconfig: str | None,
+    expected: dict[str, dict[str, str]] | None = None,
+) -> KubernetesProjects:
     projects = []
     if not namespaces:
         return KubernetesProjects(items=projects)
     with _core_api(mode, kubeconfig) as api:
         for namespace in sorted(namespaces):
+            lifecycle = None
+            if expected and namespace in expected:
+                try:
+                    lifecycle = _quota_status(api, namespace, mode, kubeconfig, expected[namespace])
+                except (ApiException, HTTPError, OSError, ValueError, ArithmeticError):
+                    lifecycle = "Unavailable"
             try:
                 pods = _read_pods(api, namespace)
             except (ApiException, HTTPError, OSError) as exc:
@@ -145,6 +156,7 @@ def read_projects(namespaces: Set[str], mode: KubernetesMode, kubeconfig: str | 
                         name=namespace,
                         namespace=namespace,
                         status="Unavailable",
+                        lifecycle=lifecycle,
                         pod_count=None,
                     )
                 )
@@ -155,6 +167,7 @@ def read_projects(namespaces: Set[str], mode: KubernetesMode, kubeconfig: str | 
                     name=namespace,
                     namespace=namespace,
                     status=_project_status(pods),
+                    lifecycle=lifecycle,
                     pod_count=len(pods),
                 )
             )
@@ -173,55 +186,59 @@ def read_project(namespace: str, mode: KubernetesMode, kubeconfig: str | None) -
     )
 
 
-def has_project_data(namespace: str, mode: KubernetesMode, kubeconfig: str | None) -> bool:
-    """Never retire a namespace that still contains Pods or volume claims."""
+def archive_counts(namespace: str, mode: KubernetesMode, kubeconfig: str | None) -> dict[str, int]:
     with _core_api(mode, kubeconfig) as api:
-        for read in (api.list_namespaced_pod, api.list_namespaced_persistent_volume_claim):
-            if read(namespace=namespace, limit=1, _request_timeout=_TIMEOUT).items:
-                return True
         apps = client.AppsV1Api(api.api_client)
         batch = client.BatchV1Api(api.api_client)
-        for read in (
+        controllers = (
             apps.list_namespaced_deployment,
             apps.list_namespaced_stateful_set,
             apps.list_namespaced_daemon_set,
             apps.list_namespaced_replica_set,
             batch.list_namespaced_job,
             batch.list_namespaced_cron_job,
-        ):
-            if read(namespace=namespace, limit=1, _request_timeout=_TIMEOUT).items:
-                return True
-    return False
+        )
+        return {
+            "pods": sum(1 for _ in _pages(api.list_namespaced_pod, namespace)),
+            "claims": sum(1 for _ in _pages(api.list_namespaced_persistent_volume_claim, namespace)),
+            "controllers": sum(1 for read in controllers for _ in _pages(read, namespace)),
+        }
+
+
+def has_project_data(namespace: str, mode: KubernetesMode, kubeconfig: str | None) -> bool:
+    return any(archive_counts(namespace, mode, kubeconfig).values())
 
 
 def quota_status(
     namespace: str, mode: KubernetesMode, kubeconfig: str | None, expected: dict[str, str] | None
 ) -> str:
-    from kubernetes.utils.quantity import parse_quantity
-
     with _core_api(mode, kubeconfig) as api:
-        quota = next(
-            (
-                q
-                for q in _pages(api.list_namespaced_resource_quota, namespace)
-                if q.metadata.name == "project-capacity"
-            ),
-            None,
-        )
-        if not quota or not quota.status or not quota.status.hard:
-            return "Provisioning" if expected else "Unavailable"
-        observed = quota.status.hard
-        if expected is None:
-            if observed.get("pods") != "0":
-                return "Retiring"
-            if has_project_data(namespace, mode, kubeconfig):
-                return "Needs attention"
-            return "Archived"
-        if not all(
-            k in observed and parse_quantity(observed[k]) == parse_quantity(v) for k, v in expected.items()
-        ):
-            return "Updating"
-        return "Active"
+        return _quota_status(api, namespace, mode, kubeconfig, expected)
+
+
+def _quota_status(api, namespace, mode, kubeconfig, expected):
+    quota = next(
+        (
+            q
+            for q in _pages(api.list_namespaced_resource_quota, namespace)
+            if q.metadata.name == "project-capacity"
+        ),
+        None,
+    )
+    if not quota or not quota.status or not quota.status.hard:
+        return "Provisioning" if expected else "Unavailable"
+    observed = quota.status.hard
+    if expected is None:
+        if observed.get("pods") != "0":
+            return "Retiring"
+        if has_project_data(namespace, mode, kubeconfig):
+            return "Needs attention"
+        return "Archived"
+    if not all(
+        k in observed and parse_quantity(observed[k]) == parse_quantity(v) for k, v in expected.items()
+    ):
+        return "Updating"
+    return "Active"
 
 
 def read_inventory(

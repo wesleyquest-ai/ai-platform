@@ -13,8 +13,8 @@ export const fields = {
 }
 export const presets = {
   Small: defaults,
-  Medium: { cpuRequestMillis: 2000, cpuLimitMillis: 4000, memoryRequestMiB: 4096, memoryLimitMiB: 8192, pods: 20 },
-  Large: { cpuRequestMillis: 4000, cpuLimitMillis: 8000, memoryRequestMiB: 8192, memoryLimitMiB: 16384, pods: 40 },
+  Medium: { cpuRequestMillis: 2000, cpuLimitMillis: 2000, memoryRequestMiB: 4096, memoryLimitMiB: 4096, pods: 20 },
+  Large: { cpuRequestMillis: 4000, cpuLimitMillis: 4000, memoryRequestMiB: 8192, memoryLimitMiB: 8192, pods: 40 },
 }
 export type Preset = keyof typeof presets | "Custom"
 const keys = Object.keys(fields) as Field[]
@@ -36,7 +36,7 @@ export function parseQuota(inputs: Inputs) {
     const value = Number(inputs[key])
     const scaled = Math.round(value * scale)
     // Validate by round-trip so a fractional mCPU or MiB never silently rounds.
-    if (!Number.isFinite(value) || scaled < 1 || scaled > max) {
+    if (!/^\d+(?:\.\d+)?$/.test(inputs[key]) || !Number.isFinite(value) || scaled < 1 || scaled > max) {
       errors[key] = `Enter a value from ${1 / scale} to ${max / scale}.`
     } else if (scaled / scale !== value) {
       errors[key] = scale === 1 ? "Enter a whole number." :

@@ -155,6 +155,8 @@ The optional Keycloak group integration uses `PORTAL_MEMBER_ADMIN_URL` (HTTPS ad
 `PORTAL_MEMBER_SECRET` for the dedicated portal-members service account. Configure fine-grained permissions
 before enabling. GET and POST on `/api/v1/admin/projects/{id}/members` list direct members and add/remove
 an exact username. Removal requires the matching member ID. POST requires a matching Origin.
+After a confirmed create commit, the API attempts to ensure the child group under the existing /projects group. The receipt includes `group_ready`. An administrator can retry with a same-origin POST to `/api/v1/admin/projects/{id}/group` once the catalog contains the project. The service account needs scoped permission to create child groups. Do not grant realm-wide admin access. Check existing membership before reusing a pre-existing group.
+GET `/api/v1/admin/projects/{id}/archive-check` returns counts of Pods, workload controllers and PVCs. Archiving checks them again.
 Group membership is evaluated on sign-in, so existing sessions can retain access for 30 minutes.
 
 Creating a project or changing its development quota requires live Kubernetes node access.
@@ -179,7 +181,7 @@ wait for catalog sync, then reload. This policy does not guarantee Pod schedulin
 
 The API routers live under `app/api/`. `app/services/projects.py` coordinates writes, `app/services/allocation.py` reads resource data and `app/quota.py` converts Kubernetes quantities to integer quota units. `app/main.py` assembles the routers and handles application lifecycle.
 
-Administrators can read the GitOps container defaults at `GET /api/v1/admin/projects/quota-defaults` and current quota consumption at `GET /api/v1/admin/projects/{project_id}/allocated`. Both use the existing reader or GitOps credentials. The writer checks the container defaults from the same Git revision as the proposed change. Quota reductions additionally require live ResourceQuota status for the reduced fields. Below-minimum values return 422. Missing policy or usage data blocks the affected change. The check is a snapshot and cannot lock the namespace during Argo CD reconciliation.
+Administrators can read the GitOps container defaults at `GET /api/v1/admin/projects/quota-defaults` and current quota consumption at `GET /api/v1/admin/projects/{project_id}/allocated`. The preview reads `limit-range.yaml` from the mounted portal-projects ConfigMap. Usage reads Kubernetes. Deploy the updated ConfigMap before upgrading the API. The same directory contains `retired.json` for early ID validation. Project IDs follow `^project-[a-z0-9](?:[a-z0-9-]{0,44}[a-z0-9])?$` without trimming. Unicode display names are supported. The writer checks the container defaults from the same Git revision as the proposed change. Quota reductions additionally require live ResourceQuota status for the reduced fields. Below-minimum values return 422. Missing policy or usage data blocks the affected change. The check is a snapshot and cannot lock the namespace during Argo CD reconciliation.
 
 ## Shared project renderer
 

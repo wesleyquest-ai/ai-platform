@@ -1,22 +1,15 @@
-import { Check, Info, Minus, Plus } from "lucide-react"
+import { Check, Minus, Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { MetricHelp } from "../infrastructure/metric-help"
 import { fields, max, presets, toInputs, type Field, type Inputs, type Preset } from "./quota-input"
 
-function Help({ label, text }: { label: string; text: string }) {
-  return <Tooltip>
-    <TooltipTrigger type="button" aria-label={label + " help"} className="focus-ring inline-flex align-middle text-muted-foreground">
-      <Info className="size-3.5" />
-    </TooltipTrigger>
-    <TooltipContent className="max-w-64">{text}</TooltipContent>
-  </Tooltip>
-}
-
-export function ResourceEditor({ inputs, errors, preset, ceilings, change }: {
+export function ResourceEditor({ inputs, errors, preset, ceilings, change, advanced, toggle }: {
   ceilings: Partial<Record<Field, number>>
   inputs: Inputs; errors: Partial<Record<Field, string>>; preset: Preset
   change: (inputs: Inputs, preset: Preset) => void
+  advanced: boolean
+  toggle: (enabled: boolean) => void
 }) {
   function stepper(key: Field) {
     const { label, scale, increment } = fields[key]
@@ -54,25 +47,44 @@ export function ResourceEditor({ inputs, errors, preset, ceilings, change }: {
       <div className="grid grid-cols-2 gap-2 @2xl/main:grid-cols-4">
         {([...Object.keys(presets), "Custom"] as Preset[]).map(name => {
           const q = name === "Custom" ? null : presets[name]
-          return <button key={name} type="button" aria-pressed={preset === name}
-            className="focus-ring cursor-pointer rounded-lg border p-3 text-left hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary/5"
+          const exceeds = q && (q.cpuRequestMillis > (ceilings.cpuRequestMillis ?? max)
+            || q.memoryRequestMiB > (ceilings.memoryRequestMiB ?? max))
+          return <button disabled={!!exceeds} key={name} type="button" aria-pressed={preset === name}
+            className="focus-ring disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer rounded-lg border p-3 text-left hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary/5"
             onClick={() => change(q ? toInputs(q) : inputs, name)}>
             <span className="flex items-center justify-between font-medium">{name}{preset === name && <Check className="size-4 text-primary" />}</span>
             <span className="text-xs text-muted-foreground">{q ?
-              `${q.cpuLimitMillis/1000} cores · ${q.memoryLimitMiB/1024} GiB max` : "Set your own quotas"}</span>
+              `${q.cpuRequestMillis/1000} ${q.cpuRequestMillis===1000?"core":"cores"} · ${q.memoryRequestMiB/1024} GiB · ${q.pods} pods` : "Set your own quotas"}</span>
+            {exceeds && <span className="block text-xs">Exceeds budget</span>}
           </button>
         })}
       </div>
     </fieldset>
-    <div className="grid grid-cols-2 items-start gap-3 @xl/main:grid-cols-[1fr_1fr_1fr]">
-      <span className="hidden font-medium @xl/main:block">Resource</span>
-      <span className="text-center font-medium">Requests <Help label="Requests" text="Maximum combined resource requests for workloads in this namespace. This quota does not reserve capacity." /></span>
-      <span className="text-center font-medium">Limits <Help label="Limits" text="Maximum combined resource limits for workloads in this namespace." /></span>
-      <span className="col-span-full self-center @xl/main:col-span-1">CPU (cores)</span>
-      {stepper("cpuRequestMillis")}{stepper("cpuLimitMillis")}
-      <span className="col-span-full self-center @xl/main:col-span-1">Memory (GiB)</span>
-      {stepper("memoryRequestMiB")}{stepper("memoryLimitMiB")}
-      <span className="self-center @xl/main:col-span-2">Max Pods</span>{stepper("pods")}
+    <div className="grid gap-3 @xl/main:grid-cols-3">
+      {(["cpuRequestMillis","memoryRequestMiB","pods"] as const).map(key =>
+        <div key={key} className="min-w-0 space-y-2">
+          <div className="font-medium">{fields[key].label}</div>
+          {stepper(key)}
+        </div>)}
+    </div>
+    <div className="rounded-lg border p-3">
+      <div className="flex flex-wrap items-center gap-1">
+        <label className="flex items-center gap-2 font-medium">
+          <input type="checkbox" checked={advanced} onChange={e => toggle(e.target.checked)} />
+          Set separate limits
+        </label>
+        <MetricHelp label="About requests and limits">Requests count against the project budget. Limits cap the sum of workload limits. Quotas do not reserve node capacity or set individual container defaults.</MetricHelp>
+      </div>
+      <p className="text-xs text-muted-foreground">{advanced
+        ? "Higher limits allow workloads to use spare capacity. Only requests count against the budget."
+        : "CPU and memory limits match requests."}</p>
+      {advanced && <div className="mt-3 grid gap-3 @xl/main:grid-cols-2">
+        {(["cpuLimitMillis","memoryLimitMiB"] as const).map(key =>
+          <div key={key} className="space-y-2">
+            <div className="font-medium">{fields[key].label}</div>
+            {stepper(key)}
+          </div>)}
+      </div>}
     </div>
   </div>
 }

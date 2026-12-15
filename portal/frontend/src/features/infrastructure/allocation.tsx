@@ -38,7 +38,7 @@ export function CapacityPreview({rows,draft,previous}: {
   rows: Budget; draft: Definition["development"] | null; previous?: Definition["development"]
 }) {
   return <section className="space-y-3 rounded-lg border bg-muted/20 p-4">
-    <h3 className="font-medium">Projected request quotas</h3>
+    <h3 className="font-medium">Allocation preview · Assigned requests</h3>
     <div className="grid gap-4 @2xl/main:grid-cols-2">{rows.map(r => {
       const before = r.assigned + (previous?.[r.request] ?? 0)
       const after = draft ? r.assigned + draft[r.request] : null
@@ -50,6 +50,9 @@ export function CapacityPreview({rows,draft,previous}: {
         {r.pool > 0 && after !== null && <ResourceBar resource={r.field === "cpuMillis" ? "cpu_cores" : "memory_bytes"}
           label={r.label + " projected request quotas"} percent={after / r.pool * 100}
           text={r.format(after) + " of " + r.format(r.pool)} />}
+        {after !== null && <p className="text-xs text-muted-foreground">
+          {after > r.pool ? "Over budget by " : "Remaining after save · "}{r.format(Math.abs(r.pool - after))}
+        </p>}
         {limits !== null && limits > r.pool && after !== null && after <= r.pool &&
           <p role="status" className="text-xs text-amber-700 dark:text-amber-300">Combined {r.label} limits ({r.format(limits)}) exceed the pool. Saving is allowed.</p>}
       </div>

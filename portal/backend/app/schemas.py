@@ -81,6 +81,8 @@ class Projects(DemoResponse):
 
 
 class KubernetesProject(BaseModel):
+    lifecycle: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    pod_quota: int | None = Field(default=None, exclude_if=lambda v: v is None)
     id: str
     name: str
     namespace: str
@@ -140,6 +142,7 @@ class ResourceQuota(BaseModel):
 
 
 class KubernetesProjectDetail(BaseModel):
+    name: str | None = Field(default=None, exclude_if=lambda v: v is None)
     coder_url: HttpUrl | None = Field(default=None, exclude_if=lambda value: value is None)
     demo: Literal[False] = False
     namespace: str

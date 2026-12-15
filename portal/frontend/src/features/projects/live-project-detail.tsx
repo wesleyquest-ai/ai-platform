@@ -27,7 +27,7 @@ export function LiveProjectDetail({ data, updated, busy, refresh }: {
   if ((tab === "members" || tab === "settings") && !admin && !session.isPending) return <Navigate replace to={base} />
   const resources = summary.data?.status === "live" ? summary.data.projects?.[data.namespace] : null
   return <>
-    <PageHeading title={data.namespace} description="Project environments and resources"
+    <PageHeading title={data.name ?? data.namespace} description={data.name ? data.namespace + " · Project environments and resources" : "Project environments and resources"}
       demo={false} status={tab === "production" ? undefined : <StatusBadge status={data.status} />}
       action={<Refresh updated={updated} busy={busy || summary.isFetching} refresh={() => {
         refresh()

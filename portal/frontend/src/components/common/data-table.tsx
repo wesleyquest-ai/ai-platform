@@ -1,5 +1,5 @@
 import {
-  flexRender, getCoreRowModel, getFilteredRowModel, getPaginationRowModel, useReactTable, type ColumnDef,
+  flexRender, getSortedRowModel, getCoreRowModel, getFilteredRowModel, getPaginationRowModel, useReactTable, type ColumnDef,
 } from "@tanstack/react-table"
 import { ChevronLeft, ChevronRight, ListFilter, Search } from "lucide-react"
 import { useUrlFilter } from "@/hooks/use-url-filter"
@@ -23,7 +23,7 @@ export function DataTable<T extends { id: string; status: string }>({ data, colu
   const table = useReactTable({
     data, columns, getRowId: row => row.id,
     state: { globalFilter: search, columnFilters },
-    getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(),
+    getSortedRowModel: getSortedRowModel(), getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(),
     getPaginationRowModel: getPaginationRowModel(), initialState: { pagination: { pageIndex: 0, pageSize: 10 } },
   })
   const rows = table.getRowModel().rows
@@ -52,7 +52,7 @@ export function DataTable<T extends { id: string; status: string }>({ data, colu
         <caption className="sr-only">{noun}</caption>
         <TableHeader className="bg-background">
           {table.getHeaderGroups().map(group => <TableRow key={group.id}>
-            {group.headers.map(header => <TableHead key={header.id} scope="col" className={cn(
+            {group.headers.map(header => <TableHead key={header.id} scope="col" aria-sort={header.column.getIsSorted() === "asc" ? "ascending" : header.column.getIsSorted() === "desc" ? "descending" : undefined} className={cn(
               "h-9 px-3 text-xs font-semibold text-muted-foreground @lg/table:px-5",
               secondaryColumns?.includes(header.column.id) && "hidden @lg/table:table-cell",
               secondaryColumns && header.column.id === "status" && "w-36 @lg/table:w-auto",

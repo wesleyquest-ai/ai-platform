@@ -7,7 +7,7 @@ from kubernetes.client.exceptions import ApiException
 from kubernetes.config import ConfigException
 from urllib3.exceptions import HTTPError
 
-from .. import demo
+from .. import demo, project_renderer
 from ..auth import Principal
 from ..integrations import kubernetes, prometheus
 from ..schemas import (
@@ -51,10 +51,18 @@ def router(ctx: Context) -> APIRouter:
             }
             if not namespaces:
                 return KubernetesProjects(items=[])
-            result = kubernetes.read_projects(namespaces, settings.kubernetes_mode, settings.kubeconfig)
+            expected = {
+                key: project_renderer.hard_limits(registry[key].development.model_dump())
+                for key in namespaces
+                if key in registry and user and user.admin
+            }
+            result = kubernetes.read_projects(
+                namespaces, settings.kubernetes_mode, settings.kubeconfig, expected
+            )
             for project in result.items:
                 if project.id in registry:
                     project.name = registry[project.id].name
+                    project.pod_quota = registry[project.id].development.pods
             return result
         except (ConfigException, HTTPError, OSError) as exc:
             raise _cluster_connection_error(exc) from exc
@@ -65,6 +73,9 @@ def router(ctx: Context) -> APIRouter:
         if settings.kubernetes_mode != "demo" and project_id in ctx.project_ids():
             try:
                 detail = kubernetes.read_project(project_id, settings.kubernetes_mode, settings.kubeconfig)
+                definition = ctx.definitions().get(project_id)
+                if definition:
+                    detail.name = definition.name
                 if user is not None:
                     detail.coder_url = settings.coder_project_urls.get(project_id)
                 return detail

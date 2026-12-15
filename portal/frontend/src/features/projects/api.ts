@@ -6,11 +6,14 @@ type KubernetesProjectStatus = "Healthy" | "Needs attention" | "No workloads" | 
 export type Project = ProjectIdentity & { team: string; environment: string; status: string }
 export type KubernetesProject = ProjectIdentity & {
   status: KubernetesProjectStatus | "Unavailable"
+  lifecycle?: string
+  pod_quota?: number
   pod_count: number | null
 }
 export type Quota = { requested: number; quota: number; actual: number; unit: string }
 type Workload = { name: string; ready: number; desired: number; status: string; reason: string | null }
 export type KubernetesProjectDetail = {
+  name?: string
   coder_url?: string
   demo: false
   namespace: string

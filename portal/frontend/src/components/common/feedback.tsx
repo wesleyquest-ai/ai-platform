@@ -12,7 +12,7 @@ export function ErrorState({ error, retry }: { error: Error; retry: () => void }
   return <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/30 bg-card p-4">
     <CircleAlert className="size-5 text-destructive" aria-hidden="true" />
     <div className="flex-1"><p className="font-semibold">Unable to load data</p><p className="text-sm text-muted-foreground">{error.message}</p></div>
-    <Button variant="outline" size="sm" onClick={retry}>Retry</Button>
+    <Button type="button" variant="outline" size="sm" onClick={retry}>Retry</Button>
   </div>
 }
 

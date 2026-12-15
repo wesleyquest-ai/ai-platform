@@ -40,3 +40,33 @@ async def test_keycloak_group_scope(monkeypatch):
         await membership.access(*args, membership.Edit(action="remove", username="dev", member_id="wrong"))
     await membership.access(*args, membership.Edit(action="remove", username="dev", member_id="abc"))
     assert writes == ["PUT", "DELETE"]
+
+
+@pytest.mark.anyio
+async def test_provision_group_only_under_projects(monkeypatch):
+    import json
+
+    created = []
+
+    def handler(request):
+        path = request.url.path
+        if path.endswith("/token"):
+            return httpx.Response(200, json={"access_token": "stub"})
+        if path.endswith("/group-by-path/projects"):
+            return httpx.Response(200, json={"path": "/projects", "id": "parent"})
+        if path.endswith("/group-by-path/projects/project-c"):
+            if not created:
+                return httpx.Response(404)
+            return httpx.Response(200, json={"path": "/projects/project-c", "id": "child"})
+        assert path.endswith("/groups/parent/children") and request.method == "POST"
+        created.append(json.loads(request.content))
+        return httpx.Response(201)
+
+    original = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda **kw: original(transport=httpx.MockTransport(handler), **kw)
+    )
+    args = ("https://auth.test/realms/ai-platform", "https://admin.test", SecretStr("secret"), "project-c")
+    for _ in range(2):
+        await membership.access(*args, ensure_group=True)
+    assert created == [{"name": "project-c"}]

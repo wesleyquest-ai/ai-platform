@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from .. import catalog
 from ..auth import Principal
 from ..integrations import membership
+from ..services.projects import ensure_group
 from .dependencies import Context
 
 logger = logging.getLogger(__name__)
@@ -35,6 +36,16 @@ def router(ctx: Context) -> APIRouter:
             edit,
             first=first,
         )
+
+    @api.post("/admin/projects/{project_id}/group")
+    async def prepare_group(project_id: catalog.ProjectId, request: Request, user: Viewer):
+        ctx.require_operator(user)
+        if not user or not auth.origin or request.headers.get("origin") != auth.origin:
+            raise HTTPException(403, "Invalid request origin.")
+        if project_id not in ctx.definitions():
+            raise HTTPException(404, "Project not found")
+        await ensure_group(settings, project_id)
+        return {"ready": True}
 
     @api.get("/admin/projects/{project_id}/members")
     async def members(

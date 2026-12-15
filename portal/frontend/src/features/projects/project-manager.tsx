@@ -22,7 +22,16 @@ export type Editor = {mode: keyof typeof titles; id: string}
 type Change = { confirmation?: string; action: string; id: string; previous?: Definition; project?: Definition }
 
 
-async function submit(change: Change): Promise<{ commit: string; url: string }> {
+function validateId(id: string, options: Options) {
+  if (!id) return "Enter a project ID."
+  if (/\s/.test(id)) return "Spaces are not allowed in project IDs."
+  if (!/^project-[a-z0-9](?:[a-z0-9-]{0,44}[a-z0-9])?$/.test(id))
+    return "Start with project- and use lowercase English letters, digits and internal hyphens. Maximum 54 characters."
+  if (options.projects[id]) return "This project ID is already in use."
+  if (options.retired?.includes(id)) return "Archived project IDs cannot be reused."
+}
+
+async function submit(change: Change): Promise<{ commit: string; url: string; group_ready?: boolean }> {
   const response = await fetch("/api/v1/admin/projects", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change),
   })
@@ -40,6 +49,11 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
   const action = mode === "resources" || mode === "edit" ? "update" : mode
   const previous = action === "create" ? undefined : projects[selected]
   const initial = previous?.development ?? defaults
+  const [projectId,setProjectId] = useState("")
+  const [touched,setTouched] = useState(false)
+  const idError = mode === "create" ? validateId(projectId, options) : undefined
+  const [advanced,setAdvanced] = useState(initial.cpuRequestMillis !== initial.cpuLimitMillis ||
+    initial.memoryRequestMiB !== initial.memoryLimitMiB)
   const [inputs, setInputs] = useState(() => toInputs(initial))
   const [preset, setPreset] = useState(() => presetFor(initial))
   const { quota: development, errors, valid } = parseQuota(inputs)
@@ -61,7 +75,7 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
   if (needsCapacity && rows) {
     for (const row of rows) {
       if (development[row.request] > maximum(row))
-        errors[row.request] ??= `Exceeds project pool. Maximum ${maximum(row)} ${row.unit}.`
+        errors[row.request] ??= `Exceeds project pool. Maximum ${row.format(maximum(row))}.`
     }
   }
   const minima = useQuery({
@@ -84,15 +98,25 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
         errors[key] ??= `Already allocated: ${display(used)}. Release resources before reducing this quota.`
     }
   }
+  if (!advanced) {
+    for (const [req, limit] of [["cpuRequestMillis","cpuLimitMillis"],["memoryRequestMiB","memoryLimitMiB"]] as const) {
+      if (errors[limit] && !errors[req]) errors[req] = errors[limit] + " Raise the request or set a separate limit."
+    }
+  }
+  const archive = useQuery({
+    ...apiQuery<Record<"pods"|"controllers"|"claims",number>>(`/admin/projects/${selected}/archive-check`),
+    enabled: mode === "delete" && options.enabled, refetchInterval: 30000, retry:false,
+  })
+  const occupied = mode === "delete" && (!archive.isSuccess || Object.values(archive.data).some(n => n !== 0))
   const mixedIncrease = recovering && increase && rows?.some(r => development[r.request] > r.available)
-  const blocked = !!mixedIncrease || !valid || Object.keys(errors).length > 0 ||
+  const blocked = !!idError || occupied || !!mixedIncrease || !valid || Object.keys(errors).length > 0 ||
     (needsCapacity && (unavailable || !minima.isSuccess)) || (reducing && !allocated.isSuccess)
   const mutation = useMutation({ mutationFn: submit, retry: false })
   if (selected && !previous) return <p>Project missing from catalog. <Button variant="outline" onClick={close}>Close</Button></p>
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
-    const id = previous?.id ?? String(form.get("id")).trim()
+    const id = previous?.id ?? projectId
     if (blocked || mutation.isPending || !options.enabled) return
     if (review) {
       mutation.mutate(review)
@@ -106,6 +130,8 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
   if (mutation.data) return <div role="status" className="space-y-3">
     <p>Saved to GitOps. Checking the catalog and Kubernetes quota.</p>
     <ProjectState id={mutation.variables.id} expected={mutation.variables.project} operation={action} />
+    {action === "create" && <p>{mutation.data.group_ready ? "Keycloak group ready." :
+      "Keycloak group pending. Open Members to retry when the project is active."}</p>}
     {action === "delete" && <p>The namespace is retained. Archived requires a zero Pod quota and no workloads or claims.</p>}
     <a className="mr-4 text-primary underline" href={mutation.data.url} target="_blank" rel="noreferrer">
       View commit {mutation.data.commit.slice(0, 8)}
@@ -127,12 +153,25 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
           <dt>Memory</dt><dd>{inputs.memoryRequestMiB} requested / {inputs.memoryLimitMiB} GiB limit</dd>
           <dt>Max Pods</dt><dd>{inputs.pods}</dd>
         </dl>
-        <p className="text-muted-foreground">Assign members after the project and its Keycloak group are ready.</p>
-        {blocked && <p role="alert">Capacity or policy changed. Go back to check the quota.</p>}
+        <p className="text-muted-foreground">Keycloak group setup follows the GitOps commit. Assign members when the project is active.</p>
+        {rows && <CapacityPreview rows={rows} draft={development} />}
+        {blocked && <p role="alert">{idError ?? "Capacity or policy changed. Go back to check the quota."}</p>}
       </section>}
       {action === "delete" ? <div className="space-y-3 rounded-lg border border-destructive/40 p-4" key={selected}>
         <p>Remove {selected} from the portal and block new Pods. The namespace and policies will remain.
           The ID cannot be reused. Existing workloads, Pods or volume claims block archiving.</p>
+        <h3 className="font-semibold">Pre-archive checks</h3>
+        {options.enabled && archive.isPending && <LoadingState />}
+        {archive.isError && <ErrorState error={archive.error} retry={() => void archive.refetch()} />}
+        {archive.data && <dl className="divide-y rounded-lg border px-4">
+          {(["pods","controllers","claims"] as const).map(key => <div key={key} className="flex justify-between gap-3 py-2">
+            <dt>{{pods:"Pods (all phases)",controllers:"Workload controllers",claims:"Persistent volume claims"}[key]}</dt>
+            <dd className={archive.data[key] ? "font-medium text-destructive" : "font-medium"}>
+              {archive.data[key] || "Clear"}
+            </dd>
+          </div>)}
+        </dl>}
+        {occupied && archive.isSuccess && <p role="alert">Clear all listed resources before archiving.</p>}
         <label className="flex items-start gap-2">
           <input type="checkbox" required className="mt-1" />
           I have verified workloads, backups and data retention.
@@ -141,12 +180,27 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
           <Input required name="confirmation" autoComplete="off" pattern={selected} />
         </label>
       </div> : <div className={review ? "hidden" : "grid gap-4 sm:grid-cols-2"} key={action + selected}>
-        {!previous && <label>Project ID
-          <Input name="id" placeholder="project-c" required pattern="project-[a-z0-9](?:[a-z0-9\-]{0,44}[a-z0-9])?" maxLength={54} />
-        </label>}
+        {!previous && <div className="min-w-0 space-y-1">
+          <label htmlFor="project-id">Project ID</label>
+          <Input id="project-id" name="id" placeholder="project-c" required autoCapitalize="none"
+            spellCheck={false} autoComplete="off" value={projectId} aria-describedby="id-feedback"
+            aria-invalid={!!idError && touched} onBlur={() => setTouched(true)}
+            onPaste={e => {
+              const text = e.clipboardData.getData("text")
+              if (/[\n\r]/.test(text)) {
+                e.preventDefault()
+                setTouched(true)
+                setProjectId(text.replace(/[\n\r]/g, " "))
+              }
+            }}
+            onChange={e => {setTouched(true);setProjectId(e.target.value)}} />
+          <p id="id-feedback" aria-live="polite" className={touched && idError ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+            {touched && idError ? idError : "Permanent ID · project- + lowercase letters, digits or hyphens"}
+          </p>
+        </div>}
         {mode !== "resources" && <label>Display name<Input name="name" defaultValue={previous?.name} required pattern=".*\S.*" maxLength={80} /></label>}
         {mode !== "edit" && <>
-          {options.enabled && <div className="col-span-full space-y-2">
+          {options.enabled && <div className="col-span-full space-y-2 empty:hidden">
             {minima.isError && <ErrorState error={minima.error} retry={() => void minima.refetch()} />}
             {minima.isPending && <LoadingState />}
             {mode === "resources" && allocated.isError && <div role="status">
@@ -162,18 +216,32 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
               </div>
             </div>}
           </div>}
-          {rows && <div className="col-span-full text-sm font-medium">
-            Maximum requests for this project · <span title={rows.map(r => maximum(r) + " " + r.unit).join(" / ")}>
-              {rows.map(r => r.maximum(maximum(r))).join(" / ")}
-            </span>
+          {rows && <div className="col-span-full rounded-lg border bg-muted/30 p-4">
+            <h2 className="font-medium">Available request budget {previous && "including current allocation"}</h2>
+            <div className="mt-2 flex flex-wrap gap-x-8 gap-y-1">
+              {rows.map(r => <span key={r.field} title={maximum(r)+" "+r.unit}>{r.label} · <strong>{r.maximum(maximum(r))}</strong></span>)}
+            </div>
           </div>}
           {recovering && <p role="alert" className="col-span-full text-sm text-amber-700 dark:text-amber-300">
             The pool is over budget. You can reduce quotas in stages. Increases require the full allocation to fit.
           </p>}
           <ResourceEditor ceilings={Object.fromEntries((rows ?? []).map(r => [r.request, maximum(r)]))}
             inputs={inputs} errors={errors} preset={preset}
-            change={(next, name) => { setInputs(next); setPreset(name); mutation.reset() }} />
-          <div className="col-span-full">
+            advanced={advanced}
+            toggle={enabled => {
+              setAdvanced(enabled)
+              if (!enabled) {
+                setInputs({...inputs,cpuLimitMillis:inputs.cpuRequestMillis,memoryLimitMiB:inputs.memoryRequestMiB})
+                setPreset("Custom")
+              }
+            }}
+            change={(next, name) => {
+              if(name !== "Custom") setAdvanced(false)
+              setInputs(advanced ? next : {...next,cpuLimitMillis:next.cpuRequestMillis,memoryLimitMiB:next.memoryRequestMiB})
+              setPreset(name)
+              mutation.reset()
+            }} />
+          {!review && <div className="col-span-full">
             {cluster.isPending || reserve.isPending ? <LoadingState /> : unavailable ?
               <div role="alert" className="flex flex-wrap items-center gap-3">
                 Project pool unavailable. Check the cluster capacity and GitOps configuration.
@@ -181,7 +249,7 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
               </div> :
               <CapacityPreview rows={rows} draft={valid ? development : null}
                 previous={previous?.development} />}
-          </div>
+          </div>}
         </>}
       </div>}
       {!options.enabled && <p>Read only. GitOps writing is not configured.</p>}

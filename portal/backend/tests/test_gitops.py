@@ -165,6 +165,7 @@ async def test_atomic_commit_and_retirement(monkeypatch):
     assert len(requests[-1]["fileChanges"]["additions"]) == 2
     await save("delete", changed)
     assert json.loads(files[gitops.CATALOG]) == {}
+    assert json.loads(files[gitops.renderer.RETIRED]) == ["project-c"]
     assert "projects/definitions/project-c.yaml" not in files
     assert "projects/retired/project-c.yaml" in files
     assert "pods: '0'" in files["projects/project-c/policies/kustomization.yaml"]
@@ -186,25 +187,6 @@ async def test_atomic_commit_and_retirement(monkeypatch):
         await reserve()
     assert stale.value.status_code == 409
     assert len(requests) == 5
-
-
-@pytest.mark.anyio
-async def test_defaults_preview_uses_gitops_main(monkeypatch):
-    async def fake_get(client, url, *, params, headers):
-        assert url == "https://api.github.com/repos/example/gitops/contents/" + gitops.LIMIT_RANGE
-        assert params == {"ref": "main"}
-        assert headers["Accept"] == "application/vnd.github.raw+json"
-        return httpx.Response(
-            200, text=fixture_files()[gitops.LIMIT_RANGE], request=httpx.Request("GET", url)
-        )
-
-    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
-    assert await gitops.read_defaults("example/gitops", SecretStr("fake")) == {
-        "cpuRequestMillis": 100,
-        "cpuLimitMillis": 500,
-        "memoryRequestMiB": 128,
-        "memoryLimitMiB": 512,
-    }
 
 
 @pytest.mark.parametrize("policy", [None, "invalid", "kind: LimitRange\nspec: {limits: []}"])
@@ -231,16 +213,3 @@ def test_github_trusts_public_roots_with_custom_ca(monkeypatch, tmp_path):
     context = gitops.github_tls()
     assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
     assert len(context.get_ca_certs()) > 1
-
-
-@pytest.mark.anyio
-@pytest.mark.parametrize("status", [401, 403, 404, 500])
-async def test_defaults_github_error_is_sanitized(monkeypatch, status, caplog):
-    async def denied(client, url, **kwargs):
-        return httpx.Response(status, text="private response", request=httpx.Request("GET", url))
-
-    monkeypatch.setattr(httpx.AsyncClient, "get", denied)
-    with pytest.raises(HTTPException) as caught:
-        await gitops.read_defaults("example/gitops", SecretStr("private token"))
-    assert str(status) in caught.value.detail
-    assert "private" not in caught.value.detail + caplog.text

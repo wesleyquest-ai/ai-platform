@@ -11,6 +11,7 @@ TEMPLATES = ("application", "namespace", "policies")
 INDEX = "projects/kustomization.yaml"
 OVERLAY = "apps/portal/overlays/development"
 CATALOG = f"{OVERLAY}/projects.json"
+RETIRED = f"{OVERLAY}/retired.json"
 POOL = f"{OVERLAY}/pool.json"
 
 
