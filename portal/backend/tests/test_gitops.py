@@ -29,7 +29,6 @@ spec:
 """,
         gitops.POOL: '{"cpuMillis":0,"memoryMiB":0}\n',
         gitops.renderer.DELETED: "[]\n",
-        gitops.renderer.RETIRED: "[]\n",
         gitops.CATALOG: "{}\n",
         gitops.INDEX: "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n",
         "projects/templates/namespace.yaml": """
@@ -39,7 +38,9 @@ patches:
 """,
         "projects/templates/policies.yaml": """
 namespace: __ID__
-resources: [../../base/policies, ../../base/portal-reader]
+resources:
+  - ../../base/policies
+  - ../../base/portal-reader
 patches:
 """,
         "projects/templates/application.yaml": """
@@ -119,7 +120,7 @@ async def test_atomic_commit_and_purge(monkeypatch):
         },
     )
 
-    async def save(action, previous=None, new=None):
+    async def save(action, previous=None, new=None, step=None):
         change = catalog.Change(
             action=action,
             id=project.id,
@@ -133,6 +134,7 @@ async def test_atomic_commit_and_purge(monkeypatch):
             "example/gitops",
             SecretStr("fake"),
             "tester",
+            step=step,
             expected_reserve=gitops.Reserve(cpuMillis=0, memoryMiB=0),
         )
 
@@ -165,20 +167,38 @@ async def test_atomic_commit_and_purge(monkeypatch):
     changed = project.model_copy(update={"name": "Updated"})
     await save("update", project, changed)
     assert len(requests[-1]["fileChanges"]["additions"]) == 2
-    await save("purge", changed)
-    assert json.loads(files[gitops.CATALOG]) == {}
+    with pytest.raises(HTTPException):
+        await save("purge", changed, step="freeze")
+    other = project.model_copy(update={"id": "project-a"})
+    files[gitops.CATALOG] = gitops.renderer.catalog(
+        {"project-a": other.model_dump(), "project-c": changed.model_dump()}
+    )
+    files[gitops.INDEX] = gitops.renderer.index(["project-a/namespace", "project-c/namespace"])
+    with pytest.raises(HTTPException):
+        await save("purge", changed, step="purge")
+    for step in ("freeze", "release"):
+        await save("purge", changed, step=step)
+        await save("purge", changed, step=step)
+    await save("purge", changed, step="purge")
+    await save("purge", changed, step="purge")
+    assert json.loads(files[gitops.CATALOG]) == {"project-a": other.model_dump()}
     assert json.loads(files[gitops.renderer.DELETED]) == ["project-c"]
-    assert yaml.safe_load(files[gitops.INDEX])["resources"] == []
+    assert yaml.safe_load(files[gitops.INDEX])["resources"] == ["project-a/namespace"]
     assert not any("project-c" in path for path in files)
     with pytest.raises(HTTPException):
         await save("create", new=project)
-    assert len(requests) == 4
+    assert len(requests) == 6
     zero = gitops.Reserve(cpuMillis=0, memoryMiB=0)
     change = gitops.ReserveChange(previous=zero, reserved=gitops.Reserve(cpuMillis=500, memoryMiB=512))
 
     async def reserve():
         await gitops.commit(
-            change, {}, "example/gitops", SecretStr("fake"), "tester", expected_reserve=zero
+            change,
+            {"project-a": other},
+            "example/gitops",
+            SecretStr("fake"),
+            "tester",
+            expected_reserve=zero,
         )
 
     await reserve()
@@ -187,7 +207,7 @@ async def test_atomic_commit_and_purge(monkeypatch):
     with pytest.raises(HTTPException) as stale:
         await reserve()
     assert stale.value.status_code == 409
-    assert len(requests) == 5
+    assert len(requests) == 7
 
 
 @pytest.mark.parametrize("policy", [None, "invalid", "kind: LimitRange\nspec: {limits: []}"])
@@ -214,35 +234,3 @@ def test_github_trusts_public_roots_with_custom_ca(monkeypatch, tmp_path):
     context = gitops.github_tls()
     assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
     assert len(context.get_ca_certs()) > 1
-
-
-def test_purge_legacy_archive_only_with_matching_manifests():
-    files = fixture_files()
-    key = "project-c"
-    files[gitops.renderer.RETIRED] = '["project-c"]'
-    files[gitops.INDEX] = gitops.renderer.index(["project-c/namespace"])
-    files["projects/definitions/project-c.yaml"] = None
-    project = {
-        "id": key,
-        "name": "C",
-        "development": {
-            "cpuRequestMillis": 500,
-            "cpuLimitMillis": 1000,
-            "memoryRequestMiB": 256,
-            "memoryLimitMiB": 1024,
-            "pods": 3,
-        },
-    }
-    files["projects/retired/project-c.yaml"] = yaml.safe_dump(project)
-    templates = {n: files[f"projects/templates/{n}.yaml"] for n in gitops.TEMPLATES}
-    generated = gitops.renderer.manifests(project, templates, True)
-    files.update(generated)
-    change = catalog.Change(id=key, action="purge", confirmation=key)
-    updates = gitops.render(change, {}, files, "example/gitops")
-    assert all(updates[p] is None for p in generated)
-    assert updates["projects/retired/project-c.yaml"] is None
-    assert json.loads(updates[gitops.renderer.RETIRED]) == []
-    assert json.loads(updates[gitops.renderer.DELETED]) == [key]
-    files[next(iter(generated))] += "# drift"
-    with pytest.raises(HTTPException):
-        gitops.render(change, {}, files, "example/gitops")

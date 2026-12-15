@@ -5,7 +5,8 @@ import { sessionQuery } from "../auth/api"
 import { Ellipsis, Plus } from "lucide-react"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react"
-import { LegacyProjects, type Editor } from "./project-manager"
+import type { Editor } from "./project-manager"
+import { DeletionHistory, deletionQuery } from "./deletions"
 import { useQuery } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
 import { FolderKanban } from "lucide-react"
@@ -66,6 +67,7 @@ export function ProjectTable({ projects, preview = false, usage, edit }: {
   edit?: (editor: Editor) => void
   projects: ProjectDirectory; preview?: boolean; usage: ReturnType<typeof useProjectResources>
 }) {
+  const jobs = useQuery({...deletionQuery, enabled:!!edit})
   const liveColumns: ColumnDef<ProjectRow>[] = [projectColumn, statusColumn, podColumn]
   if (!preview) liveColumns.splice(1, 0, { id: "environment", header: "Environments", cell: ({row}) => <div className="text-xs">
     <Link className="hover:underline" to={`/projects/${row.original.id}/development`}>Development</Link>
@@ -88,7 +90,7 @@ export function ProjectTable({ projects, preview = false, usage, edit }: {
     })
   }
   if (edit) {
-    liveColumns.splice(2, 0, { id:"lifecycle", header:"Project state", cell: ({row}) => <StatusBadge status={("lifecycle" in row.original && row.original.lifecycle) || "Unavailable"} /> })
+    liveColumns.splice(2, 0, { id:"lifecycle", header:"Project state", cell: ({row}) => <StatusBadge status={jobs.data?.jobs.find(j => j.project===row.original.id)?.state || ("lifecycle" in row.original && row.original.lifecycle) || "Unavailable"} /> })
     liveColumns[liveColumns.indexOf(statusColumn)] = {...statusColumn, header:"Workloads"}
   }
   if (edit) liveColumns.push({ id: "actions", header: () => <span className="sr-only">Actions</span>, cell: ({row}) => {
@@ -145,7 +147,7 @@ export function Projects() {
         <dd className="mt-1 text-2xl font-semibold tabular-nums">{value}</dd>
       </div>)}
     </dl>}
-    {operator && <LegacyProjects />}
+    {operator && <DeletionHistory />}
     {projects && <ProjectTable projects={projects} usage={usage} edit={operator ? ({id, mode}) => navigate(`/projects/${id}/settings?section=${mode}`) : undefined} />}
   </>
 }

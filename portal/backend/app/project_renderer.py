@@ -5,14 +5,31 @@ import json
 import yaml
 
 # Bump only when the generated manifest contract changes incompatibly.
-FORMAT_VERSION = "2"
+FORMAT_VERSION = "3"
 FORMAT_PATH = "projects/renderer-version"
 TEMPLATES = ("application", "namespace", "policies")
 INDEX = "projects/kustomization.yaml"
 OVERLAY = "apps/portal/overlays/development"
 CATALOG = f"{OVERLAY}/projects.json"
 DELETED = f"{OVERLAY}/deleted.json"
-RETIRED = f"{OVERLAY}/retired.json"
+PHASES = ("freeze", "release")
+BLOCKED = (
+    "pods",
+    "persistentvolumeclaims",
+    "count/deployments.apps",
+    "count/replicasets.apps",
+    "count/statefulsets.apps",
+    "count/daemonsets.apps",
+    "count/jobs.batch",
+    "count/cronjobs.batch",
+    "count/replicationcontrollers",
+)
+
+
+def marker(key):
+    return f"projects/deleting/{key}.json"
+
+
 POOL = f"{OVERLAY}/pool.json"
 
 
@@ -24,7 +41,7 @@ def paths(key):
     }
 
 
-def hard_limits(config, retired=False):
+def hard_limits(config):
     def cpu(n):
         return str(n // 1000) if n % 1000 == 0 else f"{n}m"
 
@@ -36,20 +53,32 @@ def hard_limits(config, retired=False):
         "requests.memory": memory(config["memoryRequestMiB"]),
         "limits.cpu": cpu(config["cpuLimitMillis"]),
         "limits.memory": memory(config["memoryLimitMiB"]),
-        "pods": "0" if retired else str(config["pods"]),
+        "pods": str(config["pods"]),
     }
 
 
-def manifests(project, templates, retired=False):
+def manifests(project, templates, phase=None):
     key = project["id"]
     patch = {
         "apiVersion": "v1",
         "kind": "ResourceQuota",
         "metadata": {"name": "project-capacity"},
-        "spec": {"hard": hard_limits(project["development"], retired)},
+        "spec": {"hard": hard_limits(project["development"])},
     }
     targets = paths(key)
     outputs = {path: templates[name].replace("__ID__", key) for name, path in targets.items()}
+    if phase is not None and phase not in PHASES:
+        raise ValueError("Invalid deletion phase")
+    guard = "Prune=true" if phase == "release" else "Prune=false"
+    outputs[targets["namespace"]] += (
+        "commonAnnotations:\n  argocd.argoproj.io/sync-options: " + guard + "\n"
+    )
+    outputs[targets["application"]] = outputs[targets["application"]].replace("__PRUNE__", guard)
+    if phase:
+        patch["spec"]["hard"].update(dict.fromkeys(BLOCKED, "0"))
+        outputs[targets["policies"]] = outputs[targets["policies"]].replace(
+            "  - ../../base/portal-reader", "  - ../../base/portal-reader\n  - ../../base/drain"
+        )
     outputs[targets["policies"]] += "  - patch: |-\n" + "".join(
         "      " + line + "\n" for line in yaml.safe_dump(patch).splitlines()
     )

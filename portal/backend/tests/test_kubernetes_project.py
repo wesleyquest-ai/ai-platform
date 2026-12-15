@@ -240,38 +240,6 @@ def test_quota_reconciliation(monkeypatch):
     assert check(expected) == "Updating"
     page.items[0].status.hard["pods"] = "10"
     assert check(expected) == "Active"
-    assert check(None) == "Retiring"
-    page.items[0].status.hard["pods"] = "0"
-    occupied = Mock(return_value=True)
-    monkeypatch.setattr(kubernetes, "has_project_data", occupied)
-    assert check(None) == "Needs attention"
-    occupied.return_value = False
-    assert check(None) == "Archived"
-
-
-def test_archive_blocks_suspended_cronjobs(monkeypatch):
-    from contextlib import nullcontext
-
-    api = Mock()
-    monkeypatch.setattr(kubernetes, "_core_api", lambda *_: nullcontext(api))
-    for name in ("AppsV1Api", "BatchV1Api"):
-        monkeypatch.setattr(kubernetes.client, name, lambda _: api)
-    for kind in (
-        "pod",
-        "persistent_volume_claim",
-        "deployment",
-        "stateful_set",
-        "replica_set",
-        "daemon_set",
-        "job",
-        "cron_job",
-    ):
-        page = getattr(api, "list_namespaced_" + kind).return_value
-        page.items = []
-        page.metadata._continue = None
-    assert not kubernetes.has_project_data("project-a", "in-cluster", None)
-    api.list_namespaced_cron_job.return_value.items = [Mock()]
-    assert kubernetes.has_project_data("project-a", "in-cluster", None)
 
 
 async def test_nodes_are_paginated_and_capacity_survives_prometheus_failure(monkeypatch):

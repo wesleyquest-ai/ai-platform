@@ -1,5 +1,6 @@
 """Portal-owned identities and project grants. GitOps owns the active catalog."""
 
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Literal
 
@@ -69,7 +70,9 @@ class Memberships:
     async def roles(self, subject: str) -> dict[str, Role]:
         async with self.pool.connection() as conn:
             rows = await conn.execute(
-                "SELECT project,role FROM project_members WHERE issuer=%s AND subject=%s",
+                "SELECT project,role FROM project_members m WHERE issuer=%s AND subject=%s "
+                "AND NOT EXISTS (SELECT 1 FROM project_deletions d WHERE d.issuer=m.issuer "
+                "AND d.project=m.project)",
                 (self.issuer, subject),
             )
             return {r["project"]: r["role"] async for r in rows}
@@ -84,10 +87,10 @@ class Memberships:
             )
             return [Member.model_validate(r) async for r in rows]
 
-    async def remove_deleted_grants(self, projects: set[str]):
+    async def remove_deleted_grants(self, projects: set[str], *, connection=None):
         if not projects:
             return
-        async with self.pool.connection() as conn:
+        async with nullcontext(connection) if connection else self.pool.connection() as conn:
             # Concurrent replicas only audit the rows they actually removed.
             await conn.execute(
                 """WITH removed AS (
@@ -103,6 +106,12 @@ class Memberships:
         async with self.pool.connection() as conn:
             # Serialize changes across replicas, including owner demotions.
             await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (project,))
+            if await (
+                await conn.execute(
+                    "SELECT 1 FROM project_deletions WHERE issuer=%s AND project=%s", (self.issuer, project)
+                )
+            ).fetchone():
+                raise HTTPException(409, "Project deletion has started.")
             if not admin:
                 owner = await conn.execute(
                     """SELECT 1 FROM project_members

@@ -4,8 +4,9 @@ from kubernetes.config import ConfigException
 from urllib3.exceptions import HTTPError
 
 from .. import catalog, pool
-from ..integrations import gitops, kubernetes
+from ..integrations import drain, gitops, kubernetes
 from ..quota import FIELDS, container_defaults
+from ..services import deletions
 from ..services import projects as management
 from ..services.allocation import allocated
 from .dependencies import Context
@@ -23,7 +24,6 @@ def router(ctx: Context) -> APIRouter:
         return {
             "enabled": bool(settings.gitops_repository and settings.gitops_write_token),
             "projects": ctx.definitions(),
-            "retired": catalog.retired(settings.projects_file),
             "deleted": catalog.deleted(settings.projects_file),
         }
 
@@ -53,12 +53,10 @@ def router(ctx: Context) -> APIRouter:
     @api.get("/admin/projects/{project_id}/delete-check")
     def delete_check(project_id: catalog.ProjectId, user: Viewer):
         ctx.require_operator(user)
-        if project_id not in ctx.definitions() and project_id not in catalog.retired(
-            settings.projects_file
-        ):
+        if project_id not in ctx.definitions():
             raise HTTPException(404, "Project not found")
         try:
-            return kubernetes.archive_counts(project_id, settings.kubernetes_mode, settings.kubeconfig)
+            return drain.preview(project_id, settings)
         except (ApiException, HTTPError, OSError, ConfigException) as exc:
             raise HTTPException(503, "Cannot verify workloads, Pods and volume claims.") from exc
 
@@ -73,14 +71,14 @@ def router(ctx: Context) -> APIRouter:
     def state(project_id: catalog.ProjectId, user: Viewer):
         ctx.require_operator(user)
         target = ctx.definitions().get(project_id)
-        if not target and project_id not in catalog.retired(settings.projects_file):
+        if not target:
             raise HTTPException(404, "Project not found")
         try:
             value = kubernetes.quota_status(
                 project_id,
                 settings.kubernetes_mode,
                 settings.kubeconfig,
-                gitops.hard_limits(target) if target else None,
+                gitops.hard_limits(target),
             )
         except (ApiException, HTTPError, OSError, ConfigException, ValueError, ArithmeticError):
             value = "Unavailable"
@@ -91,6 +89,38 @@ def router(ctx: Context) -> APIRouter:
         ctx.require_operator(user)
         if not user or not auth.origin or request.headers.get("origin") != auth.origin:
             raise HTTPException(403, "Invalid request origin.")
+        if settings.database_url and auth.memberships:
+            async with auth.memberships.pool.connection() as conn:
+                pending = await conn.execute(
+                    "SELECT 1 FROM project_deletions WHERE issuer=%s AND project=%s",
+                    (auth.memberships.issuer, change.id),
+                )
+                if await pending.fetchone():
+                    raise HTTPException(409, "Deletion already recorded for this project ID.")
         return await management.manage_project(change, ctx.definitions(), settings, user)
+
+    def store(user, request=None):
+        ctx.require_operator(user)
+        if request and (not auth.origin or request.headers.get("origin") != auth.origin):
+            raise HTTPException(403, "Invalid request origin.")
+        if not auth.memberships:
+            raise HTTPException(503, "Deletion database unavailable.")
+        return auth.memberships
+
+    @api.get("/admin/deletions")
+    async def deletion_history(user: Viewer):
+        return await deletions.history(store(user))
+
+    @api.post("/admin/deletions/{project_id}", status_code=202)
+    async def enqueue(
+        project_id: catalog.ProjectId, confirm: deletions.Confirm, request: Request, user: Viewer
+    ):
+        return await deletions.enqueue(
+            store(user, request), project_id, user.id, confirm, settings, ctx.definitions()
+        )
+
+    @api.post("/admin/deletions/{project_id}/retry", status_code=202)
+    async def retry(project_id: catalog.ProjectId, request: Request, user: Viewer):
+        return await deletions.retry(store(user, request), project_id, user.id)
 
     return api

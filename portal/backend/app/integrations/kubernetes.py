@@ -186,31 +186,8 @@ def read_project(namespace: str, mode: KubernetesMode, kubeconfig: str | None) -
     )
 
 
-def archive_counts(namespace: str, mode: KubernetesMode, kubeconfig: str | None) -> dict[str, int]:
-    with _core_api(mode, kubeconfig) as api:
-        apps = client.AppsV1Api(api.api_client)
-        batch = client.BatchV1Api(api.api_client)
-        controllers = (
-            apps.list_namespaced_deployment,
-            apps.list_namespaced_stateful_set,
-            apps.list_namespaced_daemon_set,
-            apps.list_namespaced_replica_set,
-            batch.list_namespaced_job,
-            batch.list_namespaced_cron_job,
-        )
-        return {
-            "pods": sum(1 for _ in _pages(api.list_namespaced_pod, namespace)),
-            "claims": sum(1 for _ in _pages(api.list_namespaced_persistent_volume_claim, namespace)),
-            "controllers": sum(1 for read in controllers for _ in _pages(read, namespace)),
-        }
-
-
-def has_project_data(namespace: str, mode: KubernetesMode, kubeconfig: str | None) -> bool:
-    return any(archive_counts(namespace, mode, kubeconfig).values())
-
-
 def quota_status(
-    namespace: str, mode: KubernetesMode, kubeconfig: str | None, expected: dict[str, str] | None
+    namespace: str, mode: KubernetesMode, kubeconfig: str | None, expected: dict[str, str]
 ) -> str:
     with _core_api(mode, kubeconfig) as api:
         return _quota_status(api, namespace, mode, kubeconfig, expected)
@@ -226,14 +203,8 @@ def _quota_status(api, namespace, mode, kubeconfig, expected):
         None,
     )
     if not quota or not quota.status or not quota.status.hard:
-        return "Provisioning" if expected else "Unavailable"
+        return "Provisioning"
     observed = quota.status.hard
-    if expected is None:
-        if observed.get("pods") != "0":
-            return "Retiring"
-        if has_project_data(namespace, mode, kubeconfig):
-            return "Needs attention"
-        return "Archived"
     if not all(
         k in observed and parse_quantity(observed[k]) == parse_quantity(v) for k, v in expected.items()
     ):

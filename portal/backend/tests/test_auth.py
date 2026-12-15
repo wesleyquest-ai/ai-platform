@@ -324,7 +324,6 @@ def test_project_write_permissions_and_delete_guards(tmp_path, monkeypatch):
     assert client.get(url).json() == {
         "enabled": True,
         "projects": {"project-a": existing},
-        "retired": [],
         "deleted": [],
     }
     assert client.get(url + "/quota-defaults").status_code == 503
@@ -334,8 +333,6 @@ def test_project_write_permissions_and_delete_guards(tmp_path, monkeypatch):
         "      default: {cpu: 500m, memory: 512Mi}\n"
     )
     assert client.get(url + "/quota-defaults").json()["cpuLimitMillis"] == 500
-    (tmp_path / "retired.json").write_text('["project-old"]')
-    assert client.get(url).json()["retired"] == ["project-old"]
     for bad_id in [
         "",
         " ",
@@ -412,22 +409,9 @@ def test_project_write_permissions_and_delete_guards(tmp_path, monkeypatch):
     assert (
         client.post(url, json={**delete, "confirmation": "project-b"}, headers=headers).status_code == 422
     )
-    check = Mock(return_value=True)
-    monkeypatch.setattr(kubernetes, "has_project_data", check)
     assert client.post(url, json=delete, headers=headers).status_code == 409
-    check.side_effect = OSError()
-    assert client.post(url, json=delete, headers=headers).status_code == 503
     assert post.await_count == 3
-    check.side_effect = None
-    check.return_value = False
-    assert client.post(url, json=delete, headers=headers).status_code == 200
     read.assert_not_called()
-    assert post.await_count == 4
-    legacy = {"action": "purge", "id": "project-old", "confirmation": "project-old"}
-    assert client.post(url, json=legacy, headers=headers).status_code == 200
-    unknown = {"action": "purge", "id": "project-x", "confirmation": "project-x"}
-    assert client.post(url, json=unknown, headers=headers).status_code == 404
-    assert post.await_count == 5
     assert json.loads(path.read_text()) == {"project-a": existing}
 
 
@@ -484,7 +468,7 @@ def test_management_admin_and_origin(tmp_path, monkeypatch):
     assert client.post(url, json=edit, headers={"Origin": ORIGIN}).status_code == 200
     store.edit.assert_awaited_once()
     counts = {"controllers": 0, "pods": 1, "claims": 2}
-    monkeypatch.setattr(kubernetes, "archive_counts", Mock(return_value=counts))
+    monkeypatch.setattr("app.integrations.drain.preview", Mock(return_value=counts))
     assert client.get(API + "/admin/projects/project-a/delete-check").json() == counts
 
 

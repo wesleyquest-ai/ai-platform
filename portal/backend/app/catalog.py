@@ -48,9 +48,7 @@ class Change(BaseModel):
 
     def validate_against(self, projects: dict[str, Definition]):
         current = projects.get(self.id)
-        if current != self.previous or (
-            self.action != "purge" and (current is None) != (self.action == "create")
-        ):
+        if current != self.previous or ((current is None) != (self.action == "create")):
             raise HTTPException(409, "The project changed or already exists. Refresh and try again.")
         if self.action == "purge":
             if self.confirmation != self.id:
@@ -64,19 +62,10 @@ class Change(BaseModel):
 adapter = TypeAdapter(dict[ProjectId, Definition])
 
 
-def retired(path: Path) -> list[str]:
-    return project_index(path, "retired.json")
-
-
 def deleted(path: Path) -> list[str]:
-    return project_index(path, "deleted.json")
-
-
-def project_index(path: Path, filename: str) -> list[str]:
     try:
-        return TypeAdapter(list[ProjectId]).validate_json(path.with_name(filename).read_bytes())
+        return TypeAdapter(list[ProjectId]).validate_json(path.with_name("deleted.json").read_bytes())
     except FileNotFoundError:
-        # During rollout the old mount has no index. Git still rejects retired IDs.
         return []
     except (OSError, ValueError) as exc:
         raise HTTPException(503, "Project ID index unavailable.") from exc

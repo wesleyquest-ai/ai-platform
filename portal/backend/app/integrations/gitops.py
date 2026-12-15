@@ -34,39 +34,39 @@ def conflict():
     return HTTPException(409, "GitOps changed or generated files differ. Refresh and check main.")
 
 
-def hard_limits(project: Definition, retired: bool = False) -> dict[str, str]:
-    return renderer.hard_limits(project.development.model_dump(), retired)
+def hard_limits(project: Definition) -> dict[str, str]:
+    return renderer.hard_limits(project.development.model_dump())
 
 
-def render(change: Change, projects: dict[str, Definition], files: dict[str, str | None], repository: str):
+def render(
+    change: Change,
+    projects: dict[str, Definition],
+    files: dict[str, str | None],
+    repository: str,
+    step=None,
+):
     key = change.id
     active = f"projects/definitions/{key}.yaml"
-    archived = f"projects/retired/{key}.yaml"
     paths = renderer.paths(key)
     current = adapter.validate_json(files[CATALOG])
     deleting = change.action == "purge"
-    legacy = files[archived] is not None
     deleted = json.loads(files[renderer.DELETED])
-    retired = json.loads(files[renderer.RETIRED])
-    if (
-        current != projects
-        or key in deleted
-        or legacy != (key in retired)
-        or (legacy and (not deleting or key in current or files[active] is not None))
-    ):
+    marker = renderer.marker(key)
+    phase = json.loads(files[marker]) if files[marker] else None
+    if current != projects or key in deleted or (phase and not deleting):
         raise conflict()
-    if deleting and not legacy and key not in current:
-        raise conflict()
+    if deleting:
+        if len(current) <= 1:
+            raise HTTPException(409, "Automatic deletion of the last project is disabled.")
+        transitions = {"freeze": None, "release": "freeze", "purge": "release"}
+        if step not in transitions or phase not in (transitions[step], step):
+            raise conflict()
     change.validate_against(current)
     templates = {name: files[f"projects/templates/{name}.yaml"] for name in TEMPLATES}
-    project = (
-        Definition.model_validate(yaml.safe_load(files[archived]))
-        if legacy
-        else (current[key] if deleting else change.project)
-    )
+    project = current[key] if deleting else change.project
     if project.id != key:
         raise conflict()
-    generated = renderer.manifests(project.model_dump(), templates, legacy)
+    generated = renderer.manifests(project.model_dump(), templates, phase)
     ns = yaml.safe_load(generated[paths["namespace"]])
     policy = yaml.safe_load(generated[paths["policies"]])
     scope, app = yaml.safe_load_all(generated[paths["application"]])
@@ -75,7 +75,8 @@ def render(change: Change, projects: dict[str, Definition], files: dict[str, str
         ns["resources"] != ["../../base/namespace"]
         or yaml.safe_load(ns["patches"][0]["patch"])[0]["value"] != key
         or policy["namespace"] != key
-        or policy["resources"] != ["../../base/policies", "../../base/portal-reader"]
+        or policy["resources"]
+        != ["../../base/policies", "../../base/portal-reader"] + (["../../base/drain"] if phase else [])
         or scope["spec"]["destinations"] != [destination]
         or app["spec"]["destination"] != destination
         or app["spec"]["source"]
@@ -90,7 +91,7 @@ def render(change: Change, projects: dict[str, Definition], files: dict[str, str
         raise conflict()
     index = yaml.safe_load(files[INDEX])
     entries = index["resources"]
-    expected = [f"{name}/namespace" for name in [*current, *retired]]
+    expected = [f"{name}/namespace" for name in current]
     if files[INDEX] != renderer.index(expected):
         raise conflict()
     updates = generated
@@ -100,23 +101,29 @@ def render(change: Change, projects: dict[str, Definition], files: dict[str, str
         updates[INDEX] = renderer.index([*entries, f"{key}/namespace"])
     else:
         previous = generated if deleting else renderer.manifests(current[key].model_dump(), templates)
-        if not legacy and Definition.model_validate(yaml.safe_load(files[active])) != current[key]:
+        if Definition.model_validate(yaml.safe_load(files[active])) != current[key]:
             raise conflict()
         if any(files[path] != content for path, content in previous.items()):
             raise conflict()
     if deleting:
-        current.pop(key, None)
+        if step in renderer.PHASES:
+            if phase == step:
+                return {}
+            changed = renderer.manifests(project.model_dump(), templates, step)
+            changed[marker] = json.dumps(step) + "\n"
+            return {p: v for p, v in changed.items() if files[p] != v}
+        current.pop(key)
         updates = {path: None for path in generated}
-        updates[archived if legacy else active] = None
+        updates[active] = None
+        updates[marker] = None
         updates[INDEX] = renderer.index(entry for entry in entries if entry != f"{key}/namespace")
-        updates[renderer.RETIRED] = renderer.catalog(sorted(set(retired) - {key}))
         updates[renderer.DELETED] = renderer.catalog(sorted([*deleted, key]))
     else:
         current[key] = project
         updates[active] = yaml.safe_dump(project.model_dump(), sort_keys=False, allow_unicode=True)
     try:
         updates[CATALOG] = renderer.catalog(adapter.dump_python(current))
-        indexes = (CATALOG, renderer.RETIRED, renderer.DELETED)
+        indexes = (CATALOG, renderer.DELETED)
         if sum(len(updates.get(path, files[path]).encode()) for path in indexes) > 950_000:
             raise ValueError("Catalog too large")
     except ValueError as exc:
@@ -139,6 +146,7 @@ async def commit(
     subject: str,
     *,
     expected_reserve: Reserve | None,
+    step: str | None = None,
 ) -> dict:
     paths = [CATALOG]
     if isinstance(change, ReserveChange):
@@ -146,14 +154,13 @@ async def commit(
         changing_quota = True
     else:
         key = change.id
-        headline = f"chore(projects): {change.action} {key}"
+        headline = f"chore(projects): {step or change.action} {key}"
         paths.extend(
             [
                 INDEX,
-                renderer.RETIRED,
+                renderer.marker(key),
                 renderer.DELETED,
                 f"projects/definitions/{key}.yaml",
-                f"projects/retired/{key}.yaml",
                 RENDERER,
                 *renderer.paths(key).values(),
                 *(f"projects/templates/{name}.yaml" for name in TEMPLATES),
@@ -213,7 +220,24 @@ async def commit(
                         container_defaults(files[LIMIT_RANGE]),
                         "LimitRange defaults",
                     )
-                updates = render(change, projects, files, repository)
+                if (
+                    step == "purge"
+                    and change.action == "purge"
+                    and key in json.loads(files[renderer.DELETED])
+                    and key not in adapter.validate_json(files[CATALOG])
+                    and all(
+                        files[p] is None
+                        for p in [
+                            renderer.marker(key),
+                            f"projects/definitions/{key}.yaml",
+                            *renderer.paths(key).values(),
+                        ]
+                    )
+                ):
+                    return {"commit": head}
+                updates = render(change, projects, files, repository, step)
+                if not updates:
+                    return {"commit": head}
             changes = {
                 "additions": [
                     {"path": p, "contents": base64.b64encode(v.encode()).decode()}

@@ -3,12 +3,11 @@ import logging
 from contextlib import asynccontextmanager
 
 import psycopg
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Response
+from fastapi import APIRouter, Depends, FastAPI, Response
 from fastapi.responses import JSONResponse
 from psycopg_pool import PoolTimeout
 from redis.exceptions import RedisError
 
-from . import catalog
 from .api import administration, members, overview, projects
 from .api import infrastructure as infrastructure_api
 from .api.dependencies import Context
@@ -16,6 +15,7 @@ from .auth import Authentication
 from .config import Settings
 from .db import Memberships
 from .schemas import Health
+from .services import deletions
 
 logger = logging.getLogger(__name__)
 
@@ -41,17 +41,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     for module in (overview, infrastructure_api, projects, administration, members):
         api.include_router(module.router(ctx))
 
-    async def reconcile_deletions():
-        # Retry after a restart, a DB outage or a concurrent edit from a stale replica.
-        while True:
-            try:
-                deleted = set(catalog.deleted(settings.projects_file))
-                if deleted:
-                    await auth.memberships.remove_deleted_grants(deleted.difference(ctx.definitions()))
-            except (HTTPException, psycopg.Error, PoolTimeout) as exc:
-                logger.warning("Project grant cleanup deferred (%s)", type(exc).__name__)
-            await asyncio.sleep(30)
-
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         cleanup = None
@@ -59,7 +48,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if auth.memberships:
                 await auth.memberships.open()
                 if settings.projects_file:
-                    cleanup = asyncio.create_task(reconcile_deletions())
+                    cleanup = asyncio.create_task(deletions.worker(auth.memberships, settings))
             elif auth.issuer and settings.projects_file:
                 raise RuntimeError("PORTAL_DATABASE_URL is required for an authenticated project catalog.")
             yield

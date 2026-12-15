@@ -1,15 +1,11 @@
-import asyncio
 import logging
 
 from fastapi import HTTPException
-from kubernetes.client.exceptions import ApiException
-from kubernetes.config import ConfigException
-from urllib3.exceptions import HTTPError
 
 from .. import catalog, pool
 from ..auth import Principal
 from ..config import Settings
-from ..integrations import gitops, kubernetes
+from ..integrations import gitops
 from .allocation import check_reduction, read_capacity
 
 
@@ -29,16 +25,7 @@ async def manage_project(
         if change.previous:
             await check_reduction(change.previous, change.project, settings)
     if change.action == "purge":
-        if change.id not in projects and change.id not in catalog.retired(settings.projects_file):
-            raise HTTPException(404, "Project not found")
-        try:
-            occupied = await asyncio.to_thread(
-                kubernetes.has_project_data, change.id, settings.kubernetes_mode, settings.kubeconfig
-            )
-        except (ApiException, ConfigException, HTTPError, OSError) as exc:
-            raise HTTPException(503, "Cannot verify the project's workloads and volume claims.") from exc
-        if occupied:
-            raise HTTPException(409, "Remove workloads, Pods and volume claims before permanent deletion.")
+        raise HTTPException(409, "Use the permanent deletion workflow.")
     receipt = await gitops.commit(
         change,
         projects,
