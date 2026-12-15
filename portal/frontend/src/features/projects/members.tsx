@@ -4,25 +4,31 @@ import { ErrorState, LoadingState } from "@/components/common/feedback"
 import { Button } from "@/components/ui/button"
 import { Card, CardTitle, CardDescription } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
-import { ApiError, apiQuery } from "@/lib/api"
+import { apiQuery } from "@/lib/api"
 
-type Member = { id: string; username: string }
-type Change = { action: "add" | "remove"; username: string; member_id?: string }
+type Role = "viewer" | "developer" | "owner"
+type Member = { id: string; username: string; role: Role }
+type Change = { action: "add" | "remove" | "update"; username: string; member_id?: string; role?: Role; previous?: Role }
 
-export function Members({ id }: { id: string }) {
+function RoleSelect({ role, label, admin, disabled, onChange }: {
+  role: Role; label: string; admin: boolean; disabled: boolean; onChange: (role: Role) => void
+}) {
+  return <select aria-label={label} value={role} disabled={disabled}
+    className="focus-ring h-9 rounded-md border bg-background px-2 text-sm disabled:opacity-60"
+    onChange={event => onChange(event.target.value as Role)}>
+    <option value="viewer">Viewer</option>
+    <option value="developer">Developer</option>
+    {(admin || role === "owner") && <option value="owner">Owner</option>}
+  </select>
+}
+
+export function Members({ id, admin }: { id: string; admin: boolean }) {
   const [first, setFirst] = useState(0)
   const [username, setUsername] = useState("")
+  const [role, setRole] = useState<Role>("viewer")
   const client = useQueryClient()
   const path = `/admin/projects/${encodeURIComponent(id)}/members`
   const query = useQuery({ ...apiQuery<Member[]>(path + "?first=" + first), queryKey: [path, String(first)] })
-  const group = useMutation({
-    retry: false,
-    mutationFn: async () => {
-      const response = await fetch(`/api/v1/admin/projects/${encodeURIComponent(id)}/group`, {method:"POST"})
-      if (!response.ok) throw new Error("Group setup failed. Check portal-members permissions on /projects.")
-    },
-    onSuccess: () => query.refetch(),
-  })
   const edit = useMutation({
     retry: false,
     mutationFn: async (change: Change) => {
@@ -34,41 +40,51 @@ export function Members({ id }: { id: string }) {
         throw new Error(typeof body?.detail === "string" ? body.detail : "Unable to update membership.")
       }
     },
-    onSuccess: async () => {
-      setUsername("")
-      setFirst(0)
+    onSuccess: async (_, change) => {
+      if (change.action === "add") {
+        setUsername("")
+        setRole("viewer")
+        setFirst(0)
+      }
+      if (change.action === "remove" && query.data?.length === 1) setFirst(Math.max(0, first - 50))
       await client.invalidateQueries({queryKey:[path]})
     },
   })
   return <Card className="gap-4 p-5 shadow-none">
     <CardTitle>Project members</CardTitle>
-    <CardDescription>Direct members of /projects/{id} in Keycloak. Changes take effect on next sign-in.
-      Existing sessions may last up to 30 minutes.</CardDescription>
+    <CardDescription>Viewers can inspect the project. Developers also get the workspace link.
+      Owners can manage developers and viewers. Only platform admins assign owners.</CardDescription>
     {query.isPending && <LoadingState />}
-    {query.error instanceof ApiError && query.error.status === 409 ? <div className="space-y-2">
-      <p>Keycloak group pending · /projects/{id}</p>
-      <Button disabled={group.isPending} onClick={() => group.mutate()}>Set up group</Button>
-      {group.isError && <p role="alert">{group.error.message}</p>}
-    </div> : query.isError ? <ErrorState error={query.error} retry={() => void query.refetch()} /> : query.data && <>
+    {query.isError ? <ErrorState error={query.error} retry={() => void query.refetch()} /> : query.data && <>
+      <p className="text-sm text-muted-foreground">New users must sign in to the portal once before you add them.</p>
       <form className="flex flex-wrap gap-2" onSubmit={event => {
         event.preventDefault()
-        if (!edit.isPending && username.trim()) edit.mutate({ action:"add", username:username.trim() })
+        if (!edit.isPending && username.trim()) edit.mutate({action:"add", username:username.trim(), role})
       }}>
-        <Input className="max-w-sm" aria-label="Keycloak username" placeholder="Exact Keycloak username"
+        <Input className="max-w-sm" aria-label="Portal username" placeholder="Exact username"
           required maxLength={255} value={username} disabled={edit.isPending} onChange={e => setUsername(e.target.value)} />
-        <Button disabled={!username.trim() || edit.isPending}>Add member</Button>
+        <RoleSelect label="New member role" role={role} onChange={setRole} admin={admin} disabled={edit.isPending} />
+        <Button disabled={!username.trim() || edit.isPending || (!admin && role === "owner")}>Add member</Button>
       </form>
       {edit.isError && <p role="alert" className="text-destructive">{edit.error.message}</p>}
       {edit.isSuccess && <p role="status">Membership updated.</p>}
-      {!query.data.length && <p>No direct members on this page.</p>}
-      <ul className="divide-y">{query.data.slice(0,50).map(m =>
-        <li className="flex items-center justify-between gap-2 py-2" key={m.id}>
-          <span className="break-all">{m.username}</span>
-          <Button disabled={edit.isPending} variant="outline" onClick={() => {
+      {!query.data.length && <p>No members on this page.</p>}
+      <ul className="divide-y">{query.data.slice(0,50).map(m => {
+        const disabled = edit.isPending || (!admin && m.role === "owner")
+        const target = { username:m.username, member_id:m.id, previous:m.role }
+        return <li className="flex flex-wrap items-center gap-2 py-3" key={m.id}>
+          <span className="mr-auto break-all">{m.username}</span>
+          <RoleSelect role={m.role} label={`Role for ${m.username}`} admin={admin} disabled={disabled}
+            onChange={next => {
+              if (window.confirm(`Change ${m.username} from ${m.role} to ${next}?`))
+                edit.mutate({...target, action:"update", role:next})
+            }} />
+          <Button disabled={disabled} variant="outline" onClick={() => {
             if (window.confirm(`Remove ${m.username} from ${id}?`))
-              edit.mutate({action:"remove", username:m.username, member_id:m.id})
+              edit.mutate({...target, action:"remove"})
           }}>Remove</Button>
-        </li>)}</ul>
+        </li>
+      })}</ul>
       {(first > 0 || query.data.length > 50) && <div className="flex gap-2">
         <Button disabled={!first || edit.isPending} onClick={() => setFirst(first-50)}>Previous</Button>
         <Button disabled={query.data.length <= 50 || edit.isPending} onClick={() => setFirst(first+50)}>Next</Button>

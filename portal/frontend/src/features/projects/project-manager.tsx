@@ -31,7 +31,7 @@ function validateId(id: string, options: Options) {
   if (options.retired?.includes(id)) return "Archived project IDs cannot be reused."
 }
 
-async function submit(change: Change): Promise<{ commit: string; url: string; group_ready?: boolean }> {
+async function submit(change: Change): Promise<{ commit: string; url: string }> {
   const response = await fetch("/api/v1/admin/projects", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change),
   })
@@ -130,8 +130,7 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
   if (mutation.data) return <div role="status" className="space-y-3">
     <p>Saved to GitOps. Checking the catalog and Kubernetes quota.</p>
     <ProjectState id={mutation.variables.id} expected={mutation.variables.project} operation={action} />
-    {action === "create" && <p>{mutation.data.group_ready ? "Keycloak group ready." :
-      "Keycloak group pending. Open Members to retry when the project is active."}</p>}
+    {action === "create" && <p>When the project is active, open Members to assign roles.</p>}
     {action === "delete" && <p>The namespace is retained. Archived requires a zero Pod quota and no workloads or claims.</p>}
     <a className="mr-4 text-primary underline" href={mutation.data.url} target="_blank" rel="noreferrer">
       View commit {mutation.data.commit.slice(0, 8)}
@@ -153,7 +152,7 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
           <dt>Memory</dt><dd>{inputs.memoryRequestMiB} requested / {inputs.memoryLimitMiB} GiB limit</dd>
           <dt>Max Pods</dt><dd>{inputs.pods}</dd>
         </dl>
-        <p className="text-muted-foreground">Keycloak group setup follows the GitOps commit. Assign members when the project is active.</p>
+        <p className="text-muted-foreground">Assign roles in Members once the project is active.</p>
         {rows && <CapacityPreview rows={rows} draft={development} />}
         {blocked && <p role="alert">{idError ?? "Capacity or policy changed. Go back to check the quota."}</p>}
       </section>}

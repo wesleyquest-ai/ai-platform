@@ -1,9 +1,14 @@
-import httpx
+import json
+import os
+import uuid
+from unittest.mock import AsyncMock
+
 import pytest
 from fastapi import HTTPException
-from pydantic import SecretStr
+from starlette.requests import Request
 
-from app.integrations import membership
+from app import db
+from app.auth import Authentication, OIDCSettings, Principal
 
 
 @pytest.fixture
@@ -12,61 +17,133 @@ def anyio_backend():
 
 
 @pytest.mark.anyio
-async def test_keycloak_group_scope(monkeypatch):
-    writes = []
-
-    def handler(request):
-        path = request.url.path
-        if path.endswith("/token"):
-            return httpx.Response(200, json={"access_token": "stub"})
-        assert request.headers["Authorization"] == "Bearer stub"
-        prefix = "/admin/realms/ai-platform"
-        if path == prefix + "/group-by-path/projects/project-a":
-            return httpx.Response(200, json={"path": "/projects/project-a", "id": "gid"})
-        if path in {prefix + "/users", prefix + "/groups/gid/members"}:
-            return httpx.Response(200, json=[{"id": "abc", "username": "dev", "other": "ignored"}])
-        assert path == prefix + "/users/abc/groups/gid"
-        writes.append(request.method)
-        return httpx.Response(204)
-
-    original = httpx.AsyncClient
-    monkeypatch.setattr(
-        httpx, "AsyncClient", lambda **kw: original(transport=httpx.MockTransport(handler), **kw)
-    )
-    args = ("https://auth.test/realms/ai-platform", "https://admin.test", SecretStr("secret"), "project-a")
-    assert (await membership.access(*args))[0].model_dump() == {"id": "abc", "username": "dev"}
-    await membership.access(*args, membership.Edit(action="add", username="dev"))
-    with pytest.raises(HTTPException):
-        await membership.access(*args, membership.Edit(action="remove", username="dev", member_id="wrong"))
-    await membership.access(*args, membership.Edit(action="remove", username="dev", member_id="abc"))
-    assert writes == ["PUT", "DELETE"]
+async def test_old_group_claim_and_stale_session_cannot_grant_access():
+    auth = Authentication(OIDCSettings())
+    user = Principal.from_claims({"sub": "tester", "groups": ["/projects/project-a"]})
+    assert not user.can_read("project-a")
+    user.projects = ["project-a"]
+    token = await auth.sessions.add(user)
+    request = Request({"type": "http", "headers": [(b"cookie", f"{auth.session_cookie}={token}".encode())]})
+    assert not (await auth.user(request)).can_read("project-a")
+    auth.memberships = AsyncMock()
+    auth.memberships.roles.side_effect = [{"project-a": "viewer"}, {}]
+    assert (await auth.user(request)).can_read("project-a")
+    assert not (await auth.user(request)).can_read("project-a")
 
 
 @pytest.mark.anyio
-async def test_provision_group_only_under_projects(monkeypatch):
-    import json
+@pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="requires dedicated test PostgreSQL")
+async def test_first_login_and_project_roles():
+    issuer = "https://test/" + str(uuid.uuid4())
+    store = db.Memberships(os.environ["TEST_DATABASE_URL"], issuer)
+    await store.open()
+    try:
+        project = "project-a"
+        assert await store.members(project, 0) == []
+        add = db.Edit(action="add", username="dev", role="developer")
+        with pytest.raises(HTTPException, match="Unknown user"):
+            await store.edit(project, "admin", True, add)
+        await store.login("d", "dev")
+        assert await store.roles("d") == {}
+        await store.edit(project, "admin", True, add)
+        assert await store.roles("d") == {project: "developer"}
+        await store.login("o", "owner")
+        await store.edit(project, "admin", True, db.Edit(action="add", username="owner", role="owner"))
+        await store.edit(
+            project,
+            "o",
+            False,
+            db.Edit(action="update", username="dev", member_id="d", role="viewer", previous="developer"),
+        )
+        assert await store.roles("d") == {project: "viewer"}
+        with pytest.raises(HTTPException, match="Only platform administrators"):
+            await store.edit(
+                project,
+                "o",
+                False,
+                db.Edit(action="update", username="dev", member_id="d", role="owner", previous="viewer"),
+            )
+        with pytest.raises(HTTPException, match="Project owner"):
+            await store.edit(project, "d", False, db.Edit(action="add", username="owner"))
+        await store.edit(
+            project, "o", False, db.Edit(action="remove", username="dev", member_id="d", previous="viewer")
+        )
+        assert await store.roles("d") == {}
+        await store.login("d", "dev")
+        assert await store.roles("d") == {}
+        assert len(await store.members(project, 0)) == 1
+        async with store.pool.connection() as conn:
+            row = await conn.execute(
+                "SELECT count(*) AS n FROM membership_events WHERE issuer=%s", (issuer,)
+            )
+            assert (await row.fetchone())["n"] == 4
+    finally:
+        await store.pool.close()
 
-    created = []
 
-    def handler(request):
-        path = request.url.path
-        if path.endswith("/token"):
-            return httpx.Response(200, json={"access_token": "stub"})
-        if path.endswith("/group-by-path/projects"):
-            return httpx.Response(200, json={"path": "/projects", "id": "parent"})
-        if path.endswith("/group-by-path/projects/project-c"):
-            if not created:
-                return httpx.Response(404)
-            return httpx.Response(200, json={"path": "/projects/project-c", "id": "child"})
-        assert path.endswith("/groups/parent/children") and request.method == "POST"
-        created.append(json.loads(request.content))
-        return httpx.Response(201)
+@pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="requires dedicated test PostgreSQL")
+def test_membership_api_across_replicas(tmp_path):
+    from fastapi.testclient import TestClient
 
-    original = httpx.AsyncClient
-    monkeypatch.setattr(
-        httpx, "AsyncClient", lambda **kw: original(transport=httpx.MockTransport(handler), **kw)
+    from app.main import Settings, create_app
+
+    issuer = "https://localhost/realms/" + str(uuid.uuid4())
+    origin = "https://localhost"
+    path = tmp_path / "projects.json"
+    path.write_text(
+        json.dumps(
+            {
+                "project-c": {
+                    "id": "project-c",
+                    "name": "Project C",
+                    "development": {
+                        "cpuRequestMillis": 500,
+                        "cpuLimitMillis": 1000,
+                        "memoryRequestMiB": 512,
+                        "memoryLimitMiB": 1024,
+                        "pods": 2,
+                    },
+                }
+            }
+        )
     )
-    args = ("https://auth.test/realms/ai-platform", "https://admin.test", SecretStr("secret"), "project-c")
-    for _ in range(2):
-        await membership.access(*args, ensure_group=True)
-    assert created == [{"name": "project-c"}]
+    settings = Settings(
+        _env_file=None,
+        database_url=os.environ["TEST_DATABASE_URL"],
+        origin=origin,
+        oidc_issuer=issuer,
+        oidc_client_id="test",
+        oidc_client_secret="test",
+        projects_file=path,
+        kubernetes_mode="in-cluster",
+    )
+
+    def authenticate(client, subject, admin=False):
+        auth = client.app.state.authentication
+        client.portal.call(auth.memberships.login, subject, subject)
+        user = Principal(id=subject, name=subject, admin=admin)
+        client.cookies.set(auth.session_cookie, client.portal.call(auth.sessions.add, user))
+
+    url = "/api/v1/admin/projects/project-c/members"
+    session = "/api/v1/auth/session"
+    headers = {"Origin": origin}
+    with (
+        TestClient(create_app(settings), base_url=origin) as admin,
+        TestClient(create_app(settings), base_url=origin) as other,
+    ):
+        authenticate(admin, "operator", True)
+        authenticate(other, "alice")
+        assert other.get(url).status_code == 403
+        edit = {"action": "add", "username": "alice", "role": "owner"}
+        assert admin.post(url, json=edit).status_code == 403
+        assert admin.post(url, json=edit, headers=headers).status_code == 200
+        assert other.get(session).json()["user"]["roles"] == {"project-c": "owner"}
+        assert other.get(url).status_code == 200
+        edit.update(action="update", member_id="alice", previous="owner", role="viewer")
+        assert other.post(url, json=edit, headers=headers).status_code == 403
+        assert admin.post(url, json=edit, headers=headers).status_code == 200
+        assert other.get(url).status_code == 403
+        assert admin.post(url, json=edit, headers=headers).status_code == 409
+        path.write_text("{}")
+        assert other.get(session).json()["user"]["projects"] == []
+        assert admin.get(url).status_code == 404

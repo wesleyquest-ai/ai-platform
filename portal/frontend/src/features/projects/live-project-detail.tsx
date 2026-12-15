@@ -24,7 +24,9 @@ export function LiveProjectDetail({ data, updated, busy, refresh }: {
   const summary = useQuery({ ...overviewUsageQuery, enabled: tab === "overview", refetchInterval: 30_000 })
   const session = useQuery(sessionQuery)
   const admin = session.data?.user?.admin
-  if ((tab === "members" || tab === "settings") && !admin && !session.isPending) return <Navigate replace to={base} />
+  const manager = admin || session.data?.user?.roles?.[data.namespace] === "owner"
+  if (!session.isPending && ((tab === "members" && !manager) || (tab === "settings" && !admin)))
+    return <Navigate replace to={base} />
   const resources = summary.data?.status === "live" ? summary.data.projects?.[data.namespace] : null
   return <>
     <PageHeading title={data.name ?? data.namespace} description={data.name ? data.namespace + " · Project environments and resources" : "Project environments and resources"}
@@ -39,11 +41,11 @@ export function LiveProjectDetail({ data, updated, busy, refresh }: {
         <TabsTrigger value="overview">Overview</TabsTrigger>
         <TabsTrigger value="development">Development</TabsTrigger>
         <TabsTrigger value="production">Production</TabsTrigger>
-        {admin && <TabsTrigger value="members">Members</TabsTrigger>}
+        {manager && <TabsTrigger value="members">Members</TabsTrigger>}
         {admin && <TabsTrigger value="settings">Settings</TabsTrigger>}
       </TabsList>
       {admin && <TabsContent value="settings"><ProjectSettings id={data.namespace} /></TabsContent>}
-      {admin && <TabsContent value="members"><Members key={data.namespace} id={data.namespace} /></TabsContent>}
+      {manager && <TabsContent value="members"><Members admin={!!admin} key={data.namespace} id={data.namespace} /></TabsContent>}
       <TabsContent value="overview" className="grid gap-4 @2xl/main:grid-cols-2">
         <Card className="min-w-0 gap-4 p-5 shadow-none">
           <CardTitle><Link className="focus-ring inline-flex items-center gap-2 hover:underline" to={base + "/development"}>Development <ArrowRight className="size-4" aria-hidden /></Link></CardTitle>

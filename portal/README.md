@@ -6,7 +6,7 @@ The AI Platform console starts in read-only mode. With the GitOps writer configu
 
 With live project and infrastructure metrics enabled, `GET /api/v1/overview/usage` reports
 container usage against allocatable resources across all nodes. My resource usage covers
-configured projects in the signed-in user's Keycloak project groups, including for administrators.
+active projects assigned to the signed-in user in PostgreSQL, including for administrators.
 The same response includes a separate `projects` map of usage and limits for each readable project.
 Platform administrators can compare all configured projects in the directory.
 See the [portal design](../docs/포털.md) for routes and future environment registration.
@@ -80,7 +80,7 @@ From `portal/` on the development machine, run Keycloak on loopback and import t
 ```
 
 1. Open http://127.0.0.1:18090/admin/ and select the `ai-platform` realm. Under **Clients → portal → Credentials**, copy the client secret.
-2. Create separate users, set their passwords under **Credentials**, and join each user to one of `/projects/project-a`, `/projects/project-b`, and `/platform-admin`. A user can join multiple project groups. Group names must match the project IDs used by the portal.
+2. Create accounts and set passwords under **Credentials**. Assign only platform administrators to `/platform-admin`.
 3. Set these variables in `portal/backend/.env` or export them in the backend terminal. Use the client secret from step 1 and keep the file private.
 
 ```dotenv
@@ -90,7 +90,7 @@ PORTAL_OIDC_CLIENT_ID=portal
 PORTAL_OIDC_CLIENT_SECRET=<client-secret-from-keycloak>
 ```
 
-4. Run FastAPI and Vite as shown above. Open http://127.0.0.1:5173, select **Sign in**, and test the project accounts and administrator in separate browser sessions. Each project account sees its assigned projects. When infrastructure metrics are enabled, its Infrastructure page shows cluster totals and total platform usage. The administrator also sees node and namespace details. Sign out from the account menu.
+4. Run FastAPI and Vite as shown above. Open http://127.0.0.1:5173, select **Sign in**, and test the project accounts and administrator in separate browser sessions. Demo accounts have no project grants by default. For live membership management configure PostgreSQL, OIDC, Kubernetes and the live project catalog as described in the [backend guide](backend/README.md). Users sign in once, then an administrator assigns their roles in Projects → Members. When infrastructure metrics are enabled, its Infrastructure page shows cluster totals and total platform usage. The administrator also sees node and namespace details. Sign out from the account menu.
 
 If using Compose with an OIDC provider, the issuer URL must be reachable from both the browser and the backend container. Register the exact portal URL plus `/api/v1/auth/callback` as the valid redirect URI and the portal URL plus `/` as the valid post-logout redirect URI. Use HTTPS outside loopback. OIDC settings and session behavior are described in the [backend README](backend/README.md).
 

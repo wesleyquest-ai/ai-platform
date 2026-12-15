@@ -3,6 +3,7 @@ import re
 from collections import OrderedDict
 from collections.abc import Mapping
 from hashlib import sha256
+from pathlib import Path
 from secrets import token_urlsafe
 from time import monotonic
 from typing import Generic, Literal, TypeVar
@@ -18,6 +19,8 @@ from joserfc.errors import JoseError
 from pydantic import BaseModel, HttpUrl, RedisDsn, SecretStr, TypeAdapter, ValidationError, model_validator
 from redis.asyncio import Redis
 
+from . import catalog, db
+
 logger = logging.getLogger(__name__)
 AUTH_PATH = "/api/v1/auth"
 CALLBACK_PATH = f"{AUTH_PATH}/callback"
@@ -25,7 +28,6 @@ SESSION_TTL = 1800
 LOGIN_TTL = 300
 AUTH_HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 OIDC_ERRORS = (OAuthError, JoseError, httpx.HTTPError, ValueError, RuntimeError)
-PROJECT_GROUP = re.compile(r"/projects/([a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?)")
 
 LOOPBACK = {"localhost", "127.0.0.1", "::1", "[::1]"}
 SESSION_ID = re.compile(r"[A-Za-z0-9_-]{43}")
@@ -120,7 +122,8 @@ class Principal(BaseModel):
     id: str
     name: str
     admin: bool
-    projects: list[str]
+    projects: list[str] = []
+    roles: dict[str, db.Role] = {}
 
     @classmethod
     def from_claims(cls, claims: Mapping) -> "Principal":
@@ -141,7 +144,6 @@ class Principal(BaseModel):
             id=subject,
             name=name,
             admin="/platform-admin" in paths,
-            projects=sorted(match[1] for path in paths if (match := PROJECT_GROUP.fullmatch(path))),
         )
 
     def can_read(self, project: str) -> bool:
@@ -155,6 +157,8 @@ class SessionStatus(BaseModel):
 
 class Authentication:
     def __init__(self, settings: OIDCSettings):
+        self.projects_file: Path | None = None
+        self.memberships: db.Memberships | None = None
         self.client = None
         self.origin = ""
         self.issuer = ""
@@ -191,7 +195,15 @@ class Authentication:
         self.login_cookie = f"{prefix}portal_login"
 
     async def user(self, request: Request) -> Principal | None:
-        return await self.sessions.get(request.cookies.get(self.session_cookie, ""))
+        user = await self.sessions.get(request.cookies.get(self.session_cookie, ""))
+        if user is None:
+            return None
+        # Discard stale Redis project claims, including sessions from before migration.
+        roles = await self.memberships.roles(user.id) if self.memberships else {}
+        if roles and self.projects_file:
+            active = catalog.read(self.projects_file)
+            roles = {k: v for k, v in roles.items() if k in active}
+        return user.model_copy(update={"projects": sorted(roles), "roles": roles})
 
     async def require_user(self, request: Request) -> Principal | None:
         user = await self.user(request)
@@ -263,6 +275,11 @@ class Authentication:
                 if not isinstance(claims, UserInfo):
                     raise ValueError("The provider did not return a verified ID token.")
                 principal = Principal.from_claims(claims)
+                if self.memberships:
+                    username = claims.get("preferred_username")
+                    if not isinstance(username, str) or not username.strip():
+                        raise ValueError("Missing OIDC username")
+                    await self.memberships.login(principal.id, username)
             except OIDC_ERRORS as exc:
                 logger.info("OIDC callback rejected (%s)", type(exc).__name__)
                 return response

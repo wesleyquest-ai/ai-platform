@@ -129,15 +129,17 @@ the labels above. A failed optional query leaves the other panels available.
 
 ## Authentication and project access
 
-Set all four OIDC variables from [the environment template](.env.example) to require sign-in. Use a confidential OIDC client with Authorization Code flow and PKCE S256. The backend validates the ID token and uses the full group paths in its `groups` claim.
+Set all four OIDC variables from [the environment template](.env.example) to require sign-in. Use a confidential OIDC client with Authorization Code flow and PKCE S256. The backend validates the ID token and uses the `/platform-admin` group for platform administrators. Each authenticated request loads project roles from PostgreSQL.
 
-| Group path | Access |
+| Principal | Access |
 | --- | --- |
-| `/projects/<project-id>` | Assigned project details, usage, and project-scoped lists |
+| Viewer | Assigned project details and usage |
+| Developer | Viewer access and the configured Coder link |
+| Owner | Developer access and management of developers and viewers |
 | `/platform-admin` | All configured projects and detailed Infrastructure metrics |
 | Any signed-in user | Cluster totals and combined shared platform service usage |
 
-The UI and API share an origin. The browser receives an opaque HttpOnly cookie, marked Secure on HTTPS. The server-side session expires after 30 minutes and group changes take effect at the next sign-in. Sign-out revokes the portal session and uses the provider's end-session endpoint when it is advertised.
+The UI and API share an origin. The browser receives an opaque HttpOnly cookie, marked Secure on HTTPS. The server-side session expires after 30 minutes and platform administrator changes take effect at the next sign-in. Sign-out revokes the portal session and uses the provider's end-session endpoint when it is advertised.
 
 For loopback development, FastAPI can store sessions in memory. Restarting that process ends those sessions. For a multi-replica deployment, set `PORTAL_SESSION_REDIS_URL` on each replica to the same private Redis 6.2 or newer service using a backend secret. Redis stores both the short-lived login transaction and the portal session, so a callback can reach any replica. FastAPI requires this setting for a non-loopback origin and returns HTTP 503 if the session store is unavailable. Use HTTPS for the portal and issuer outside loopback. If using a private CA, configure trust in the backend and browser.
 
@@ -151,13 +153,14 @@ History requires Prometheus range queries. Inventory requires the updated namesp
 
 Platform admins with a live project catalog can query `GET /api/v1/admin/projects/{id}/state`.
 Active means all five observed ResourceQuota hard limits match the catalog. Unavailable includes RBAC or API failures. The archive check also lists ReplicaSets.
-The optional Keycloak group integration uses `PORTAL_MEMBER_ADMIN_URL` (HTTPS admin origin) and
-`PORTAL_MEMBER_SECRET` for the dedicated portal-members service account. Configure fine-grained permissions
-before enabling. GET and POST on `/api/v1/admin/projects/{id}/members` list direct members and add/remove
-an exact username. Removal requires the matching member ID. POST requires a matching Origin.
-After a confirmed create commit, the API attempts to ensure the child group under the existing /projects group. The receipt includes `group_ready`. An administrator can retry with a same-origin POST to `/api/v1/admin/projects/{id}/group` once the catalog contains the project. The service account needs scoped permission to create child groups. Do not grant realm-wide admin access. Check existing membership before reusing a pre-existing group.
+Set `PORTAL_DATABASE_URL` for authenticated catalogs. Use a dedicated PostgreSQL database and a non-superuser role with schema creation rights. The API applies numbered SQL files in `app/db` on startup under a transaction advisory lock. Add a new numbered file for future changes. Both replicas use the same database. Configuration failures block startup and database errors cannot restore access from stale session claims.
+
+`GET /api/v1/admin/projects/{id}/members` lists members for administrators and project owners. Same-origin POST accepts add, update or remove. Send the exact portal username and the role (viewer, developer or owner). Update and remove also require member_id and previous role. Only administrators can change owner assignments. Each write appends an event in the same transaction. The first sign-in registers the user by issuer and subject without granting project access. Assign roles in Projects → Members.
+
+To run the PostgreSQL integration tests, set `TEST_DATABASE_URL` to a disposable database and run `uv run pytest`. Tests create tables and synthetic records. Never point the tests at a live database.
+
 GET `/api/v1/admin/projects/{id}/archive-check` returns counts of Pods, workload controllers and PVCs. Archiving checks them again.
-Group membership is evaluated on sign-in, so existing sessions can retain access for 30 minutes.
+Archival excludes the project from the active catalog. Historical membership records remain in PostgreSQL.
 
 Creating a project or changing its development quota requires live Kubernetes node access.
 The API subtracts the platform reserve from allocatable CPU and memory on Ready,

@@ -25,8 +25,7 @@ class Settings(BaseSettings, OIDCSettings):
     kubeconfig: str | None = None
     projects_file: Path | None = None
     gitops_repository: str | None = Field(None, pattern=r"^[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+$")
-    member_secret: SecretStr | None = None
-    member_admin_url: HttpUrl | None = None
+    database_url: SecretStr | None = None
     gitops_write_token: SecretStr | None = None
     kubernetes_namespaces: set[str] = {"project-a", "project-b"}
     grafana_namespace_dashboard: HttpUrl | None = None

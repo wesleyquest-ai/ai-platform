@@ -34,6 +34,13 @@ def configured_app(**overrides):
 def sign_in(client, groups):
     auth = client.app.state.authentication
     user = Principal.from_claims({"sub": "tester", "preferred_username": "tester", "groups": groups})
+    if auth.memberships is None:
+        auth.memberships = Mock(roles=AsyncMock())
+    auth.memberships.roles.return_value = {
+        path.split("/")[-1]: "developer"
+        for path in groups
+        if path.startswith("/projects/") and path.count("/") == 2
+    }
     token = run(auth.sessions.add, user)
     client.cookies.set(auth.session_cookie, token)
     return token
@@ -383,7 +390,7 @@ def test_project_write_permissions_and_delete_guards(tmp_path, monkeypatch):
     assert client.post(url, json=create, headers=headers).status_code == 422
     pool_file.write_text(json.dumps(baseline))
     result = client.post(url, json=create, headers=headers)
-    assert result.status_code == 200 and result.json()["group_ready"] is False
+    assert result.status_code == 200 and "group_ready" not in result.json()
     read.reset_mock()
     assert post.await_args.args[-1] == "tester"
     update = {
@@ -430,7 +437,7 @@ def test_admin_without_writer_token_is_read_only(tmp_path):
 def test_management_admin_and_origin(tmp_path, monkeypatch):
     import json
 
-    from app.integrations import membership
+    from app import db
 
     path = tmp_path / "projects.json"
     path.write_text(json.dumps({"project-a": catalog_project("project-a")}))
@@ -438,18 +445,17 @@ def test_management_admin_and_origin(tmp_path, monkeypatch):
         configured_app(
             projects_file=path,
             kubernetes_mode="in-cluster",
-            member_admin_url="https://admin.test",
-            member_secret="stub",
         ),
         base_url=ORIGIN,
     )
-    access = AsyncMock(return_value=[membership.Member(id="uid", username="dev")])
-    monkeypatch.setattr(membership, "access", access)
+    store = AsyncMock()
+    store.members.return_value = [db.Member(id="uid", username="dev", role="developer")]
+    client.app.state.authentication.memberships = store
     state = Mock(return_value="Active")
     monkeypatch.setattr(kubernetes, "quota_status", state)
     url = API + "/admin/projects/project-a"
     sign_in(client, ["/projects/project-a"])
-    assert client.post(url + "/group", headers={"Origin": ORIGIN}).status_code == 403
+    assert client.post(url + "/group", headers={"Origin": ORIGIN}).status_code == 404
     for suffix in ("/members", "/state", "/archive-check"):
         assert client.get(url + suffix).status_code == 403
     sign_in(client, ["/platform-admin"])
@@ -459,15 +465,10 @@ def test_management_admin_and_origin(tmp_path, monkeypatch):
     edit = {"action": "add", "username": "dev"}
     assert client.post(url, json=edit).status_code == 403
     assert client.get(url.replace("project-a", "project-z")).status_code == 404
-    access.assert_not_called()
-    assert client.get(url).json() == [{"id": "uid", "username": "dev"}]
+    store.members.assert_not_called()
+    assert client.get(url).json() == [{"id": "uid", "username": "dev", "role": "developer"}]
     assert client.post(url, json=edit, headers={"Origin": ORIGIN}).status_code == 200
-    assert access.await_count == 2
-    assert client.post(API + "/admin/projects/project-a/group").status_code == 403
-    assert (
-        client.post(API + "/admin/projects/project-a/group", headers={"Origin": ORIGIN}).status_code == 200
-    )
-    assert access.await_args.kwargs["ensure_group"] is True
+    store.edit.assert_awaited_once()
     counts = {"controllers": 0, "pods": 1, "claims": 2}
     monkeypatch.setattr(kubernetes, "archive_counts", Mock(return_value=counts))
     assert client.get(API + "/admin/projects/project-a/archive-check").json() == counts

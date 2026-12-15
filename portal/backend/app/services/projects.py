@@ -9,26 +9,8 @@ from urllib3.exceptions import HTTPError
 from .. import catalog, pool
 from ..auth import Principal
 from ..config import Settings
-from ..integrations import gitops, kubernetes, membership
+from ..integrations import gitops, kubernetes
 from .allocation import check_reduction, read_capacity
-
-
-async def ensure_group(settings: Settings, project_id: catalog.ProjectId):
-    if (
-        not settings.member_secret
-        or not settings.member_admin_url
-        or not settings.oidc_issuer
-        or settings.member_admin_url.scheme != "https"
-        or settings.oidc_issuer.scheme != "https"
-    ):
-        raise HTTPException(503, "Configure portal-members and HTTPS to provision groups.")
-    await membership.access(
-        str(settings.oidc_issuer),
-        str(settings.member_admin_url),
-        settings.member_secret,
-        project_id,
-        ensure_group=True,
-    )
 
 
 async def manage_project(
@@ -63,14 +45,13 @@ async def manage_project(
         user.id,
         expected_reserve=reserved,
     )
-    if change.action == "create":
-        # The commit has succeeded. Group retries must never repeat it.
-        try:
-            await asyncio.wait_for(ensure_group(settings, change.id), timeout=10)
-            receipt["group_ready"] = True
-        except (TimeoutError, HTTPException):
-            logging.getLogger(__name__).warning("Group pending project=%s", change.id)
-            receipt["group_ready"] = False
+    logging.getLogger("uvicorn.error").info(
+        "Project GitOps action=%s project=%s actor=%s commit=%s",
+        change.action,
+        change.id,
+        user.id,
+        receipt.get("commit"),
+    )
     return receipt
 
 

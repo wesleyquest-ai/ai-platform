@@ -1,8 +1,10 @@
 import logging
 from contextlib import asynccontextmanager
 
+import psycopg
 from fastapi import APIRouter, Depends, FastAPI, Response
 from fastapi.responses import JSONResponse
+from psycopg_pool import PoolTimeout
 from redis.exceptions import RedisError
 
 from .api import administration, members, overview, projects
@@ -10,6 +12,7 @@ from .api import infrastructure as infrastructure_api
 from .api.dependencies import Context
 from .auth import Authentication
 from .config import Settings
+from .db import Memberships
 from .schemas import Health
 
 logger = logging.getLogger(__name__)
@@ -18,6 +21,9 @@ logger = logging.getLogger(__name__)
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
     auth = Authentication(settings)
+    auth.projects_file = settings.projects_file
+    if settings.database_url and auth.issuer:
+        auth.memberships = Memberships(settings.database_url.get_secret_value(), auth.issuer)
 
     async def prevent_caching(response: Response) -> None:
         response.headers["Cache-Control"] = "no-store"
@@ -36,12 +42,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         try:
+            if auth.memberships:
+                await auth.memberships.open()
+            elif auth.issuer and settings.projects_file:
+                raise RuntimeError("PORTAL_DATABASE_URL is required for an authenticated project catalog.")
             yield
         finally:
+            if auth.memberships:
+                await auth.memberships.pool.close()
             if auth.redis is not None:
                 await auth.redis.aclose()
 
     app = FastAPI(title="AI Platform Portal API", version="0.1.0", lifespan=lifespan)
+
+    @app.exception_handler(psycopg.Error)
+    @app.exception_handler(PoolTimeout)
+    async def membership_error(request, error):
+        logger.warning("Portal database unavailable (%s)", type(error).__name__)
+        return JSONResponse(
+            {"detail": "Portal membership data unavailable."},
+            status_code=503,
+            headers={"Cache-Control": "no-store"},
+        )
 
     @app.exception_handler(RedisError)
     async def session_store_error(request, error: RedisError) -> JSONResponse:

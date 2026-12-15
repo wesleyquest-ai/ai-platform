@@ -5,6 +5,7 @@ export type PortalUser = {
   name: string
   admin: boolean
   projects: string[]
+  roles: Record<string, "owner" | "developer" | "viewer">
 }
 
 type Session =

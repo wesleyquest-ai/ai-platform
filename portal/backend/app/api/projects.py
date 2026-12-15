@@ -76,7 +76,7 @@ def router(ctx: Context) -> APIRouter:
                 definition = ctx.definitions().get(project_id)
                 if definition:
                     detail.name = definition.name
-                if user is not None:
+                if user and (user.admin or user.roles.get(project_id) in {"developer", "owner"}):
                     detail.coder_url = settings.coder_project_urls.get(project_id)
                 return detail
             except ApiException as exc:
