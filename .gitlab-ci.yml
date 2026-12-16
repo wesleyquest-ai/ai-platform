@@ -1,8 +1,14 @@
 stages: [test, publish, deploy]
 
+variables:
+  PORTAL_BUILDER_IMAGE: $PORTAL_BUILDKIT_IMAGE
+
 workflow:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $PORTAL_KANIKO_IMAGE'
+      variables:
+        PORTAL_BUILDER_IMAGE: $PORTAL_KANIKO_IMAGE
     - if: '$CI_COMMIT_BRANCH == "main"'
 
 frontend:
@@ -38,7 +44,7 @@ backend:
 .publish:
   stage: publish
   image:
-    name: $PORTAL_BUILDKIT_IMAGE
+    name: $PORTAL_BUILDER_IMAGE
     entrypoint: [""]
   variables:
     BUILDKITD_FLAGS: --oci-worker-no-process-sandbox

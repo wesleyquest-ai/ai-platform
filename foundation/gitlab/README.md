@@ -49,3 +49,73 @@ docker compose exec -T gitlab gitlab-ctl status
 - Registry를 전환할 때는 필요한 이미지와 차트를 새 주소에서 가져올 수 있는지 확인한 뒤, 대상 Application의 이미지 또는 차트 참조를 바꿉니다.
 
 GitLab 데이터 백업과 함께 `${GITLAB_HOME}/config`의 설정·암호화 키 및 `${GITLAB_HOME}/tls`의 인증서·키를 보호된 별도 위치에 보관합니다. [GitLab 백업 가이드](https://docs.gitlab.com/administration/backup_restore/backup_gitlab/)
+
+## 별도 GitLab 서버와 Runner 연결
+
+GitLab과 Runner가 같은 호스트에 있어도 GitLab HTTPS 주소와 Registry 주소는 외부에서 사용할 DNS 이름으로 통일한다. GitLab 전용 Docker 네트워크에 의존하지 않는다. Runner 관리자, 작업 컨테이너, Docker 데몬, 각 K3s 노드는 별도의 DNS 설정과 인증서 신뢰 목록을 사용할 수 있다. 외부 PC의 hosts 변경만으로는 이들 환경에 적용되지 않는다.
+
+Runner 호스트에서 아래 환경변수를 설정한다. GITLAB_CA_FILE은 공개 CA 인증서의 절대 경로다. 서버 인증서만 직접 신뢰한 초기 설치는 서버 인증서를 갱신할 때 이 파일도 교체한다. 개인 키는 복사하지 않는다.
+
+```bash
+: "${GITLAB_HOST:?}" "${GITLAB_IP:?}" "${GITLAB_CA_FILE:?}"
+web_port=${GITLAB_HTTPS_PORT:-8443}
+registry_port=${GITLAB_REGISTRY_PORT:-5050}
+curl --cacert "$GITLAB_CA_FILE" --resolve "$GITLAB_HOST:$web_port:$GITLAB_IP" \
+  -fsS -o /dev/null -w '%{http_code}\n' "https://$GITLAB_HOST:$web_port/users/sign_in"
+curl --cacert "$GITLAB_CA_FILE" --resolve "$GITLAB_HOST:$registry_port:$GITLAB_IP" \
+  -sSI "https://$GITLAB_HOST:$registry_port/v2/"
+```
+
+로그인 페이지는 200, 비공개 Registry는 인증 전 401과 GitLab JWT 인증 주소를 반환해야 한다. 이 응답만으로 이미지 Push 권한이 검증되지는 않는다. 외부 접속을 허용할 때는 Runner, K3s 노드 등 필요한 출발지만 허용하고 [Docker의 방화벽 처리](https://docs.docker.com/engine/network/packet-filtering-firewalls/)를 고려해 다른 호스트에서도 확인한다.
+
+### 그룹 Runner 최초 등록
+
+GitLab 그룹의 Build → Runners에서 그룹 Runner를 만든다. 보호된 main 및 태그에서만 실행하도록 Protected를 켜고 Run untagged jobs를 켠다. 보호되지 않은 MR용 Runner는 별도로 준비한다. [공식 등록 절차](https://docs.gitlab.com/runner/register/)를 따른다. 아래는 Docker executor 한 대의 예시다. 기존 등록 볼륨에는 다시 등록하지 않는다.
+
+```bash
+runner_image=gitlab/gitlab-runner:alpine-v19.6.2
+runner_config=ai-platform-runner-config
+docker volume create "$runner_config"
+docker run --rm -i --network none -v "$runner_config:/etc/gitlab-runner" \
+  --entrypoint sh "$runner_image" -ec '
+    mkdir -p /etc/gitlab-runner/certs
+    cat > "/etc/gitlab-runner/certs/$1.crt"
+  ' sh "$GITLAB_HOST" < "$GITLAB_CA_FILE"
+docker run --rm -it --add-host "$GITLAB_HOST:$GITLAB_IP" \
+  -v "$runner_config:/etc/gitlab-runner" --entrypoint sh "$runner_image" -ec '
+    printf "Runner authentication token " >&2
+    read -rs CI_SERVER_TOKEN
+    export CI_SERVER_TOKEN
+    exec gitlab-runner register --non-interactive --name ai-platform-docker \
+      --url "https://$1:$2" --tls-ca-file "/etc/gitlab-runner/certs/$1.crt" \
+      --executor docker --docker-image alpine:3.22 --docker-extra-hosts "$1:$3" \
+      --docker-cpus 2 --docker-memory 4g --docker-pull-policy if-not-present
+  ' sh "$GITLAB_HOST" "$web_port" "$GITLAB_IP"
+```
+
+등록 볼륨의 config.toml에는 인증 토큰이 있다. 파일 권한을 0600으로 유지한다. 초기 설정은 전체 concurrent를 1로 두고 해당 `[[runners]]` 아래 request_concurrency를 2로 둔다. 후자는 작업 요청 개수이며 동시 빌드 수를 늘리지 않는다.
+
+최초 등록 직후 아래 명령으로 적용한다.
+
+```bash
+docker run --rm --network none -v "$runner_config:/etc/gitlab-runner" \
+  --entrypoint sh "$runner_image" -ec '
+    file=/etc/gitlab-runner/config.toml
+    grep -q "request_concurrency" "$file" || sed -i "/^\[\[runners\]\]$/a\  request_concurrency = 2" "$file"
+    chmod 600 "$file"
+  '
+```
+
+### 기동과 확인
+
+Docker 소켓은 Runner 관리 컨테이너에만 제공한다. 작업 컨테이너에는 전달하지 않는다. 관리자 컨테이너가 호스트 Docker 데몬을 제어하므로 신뢰할 수 있는 그룹 전용으로 운영한다. Runner를 별도 호스트에 배치하면 GitLab 장애와 빌드 자원 경합을 줄일 수 있다.
+
+```bash
+docker run -d --restart unless-stopped --name ai-platform-gitlab-runner \
+  --cpus 1 --memory 512m --add-host "$GITLAB_HOST:$GITLAB_IP" \
+  -v "$runner_config:/etc/gitlab-runner" -v /var/run/docker.sock:/var/run/docker.sock \
+  "$runner_image"
+docker exec ai-platform-gitlab-runner gitlab-runner verify
+```
+
+기존 컨테이너는 작업이 없을 때 `docker restart ai-platform-gitlab-runner`로 재시작한다. 서버 이전 시 DNS 또는 관리자 컨테이너의 add-host와 config.toml의 extra_hosts를 함께 갱신한다. [CI 변수와 전환 순서](../../docs/GitLab-전환.md)를 확인한다.

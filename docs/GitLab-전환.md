@@ -21,6 +21,7 @@ GitLab 그룹 또는 각 프로젝트의 Settings → CI/CD → Variables에서 
 | GITOPS_TOOLS_IMAGE | 두 프로젝트 | Git, Bash, Python 3.12, PyYAML, uv, kubectl이 포함된 이미지 |
 | PORTAL_NODE_IMAGE | ai-platform | Node.js 22와 npm 이미지 |
 | PORTAL_POSTGRES_IMAGE | ai-platform | 테스트용 PostgreSQL 17 이미지 |
+| PORTAL_KANIKO_IMAGE | ai-platform | 선택 사항. 보호된 main 전용 [Kaniko 유지보수 포크](https://github.com/osscontainertools/kaniko)의 debug 이미지 전체 경로와 digest. 설정하면 BuildKit 대신 사용하고 삭제하면 기본값으로 돌아간다. |
 | PORTAL_BUILDKIT_IMAGE | ai-platform | buildctl-daemonless.sh를 제공하는 rootless BuildKit 이미지 |
 | GITOPS_URL | ai-platform | 인증 정보 없이 .git으로 끝나는 GitLab GitOps HTTPS 주소 |
 | PORTAL_AUTO_DEPLOY | ai-platform | 최초에는 false, 수동 배포 검증 후 true |
