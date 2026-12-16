@@ -17,6 +17,9 @@ on:
 permissions:
   contents: read
 
+env:
+  PORTAL_IMAGES: ${{ vars.PORTAL_IMAGES || format('ghcr.io/{0}', github.repository) }}
+
 jobs:
   select:
     name: Select portal components
@@ -146,7 +149,32 @@ jobs:
           context: portal/${{ matrix.component }}
           platforms: linux/amd64
           push: true
-          tags: ghcr.io/wesleyquest-ai/ai-platform/portal-${{ matrix.component }}:${{ github.sha }}
+          tags: ${{ env.PORTAL_IMAGES }}/portal-${{ matrix.component }}:${{ github.sha }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
+
+  deploy:
+    name: Update development images
+    needs: [select, publish]
+    if: github.ref == 'refs/heads/main' && vars.PORTAL_AUTO_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Prepare deployment tools
+        run: |
+          kubectl version --client
+          python3 -m venv "$RUNNER_TEMP/deploy"
+          "$RUNNER_TEMP/deploy/bin/pip" install PyYAML==6.0.3
+      - name: Commit published tags to GitOps
+        env:
+          COMPONENTS: ${{ needs.select.outputs.components }}
+          GITOPS_URL: ${{ vars.GITOPS_URL }}
+          GITOPS_USER: x-access-token
+          GITOPS_TOKEN: ${{ secrets.GITOPS_IMAGE_TOKEN }}
+        run: '"$RUNNER_TEMP/deploy/bin/python" scripts/ci/update-portal.py "$GITHUB_SHA" "$COMPONENTS"'

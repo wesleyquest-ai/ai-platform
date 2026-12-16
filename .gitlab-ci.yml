@@ -1,0 +1,80 @@
+stages: [test, publish, deploy]
+
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+
+frontend:
+  stage: test
+  image: $PORTAL_NODE_IMAGE
+  script:
+    - cd portal/frontend
+    - npm ci
+    - npm run lint
+    - npm run build
+  rules:
+    - changes: ['portal/frontend/**/*', '.gitlab-ci.yml', 'scripts/ci/**/*']
+
+backend:
+  stage: test
+  image: $GITOPS_TOOLS_IMAGE
+  services:
+    - name: $PORTAL_POSTGRES_IMAGE
+      alias: postgres
+  variables:
+    POSTGRES_USER: portal
+    POSTGRES_PASSWORD: test-$CI_PIPELINE_ID
+    POSTGRES_DB: portal
+  script:
+    - cd portal/backend
+    - export TEST_DATABASE_URL="postgresql://portal:$POSTGRES_PASSWORD@postgres:5432/portal"
+    - uv run --locked ruff check .
+    - uv run --locked ruff format --check .
+    - uv run --locked pytest
+  rules:
+    - changes: ['portal/backend/**/*', '.gitlab-ci.yml', 'scripts/ci/**/*']
+
+.publish:
+  stage: publish
+  image:
+    name: $PORTAL_BUILDKIT_IMAGE
+    entrypoint: [""]
+  variables:
+    BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
+  script:
+    - sh scripts/ci/build-portal.sh
+  artifacts:
+    paths: ['published-*']
+    expire_in: 1 day
+
+publish-frontend:
+  extends: .publish
+  variables:
+    COMPONENT: frontend
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes: ['portal/frontend/**/*', '.gitlab-ci.yml', 'scripts/ci/**/*']
+
+publish-backend:
+  extends: .publish
+  variables:
+    COMPONENT: backend
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes: ['portal/backend/**/*', '.gitlab-ci.yml', 'scripts/ci/**/*']
+
+deploy-portal:
+  stage: deploy
+  image: $GITOPS_TOOLS_IMAGE
+  resource_group: portal-development
+  variables:
+    GIT_DEPTH: "0"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" && $PORTAL_AUTO_DEPLOY == "true"'
+      changes: ['portal/frontend/**/*', 'portal/backend/**/*', '.gitlab-ci.yml', 'scripts/ci/**/*']
+  script:
+    - |
+      components=$(python3 -c 'import glob,json; print(json.dumps(sorted(p[10:] for p in glob.glob("published-*"))))')
+      export GITOPS_USER=gitlab-ci-token GITOPS_TOKEN="$CI_JOB_TOKEN" PORTAL_IMAGES="$CI_REGISTRY_IMAGE"
+      python3 scripts/ci/update-portal.py "$CI_COMMIT_SHA" "$components"

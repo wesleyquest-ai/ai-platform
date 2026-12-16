@@ -110,7 +110,10 @@ async def test_deletion_across_replicas(tmp_path, monkeypatch):
         path.write_text(json.dumps({k: catalog_project(k) for k in (key, "project-b")}))
         projects = catalog.read(path)
         settings = SimpleNamespace(
-            projects_file=path, gitops_repository="example/gitops", gitops_write_token="fake"
+            gitops_provider="github",
+            projects_file=path,
+            gitops_repository="example/gitops",
+            gitops_write_token="fake",
         )
         await store.login("dev", "developer")
         add = db.Edit(action="add", username="developer")

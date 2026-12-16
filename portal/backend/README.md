@@ -22,9 +22,7 @@ The API returns 503 on an invalid catalog. The development namespace is the immu
 The optional admin-only `GET /api/v1/admin/projects` reads editable definitions.
 `POST /api/v1/admin/projects` checks OIDC, admin membership, Origin and the previous
 definition. Set `PORTAL_GITOPS_REPOSITORY` and inject `PORTAL_GITOPS_WRITE_TOKEN`
-from the backend-only `portal-project-writer` Secret. The token needs Contents write
-on that repository and permission to commit directly to main. The response identifies
-the GitHub commit. Check Argo CD separately for reconciliation.
+from the backend-only `portal-project-writer` Secret. GitHub uses Contents write and GraphQL with expectedHeadOid. For GitLab, set PORTAL_GITOPS_PROVIDER=gitlab and PORTAL_GITOPS_BASE_URL to the HTTPS origin including any custom port. Use a separate project access token with write_repository and grant direct push to main. PORTAL_GITOPS_REPOSITORY accepts nested GitLab groups. The GitLab writer requires Git in PATH, a writable temporary directory and a trusted CA. Each change uses a temporary bare repository, reads blobs without checkout and pushes a single fast-forward commit. The response identifies the Git commit. Check Argo CD separately for reconciliation.
 
 Only platform administrators can enqueue deletion. GET `/api/v1/admin/projects/{id}/delete-check` returns workload counts, claims and the Namespace UID. POST `/api/v1/admin/deletions/{id}` requires the original definition as `previous`, exact ID as `confirmation`, `uid` and `stop_workloads: true`. GET `/api/v1/admin/deletions` reports status and recent audit events. POST `/api/v1/admin/deletions/{id}/retry` resumes failed work. Both writes require the portal Origin.
 

@@ -111,11 +111,11 @@ function OperationContent({
           {events.map(
             (e) =>
               e.revision &&
-              op.repository && (
+              op.commit_base && (
                 <a
                   className="block text-primary underline"
                   key={e.id}
-                  href={"https://github.com/" + op.repository + "/commit/" + e.revision}
+                  href={op.commit_base + e.revision}
                   target="_blank"
                   rel="noreferrer"
                 >

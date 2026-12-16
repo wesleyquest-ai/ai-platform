@@ -46,6 +46,7 @@ patches:
         "projects/templates/application.yaml": """
 metadata: {name: __ID__-policies}
 spec:
+  sourceRepos: [https://github.com/example/gitops.git]
   destinations:
     - {server: https://kubernetes.default.svc, namespace: __ID__}
 ---
@@ -235,3 +236,47 @@ def test_github_trusts_public_roots_with_custom_ca(monkeypatch, tmp_path):
     context = gitops.github_tls()
     assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
     assert len(context.get_ca_certs()) > 1
+
+
+@pytest.mark.anyio
+async def test_gitlab_project_targets_and_permissions(monkeypatch):
+    url = "https://git.example.test:8443/platform/infra/gitops"
+    files = fixture_files()
+    project = catalog.Definition(
+        id="project-c",
+        name="Example",
+        development=dict(
+            cpuRequestMillis=500, cpuLimitMillis=1000, memoryRequestMiB=256, memoryLimitMiB=1024, pods=3
+        ),
+    )
+
+    async def read(self, paths):
+        assert self.url == url
+        return "head", {path: files.get(path) for path in paths}
+
+    async def write(self, head, updates, headline, body):
+        application = updates[gitops.renderer.paths(project.id)["application"]]
+        assert application.count(url + ".git") == 2
+        assert head == "head" and "tester" in body
+        return {"commit": "new"}
+
+    monkeypatch.setattr(gitops.GitLab, "read", read)
+    monkeypatch.setattr(gitops.GitLab, "write", write)
+
+    async def save():
+        return await gitops.commit(
+            catalog.Change(action="create", id=project.id, project=project),
+            {},
+            "platform/infra/gitops",
+            SecretStr("unused"),
+            "tester",
+            gitlab_url=url,
+            expected_reserve=gitops.Reserve(cpuMillis=0, memoryMiB=0),
+        )
+
+    with pytest.raises(HTTPException) as mismatch:
+        await save()
+    assert mismatch.value.status_code == 409
+    key = "projects/templates/application.yaml"
+    files[key] = files[key].replace("https://github.com/example/gitops", url)
+    assert await save() == {"commit": "new"}

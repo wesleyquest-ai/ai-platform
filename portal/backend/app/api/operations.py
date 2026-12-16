@@ -103,7 +103,14 @@ def router(ctx: Context):
         db = store(user)
         async with db.pool.connection() as conn:
             row = await lookup(conn, db.issuer, oid)
-            return {**row, "repository": ctx.settings.gitops_repository}
+            settings = ctx.settings
+            url = settings.gitops_web_url
+            suffix = "/-/commit/" if settings.gitops_provider == "gitlab" else "/commit/"
+            return {
+                **row,
+                "repository": settings.gitops_repository,
+                "commit_base": url + suffix if url else None,
+            }
 
     @api.get("/{oid}/events")
     async def events(oid: UUID, user: Viewer, after: int = Query(0, ge=0, le=2**63 - 1)):

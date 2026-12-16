@@ -1,6 +1,7 @@
 from pathlib import Path
+from typing import Literal
 
-from pydantic import Field, HttpUrl, SecretStr, field_validator
+from pydantic import Field, HttpUrl, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .auth import OIDCSettings
@@ -24,7 +25,38 @@ class Settings(BaseSettings, OIDCSettings):
     kubernetes_mode: kubernetes.KubernetesMode = "demo"
     kubeconfig: str | None = None
     projects_file: Path | None = None
-    gitops_repository: str | None = Field(None, pattern=r"^[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+$")
+    gitops_provider: Literal["github", "gitlab"] = "github"
+    gitops_base_url: HttpUrl | None = None
+    gitops_repository: str | None = Field(
+        None, pattern=r"^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*(/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)+$"
+    )
+
+    @model_validator(mode="after")
+    def validate_gitops(self):
+        base = self.gitops_base_url
+        if self.gitops_provider == "github":
+            if (base and str(base) != "https://github.com/") or (self.gitops_repository or "").count(
+                "/"
+            ) > 1:
+                raise ValueError("GitHub requires github.com and owner/repository")
+        elif (
+            not base
+            or base.scheme != "https"
+            or base.username
+            or base.password
+            or base.query
+            or base.fragment
+            or base.path != "/"
+        ):
+            raise ValueError("GitLab requires an HTTPS origin without credentials or path")
+        return self
+
+    @property
+    def gitops_web_url(self):
+        if not self.gitops_repository:
+            return None
+        return str(self.gitops_base_url or "https://github.com/") + self.gitops_repository
+
     database_url: SecretStr | None = None
     gitops_write_token: SecretStr | None = None
     kubernetes_namespaces: set[str] = {"project-a", "project-b"}

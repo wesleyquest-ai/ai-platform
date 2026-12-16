@@ -15,7 +15,7 @@ export type Operation = {
   actor: string
   failure: string | null
   revision: string | null
-  repository?: string
+  commit_base?: string | null
 }
 export type Entry = {
   id: number

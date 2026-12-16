@@ -41,7 +41,7 @@ Changes under `portal/frontend/` or `portal/backend/` on `main` run **Publish po
 - `ghcr.io/wesleyquest-ai/ai-platform/portal-frontend:<commit-sha>`
 - `ghcr.io/wesleyquest-ai/ai-platform/portal-backend:<commit-sha>`
 
-Check that each selected component's publish job succeeded. Open a GitOps PR updating the corresponding image tags in `apps/portal/overlays/development/kustomization.yaml`. Argo CD syncs the development portal after merge once its Application is configured for automated sync. The workflow uses GitHub's built-in `GITHUB_TOKEN` to publish to GHCR. To deploy private images, configure a registry pull secret in the target namespace.
+Check that each selected component's publish job succeeded. With automatic promotion disabled, open a GitOps PR updating the corresponding image tags in `apps/portal/overlays/development/kustomization.yaml`. Argo CD syncs the development portal after merge once its Application is configured for automated sync. The workflow uses GitHub's built-in `GITHUB_TOKEN` to publish to GHCR. To deploy private images, configure a registry pull secret in the target namespace.
 
 ## Run in development mode
 
@@ -135,3 +135,5 @@ Sync the GitOps `apps/portal/overlays/development/pool.json` ConfigMap entry bef
 Administrators can use Infrastructure → Allocation → Edit reserve with the existing GitOps writer.
 The reserve starts at zero. The creation form caps requests at allocatable on Ready, uncordoned nodes minus the
 reserve and existing project request quotas. Estimated remaining tracks scheduled workloads separately.
+
+See the [GitLab migration guide](../docs/GitLab-전환.md) for GitLab CI, Runner images, GitOps credentials and optional automatic promotion on either provider.

@@ -5,6 +5,8 @@ import base64
 import json
 import logging
 import ssl
+import tempfile
+from contextlib import asynccontextmanager
 
 import certifi
 import httpx
@@ -16,6 +18,7 @@ from .. import project_renderer as renderer
 from ..catalog import Change, Definition, adapter
 from ..pool import Reserve, ReserveChange
 from ..quota import check_minimum, container_defaults
+from .gitlab import GitLab
 from .trace import request
 
 LIMIT_RANGE = "projects/base/policies/limit-range.yaml"
@@ -45,6 +48,7 @@ def render(
     files: dict[str, str | None],
     repository: str,
     step=None,
+    web_url=None,
 ):
     key = change.id
     active = f"projects/definitions/{key}.yaml"
@@ -71,6 +75,7 @@ def render(
     ns = yaml.safe_load(generated[paths["namespace"]])
     policy = yaml.safe_load(generated[paths["policies"]])
     scope, app = yaml.safe_load_all(generated[paths["application"]])
+    repo_url = (web_url or f"https://github.com/{repository}") + ".git"
     destination = {"server": "https://kubernetes.default.svc", "namespace": key}
     if (
         ns["resources"] != ["../../base/namespace"]
@@ -78,11 +83,12 @@ def render(
         or policy["namespace"] != key
         or policy["resources"]
         != ["../../base/policies", "../../base/portal-reader"] + (["../../base/drain"] if phase else [])
+        or scope["spec"]["sourceRepos"] != [repo_url]
         or scope["spec"]["destinations"] != [destination]
         or app["spec"]["destination"] != destination
         or app["spec"]["source"]
         != {
-            "repoURL": f"https://github.com/{repository}.git",
+            "repoURL": repo_url,
             "targetRevision": "main",
             "path": f"projects/{key}/policies",
         }
@@ -139,6 +145,82 @@ def github_tls() -> ssl.SSLContext:
     return context
 
 
+class GitHub:
+    def __init__(self, client, repository):
+        self.client = client
+        self.repository = repository
+
+    async def read(self, paths):
+        head = (await self.client.get("git/ref/heads/main")).raise_for_status().json()["object"]["sha"]
+        root = (await self.client.get(f"git/commits/{head}")).raise_for_status().json()["tree"]["sha"]
+        tree = (
+            (await self.client.get(f"git/trees/{root}", params={"recursive": "1"}))
+            .raise_for_status()
+            .json()
+        )
+        if tree["truncated"]:
+            raise conflict()
+        entries = {item["path"]: item for item in tree["tree"]}
+
+        async def read(path):
+            item = entries.get(path)
+            if not item:
+                return None
+            if item["mode"] != "100644" or item["size"] > 1_000_000:
+                raise conflict()
+            result = (await self.client.get("git/blobs/" + item["sha"])).raise_for_status().json()
+            return base64.b64decode(result["content"]).decode()
+
+        files = dict(zip(paths, await asyncio.gather(*(read(p) for p in paths)), strict=True))
+        return head, files
+
+    async def write(self, head, updates, headline, body):
+        changes = {
+            "additions": [
+                {"path": p, "contents": base64.b64encode(v.encode()).decode()}
+                for p, v in updates.items()
+                if v is not None
+            ],
+            "deletions": [{"path": p} for p, v in updates.items() if v is None],
+        }
+        payload = {
+            "branch": {"repositoryNameWithOwner": self.repository, "branchName": "main"},
+            "expectedHeadOid": head,
+            "message": {
+                "headline": headline,
+                "body": body,
+            },
+            "fileChanges": changes,
+        }
+        with request("POST", "/graphql") as call:
+            response = await self.client.post(
+                "https://api.github.com/graphql",
+                json={"query": COMMIT, "variables": {"input": payload}},
+            )
+            call["status"] = response.status_code
+        result = response.raise_for_status().json()
+        if result.get("errors"):
+            raise HTTPException(409, "Commit rejected. Check main, branch rules and writer permissions.")
+        committed = result["data"]["createCommitOnBranch"]["commit"]
+        return {"commit": committed["oid"], "url": committed["url"]}
+
+
+@asynccontextmanager
+async def writer(repository, token, gitlab_url):
+    if gitlab_url:
+        with tempfile.TemporaryDirectory() as directory:
+            yield GitLab(gitlab_url, token, directory)
+        return
+    headers = {"Authorization": f"Bearer {token.get_secret_value()}"}
+    async with httpx.AsyncClient(
+        base_url=f"https://api.github.com/repos/{repository}/",
+        headers=headers,
+        timeout=10,
+        verify=github_tls(),
+    ) as client:
+        yield GitHub(client, repository)
+
+
 async def commit(
     change: Change | ReserveChange,
     projects: dict[str, Definition],
@@ -148,6 +230,7 @@ async def commit(
     *,
     expected_reserve: Reserve | None,
     step: str | None = None,
+    gitlab_url: str | None = None,
 ) -> dict:
     paths = [CATALOG]
     if isinstance(change, ReserveChange):
@@ -174,33 +257,9 @@ async def commit(
             paths.append(LIMIT_RANGE)
     if changing_quota:
         paths.append(POOL)
-    headers = {"Authorization": f"Bearer {token.get_secret_value()}"}
-    async with httpx.AsyncClient(
-        base_url=f"https://api.github.com/repos/{repository}/",
-        headers=headers,
-        timeout=10,
-        verify=github_tls(),
-    ) as client:
+    async with writer(repository, token, gitlab_url) as remote:
         try:
-            head = (await client.get("git/ref/heads/main")).raise_for_status().json()["object"]["sha"]
-            root = (await client.get(f"git/commits/{head}")).raise_for_status().json()["tree"]["sha"]
-            tree = (
-                (await client.get(f"git/trees/{root}", params={"recursive": "1"})).raise_for_status().json()
-            )
-            if tree["truncated"]:
-                raise conflict()
-            entries = {item["path"]: item for item in tree["tree"]}
-
-            async def read(path):
-                item = entries.get(path)
-                if not item:
-                    return None
-                if item["mode"] != "100644" or item["size"] > 1_000_000:
-                    raise conflict()
-                result = (await client.get("git/blobs/" + item["sha"])).raise_for_status().json()
-                return base64.b64decode(result["content"]).decode()
-
-            files = dict(zip(paths, await asyncio.gather(*(read(p) for p in paths)), strict=True))
+            head, files = await remote.read(paths)
             if RENDERER in files and (files[RENDERER] or "").strip() != renderer.FORMAT_VERSION:
                 raise HTTPException(
                     409, "Incompatible project manifest format. Align GitOps and portal versions."
@@ -236,39 +295,12 @@ async def commit(
                     )
                 ):
                     return {"commit": head}
-                updates = render(change, projects, files, repository, step)
+                updates = render(change, projects, files, repository, step, gitlab_url)
                 if not updates:
                     return {"commit": head}
-            changes = {
-                "additions": [
-                    {"path": p, "contents": base64.b64encode(v.encode()).decode()}
-                    for p, v in updates.items()
-                    if v is not None
-                ],
-                "deletions": [{"path": p} for p, v in updates.items() if v is None],
-            }
-            payload = {
-                "branch": {"repositoryNameWithOwner": repository, "branchName": "main"},
-                "expectedHeadOid": head,
-                "message": {
-                    "headline": headline,
-                    "body": "Portal administrator (OIDC sub): " + json.dumps(subject),
-                },
-                "fileChanges": changes,
-            }
-            with request("POST", "/graphql") as call:
-                response = await client.post(
-                    "https://api.github.com/graphql",
-                    json={"query": COMMIT, "variables": {"input": payload}},
-                )
-                call["status"] = response.status_code
-            result = response.raise_for_status().json()
-            if result.get("errors"):
-                raise HTTPException(
-                    409, "Commit rejected. Check main, branch rules and writer permissions."
-                )
-            committed = result["data"]["createCommitOnBranch"]["commit"]
-            return {"commit": committed["oid"], "url": committed["url"]}
+            return await remote.write(
+                head, updates, headline, "Portal administrator (OIDC sub): " + json.dumps(subject)
+            )
         except (
             httpx.HTTPError,
             ValueError,

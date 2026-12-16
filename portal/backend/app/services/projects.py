@@ -36,6 +36,7 @@ async def manage_project(
         settings.gitops_repository,
         settings.gitops_write_token,
         user.id,
+        gitlab_url=settings.gitops_web_url if settings.gitops_provider == "gitlab" else None,
         expected_reserve=reserved,
     )
     logging.getLogger("uvicorn.error").info(
@@ -71,5 +72,6 @@ async def update_reserve(
         settings.gitops_repository,
         settings.gitops_write_token,
         user.id,
+        gitlab_url=settings.gitops_web_url if settings.gitops_provider == "gitlab" else None,
         expected_reserve=change.previous,
     )

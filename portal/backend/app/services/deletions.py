@@ -140,6 +140,7 @@ async def advance(job, settings):
         settings.gitops_repository,
         settings.gitops_write_token,
         job["actor"],
+        gitlab_url=settings.gitops_web_url if settings.gitops_provider == "gitlab" else None,
         expected_reserve=None,
         step=phase,
     )
