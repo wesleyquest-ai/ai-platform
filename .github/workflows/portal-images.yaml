@@ -148,6 +148,7 @@ jobs:
         with:
           context: portal/${{ matrix.component }}
           platforms: linux/amd64
+          build-args: ${{ matrix.component == 'frontend' && format('VITE_COMMIT_SHA={0}', github.sha) || '' }}
           push: true
           tags: ${{ env.PORTAL_IMAGES }}/portal-${{ matrix.component }}:${{ github.sha }}
           labels: |

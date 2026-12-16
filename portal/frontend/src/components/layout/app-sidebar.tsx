@@ -5,9 +5,13 @@ import { Layers3 } from "lucide-react"
 import { NavLink } from "react-router"
 import { navigation } from "@/config/navigation"
 import {
-  Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent,
+  Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent,
   SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarRail, useSidebar,
 } from "@/components/ui/sidebar"
+
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+
+const revision = import.meta.env.VITE_COMMIT_SHA ?? ""
 
 // The collapsible navigation follows sidebar-07.
 export function AppSidebar() {
@@ -56,6 +60,20 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
+      {/^[0-9a-f]{40}$/.test(revision) && (
+        <SidebarFooter className="px-4 pb-4 group-data-[collapsible=icon]:hidden">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <code tabIndex={0} className="focus-ring w-fit cursor-help rounded text-xs text-muted-foreground">
+                <span className="sr-only">Frontend commit </span>{revision.slice(0, 7)}
+              </code>
+            </TooltipTrigger>
+            <TooltipContent side="top" align="start" className="max-w-[90vw] break-all">
+              Frontend commit <code>{revision}</code>
+            </TooltipContent>
+          </Tooltip>
+        </SidebarFooter>
+      )}
       <SidebarRail />
     </Sidebar>
   )

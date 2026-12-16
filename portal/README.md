@@ -34,6 +34,10 @@ If the server already uses port 18080, start with `PORTAL_PORT=18081 docker comp
 
 The Compose preview starts with built-in defaults. To use settings from `backend/.env`, run `docker compose --env-file backend/.env up -d --wait`.
 
+## Identify the frontend build
+
+GitHub and GitLab builds show the first seven characters of the frontend commit at the bottom of the expanded sidebar. Hover or focus the SHA to see the full commit. The backend may be deployed separately. Local builds omit the label unless you supply a full 40-character Git SHA via `VITE_COMMIT_SHA` (Docker build argument or Vite environment variable).
+
 ## Publish development images
 
 Changes under `portal/frontend/` or `portal/backend/` on `main` run **Publish portal images** automatically. The workflow checks the changed components and publishes only their images. To rebuild a specific version manually, open **Actions → Publish portal images → Run workflow**, select the branch, and choose `all`, `frontend`, or `backend`. The workflow publishes these `linux/amd64` images to GHCR using the full commit SHA as the tag:
