@@ -6,6 +6,8 @@
 
 같은 호스트에서 K3s 밖에 GitLab과 내장 Container Registry를 설치할 때는 [GitLab 구성](gitlab/README.md)을 사용합니다.
 
+노드별 디스크와 CSI 드라이버 설치 조건은 [스토리지 구축 순서](../docs/architecture/storage.md)에 따라 `ansible/playbooks/inspect-storage.yaml`로 확인합니다.
+
 ## 설치 경로 선택
 
 | 최종 구성 | 첫 작업 | 다음 작업 |

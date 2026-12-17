@@ -1,0 +1,32 @@
+---
+- name: Inspect storage on control-plane and worker nodes without changing them
+  hosts: k3s_servers:k3s_agents
+  gather_facts: false
+  become: false
+  tasks:
+    - name: Collect disk layout, mounts and storage dependencies
+      ansible.builtin.command:
+        argv: "{{ item }}"
+      loop:
+        - [uname, -r]
+        - [lsblk, -o, 'NAME,TYPE,SIZE,FSTYPE,MOUNTPOINT,ROTA,RO']
+        - [df, -hT, -l, -x, tmpfs, -x, devtmpfs, -x, squashfs, -x, overlay]
+        - [findmnt, -rn, -o, 'TARGET,FSTYPE,PROPAGATION', -T, /var/lib/kubelet]
+        - [systemctl, is-active, iscsid]
+        - [/bin/sh, -c, 'PATH=$PATH:/usr/sbin:/sbin; command -v iscsiadm']
+        - [/bin/sh, -c, 'PATH=$PATH:/usr/sbin:/sbin; command -v mount.nfs']
+      register: storage_checks
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Report each check including unavailable tools
+      ansible.builtin.debug:
+        msg:
+          command: "{{ item.item | join(' ') }}"
+          rc: "{{ item.rc | default(-1) }}"
+          output: "{{ item.stdout_lines | default([]) }}"
+          error: "{{ item.stderr | default('') or item.msg | default('') }}"
+      loop: "{{ storage_checks.results }}"
+      loop_control:
+        label: "{{ item.item[0] }}"
