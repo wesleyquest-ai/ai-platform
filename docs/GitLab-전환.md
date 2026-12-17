@@ -2,6 +2,15 @@
 
 현재 기본값은 GitHub와 GHCR이다. GitLab으로 이전할 때 두 저장소의 이력과 기본 브랜치 `main`을 유지한다. 한 번에 한쪽만 배포 원본으로 사용한다. CI 변수 `PORTAL_AUTO_DEPLOY`가 문자열 `true`일 때만 이미지 태그를 자동 반영한다. 이 설정은 포털의 프로젝트 변경 권한과 별개다.
 
+## 검증한 범위 (2026-12-17)
+
+| 경로 | 확인한 결과 |
+|---|---|
+| GitHub Actions → GHCR → GitHub GitOps | 프론트엔드만 빌드해 `d8382b1`로 갱신했다. GitOps `920266d`가 동기화됐고 기존 백엔드 태그는 유지됐다. |
+| GitLab CI → GitLab Registry → GitLab GitOps | 사설 CA 신뢰 설정 후 파이프라인 6에서 두 이미지 `3c94095d`를 게시하고 GitOps `e321dcd5`에 자동 반영했다. |
+
+GitLab에서는 [별도 테스트 포털](../foundation/gitlab/검증.md)을 해당 GitOps 커밋에 고정했다. Argo CD의 Synced 및 Healthy, 두 Pod의 Ready, 프론트엔드 HTML과 API 상태 응답을 확인했다. 정리 후 기존 GitHub 포털 리비전도 유지됐다. 실행 중인 GitLab Application의 후속 커밋 추적, 실제 DB·SSO 전환, 완전 폐쇄망과 다중 노드 장애 복구는 별도 검증 대상이다.
+
 ## 1. 원본과 전환 대상을 준비한다
 
 - GitHub 환경에서 새 포털 버전을 먼저 배포하고 조회와 쓰기가 정상인지 확인한다. 전환 시점에는 프로젝트 변경과 배포를 잠시 중단한다. 진행 중인 삭제와 Activity를 확인한다. 원본 GitOps main의 SHA, 이미지 주소와 태그, Argo CD 설정을 기록하고 포털 DB를 백업한다.
@@ -59,6 +68,8 @@ git -C gitops push gitlab main --tags
 4. 포털에서 임시 프로젝트를 생성하고 할당량 변경, Activity의 커밋 링크, Argo CD 동기화, 삭제 단계와 자원 반환을 확인한다. 쓰기 작업은 GitLab main에만 나타나야 한다. 전환 전에 생성된 Activity 링크는 동일한 Git 이력이 이전된 경우에 유효하다.
 
 ## 5. 자동 배포를 활성화한다
+
+사설 CA를 사용하면 Runner에 GitLab 서버의 CA 인증서를 등록한다. `deploy-portal`은 Runner가 제공하는 `CI_SERVER_TLS_CA_FILE`을 Git의 `GIT_SSL_CAINFO`로 지정해 같은 GitLab 서버의 GitOps 저장소를 복제하고 변경 사항을 푸시한다. `certificate signer not trusted` 오류가 나면 [Runner 인증서 설정](https://docs.gitlab.com/runner/configuration/tls-self-signed/)과 인증서 체인을 확인한다.
 
 GitLab 19.1 이상에서 gitops 프로젝트의 Settings → CI/CD → Job token permissions에서 Git Push와 허용 목록 프로젝트의 교차 Push를 활성화한다. ai-platform만 허용하고 Repositories 읽기·쓰기를 지정한다. 파이프라인 실행자도 대상 프로젝트의 Developer 이상 역할과 main Push 권한이 필요하다. 보호 규칙이 금지하면 자동 배포를 끄고 MR을 사용한다. [GitLab Job Token](https://docs.gitlab.com/ci/jobs/ci_job_token/)
 

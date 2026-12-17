@@ -119,3 +119,7 @@ docker exec ai-platform-gitlab-runner gitlab-runner verify
 ```
 
 기존 컨테이너는 작업이 없을 때 `docker restart ai-platform-gitlab-runner`로 재시작한다. 서버 이전 시 DNS 또는 관리자 컨테이너의 add-host와 config.toml의 extra_hosts를 함께 갱신한다. [CI 변수와 전환 순서](../../docs/GitLab-전환.md)를 확인한다.
+
+## 선택 사항 · GitLab 배포 경로 검증
+
+기존 GitHub 포털을 유지하면서 별도 네임스페이스에서 GitLab CI, Registry, Argo CD와 K3s 연동을 시험하려면 [테스트 포털 검증과 정리](검증.md)를 따른다. 일반 설치에는 테스트용 DNS 변경과 임시 토큰 발급이 필요하지 않다.
