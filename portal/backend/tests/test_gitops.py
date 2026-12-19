@@ -287,15 +287,23 @@ def test_storage_quota_is_preserved_and_gitops_managed():
         "id": "project-test",
         "name": "Test",
         "development": {
-            "cpuRequestMillis": 500, "cpuLimitMillis": 1000,
-            "memoryRequestMiB": 512, "memoryLimitMiB": 1024, "pods": 4,
+            "cpuRequestMillis": 500,
+            "cpuLimitMillis": 1000,
+            "memoryRequestMiB": 512,
+            "memoryLimitMiB": 1024,
+            "pods": 4,
         },
     }
     original = catalog.Definition(**data)
     assert original.model_dump() == data
     assert "requests.storage" not in gitops.hard_limits(original)
-    for invalid in (None, {}, {"claims": 1}, {"claims": True, "requestsGi": 1},
-                    {"claims": 1, "requestsGi": 0}):
+    for invalid in (
+        None,
+        {},
+        {"claims": 1},
+        {"claims": True, "requestsGi": 1},
+        {"claims": 1, "requestsGi": 0},
+    ):
         with pytest.raises(ValueError):
             catalog.Definition(**data, storageQuota=invalid)
     project = catalog.Definition(**data, storageQuota={"requestsGi": 40, "claims": 3})
