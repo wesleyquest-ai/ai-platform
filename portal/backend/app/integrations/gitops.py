@@ -39,7 +39,7 @@ def conflict():
 
 
 def hard_limits(project: Definition) -> dict[str, str]:
-    return renderer.hard_limits(project.development.model_dump())
+    return renderer.hard_limits(project.model_dump())
 
 
 def render(

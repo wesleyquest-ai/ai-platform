@@ -1,0 +1,4 @@
+---
+storage_nfs_client: false
+storage_iscsi_client: false
+storage_local_volume: {}

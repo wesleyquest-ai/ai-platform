@@ -1,0 +1,74 @@
+---
+- name: Validate opt-in storage settings
+  ansible.builtin.assert:
+    that:
+      - storage_nfs_client is boolean
+      - storage_iscsi_client is boolean
+      - storage_local_volume is mapping
+      - storage_local_volume.keys() | difference(['mount', 'uuid', 'min_free_gib']) | length == 0
+
+- name: Prepare a dedicated existing filesystem
+  when: storage_local_volume | length > 0
+  vars:
+    volume: "{{ storage_local_volume }}"
+  block:
+    - name: Require a non-root mount, filesystem identity and capacity floor
+      ansible.builtin.assert:
+        that:
+          - volume.mount is match('^(/[a-zA-Z0-9_-]+)+$')
+          - volume.uuid is string and volume.uuid | length > 0
+          - volume.min_free_gib is integer and volume.min_free_gib > 0
+
+    - name: Check exact mount, UUID and writable filesystem
+      ansible.builtin.command:
+        argv: [findmnt, -n, -r, -M, "{{ volume.mount }}", -o, 'TARGET,UUID,OPTIONS']
+      register: storage_mount
+      changed_when: false
+      check_mode: false
+
+    - name: Check available bytes
+      ansible.builtin.command:
+        argv: [df, -B1, --output=avail, "{{ volume.mount }}"]
+      register: storage_free
+      changed_when: false
+      check_mode: false
+
+    - name: Reject missing, mismatched, read-only or full volumes
+      ansible.builtin.assert:
+        that:
+          - storage_mount.stdout_lines | length == 1
+          - storage_mount.stdout.split()[:2] == [volume.mount, volume.uuid]
+          - "'rw' in storage_mount.stdout.split()[2].split(',')"
+          - storage_free.stdout_lines[-1] | int >= volume.min_free_gib * 1073741824
+
+    - name: Inspect destination without following links
+      ansible.builtin.stat:
+        path: "{{ volume.mount }}/k3s-storage"
+        follow: false
+      register: storage_destination
+
+    - name: Reject links and non-directory destinations
+      ansible.builtin.assert:
+        that:
+          - not storage_destination.stat.exists or storage_destination.stat.isdir
+
+    - name: Create an empty directory without changing existing permissions
+      ansible.builtin.file:
+        path: "{{ volume.mount }}/k3s-storage"
+        state: directory
+        mode: '0750'
+      when: not storage_destination.stat.exists
+
+- name: Install requested Ubuntu storage clients
+  ansible.builtin.apt:
+    name: "{{ (['nfs-common'] if storage_nfs_client else []) + (['open-iscsi'] if storage_iscsi_client else []) }}"
+    state: present
+    install_recommends: false
+  when: storage_nfs_client or storage_iscsi_client
+
+- name: Start iSCSI initiator when requested
+  ansible.builtin.systemd_service:
+    name: iscsid
+    enabled: true
+    state: started
+  when: storage_iscsi_client and not ansible_check_mode

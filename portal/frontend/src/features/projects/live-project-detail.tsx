@@ -117,6 +117,13 @@ export function LiveProjectDetail({ data, updated, busy, refresh }: {
       <TabsContent value="storage" className="min-w-0">
         <Card className="gap-3 p-4 shadow-none"><CardTitle>Persistent volume claims</CardTitle>
           <CardDescription>Development · Volume capacity does not measure disk usage.</CardDescription>
+          {entries?.filter(e => ["requests.storage","persistentvolumeclaims"].includes(e.resource)).map(e => {
+            const label = e.resource === "requests.storage" ? "Storage requested" : "PVC count"
+            return <div key={e.resource} className="space-y-1 text-sm">
+              <p>{label} · {e.used ?? "—"} / {e.hard}</p>
+              <QuotaMeter label={label} resource={e.resource} used={quantity(e.used)} hard={quantity(e.hard)} />
+            </div>
+          })}
           <Inventory id={data.namespace} section="storage" />
         </Card>
       </TabsContent>

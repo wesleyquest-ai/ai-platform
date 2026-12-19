@@ -24,12 +24,26 @@ class Development(BaseModel):
         return self
 
 
+class StorageQuota(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    requestsGi: Quantity
+    claims: Quantity
+
+
 class Definition(BaseModel):
+    storageQuota: StorageQuota | None = Field(default=None, exclude_if=lambda v: v is None)
     model_config = ConfigDict(extra="forbid", strict=True)
     id: ProjectId
     name: str = Field(min_length=1, max_length=80)
     development: Development
     description: str = Field(default="", max_length=300, exclude_if=lambda v: not v)
+
+    @field_validator("storageQuota", mode="before")
+    @classmethod
+    def require_storage_object(cls, value):
+        if value is None:
+            raise ValueError("Omit storageQuota when unset.")
+        return value
 
     @field_validator("description")
     @classmethod
@@ -65,6 +79,8 @@ class Change(BaseModel):
                 raise HTTPException(422, "Deletion cannot change a definition.")
         elif not self.project or self.project.id != self.id or self.project == current:
             raise HTTPException(422, "Provide a changed definition with the same project ID.")
+        elif self.project.storageQuota != (current.storageQuota if current else None):
+            raise HTTPException(422, "Manage storage quotas through GitOps.")
 
 
 adapter = TypeAdapter(dict[ProjectId, Definition])

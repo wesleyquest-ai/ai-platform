@@ -24,7 +24,10 @@ from .trace import instrument
 logger = logging.getLogger(__name__)
 
 KubernetesMode = Literal["demo", "kubeconfig", "in-cluster"]
-_QUOTA_KEYS = ("requests.cpu", "requests.memory", "limits.cpu", "limits.memory", "cpu", "memory", "pods")
+_QUOTA_KEYS = (
+    "requests.cpu", "requests.memory", "limits.cpu", "limits.memory", "cpu", "memory", "pods",
+    "requests.storage", "persistentvolumeclaims",
+)
 _TIMEOUT = (3, 10)
 
 

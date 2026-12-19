@@ -28,6 +28,12 @@ all:
       hosts:
         node-02:
           ansible_host: node-02.example.invalid
+          # storage_nfs_client: true
+          # storage_iscsi_client: true
+          # storage_local_volume:
+          #   mount: /mnt/ssd
+          #   uuid: "replace-with-filesystem-uuid"
+          #   min_free_gib: 50
           ansible_user: example-user
           # k3s_system_reserved: {cpu: "1", memory: "2Gi"}
           # k3s_kube_reserved: {cpu: "500m", memory: "1Gi"}

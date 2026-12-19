@@ -280,3 +280,30 @@ async def test_gitlab_project_targets_and_permissions(monkeypatch):
     key = "projects/templates/application.yaml"
     files[key] = files[key].replace("https://github.com/example/gitops", url)
     assert await save() == {"commit": "new"}
+
+
+def test_storage_quota_is_preserved_and_gitops_managed():
+    data = {
+        "id": "project-test",
+        "name": "Test",
+        "development": {
+            "cpuRequestMillis": 500, "cpuLimitMillis": 1000,
+            "memoryRequestMiB": 512, "memoryLimitMiB": 1024, "pods": 4,
+        },
+    }
+    original = catalog.Definition(**data)
+    assert original.model_dump() == data
+    assert "requests.storage" not in gitops.hard_limits(original)
+    for invalid in (None, {}, {"claims": 1}, {"claims": True, "requestsGi": 1},
+                    {"claims": 1, "requestsGi": 0}):
+        with pytest.raises(ValueError):
+            catalog.Definition(**data, storageQuota=invalid)
+    project = catalog.Definition(**data, storageQuota={"requestsGi": 40, "claims": 3})
+    renamed = project.model_copy(update={"name": "Renamed"})
+    change = catalog.Change(action="update", id=project.id, previous=project, project=renamed)
+    change.validate_against({project.id: project})
+    assert gitops.hard_limits(renamed)["requests.storage"] == "40Gi"
+    assert gitops.hard_limits(renamed)["persistentvolumeclaims"] == "3"
+    change.project = original
+    with pytest.raises(HTTPException, match="Manage storage quotas"):
+        change.validate_against({project.id: project})

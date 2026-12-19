@@ -24,6 +24,8 @@ uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
 
 노드별 장치, 마운트 위치, 여유 공간, 커널, kubelet 마운트 전파와 iSCSI·NFS 도구를 조회한다. 각 항목의 `rc`가 0인지 따로 확인한다. 명령이 없거나 서비스가 비활성 상태여도 다른 검사는 계속한다. 마운트 위치가 비어 있어도 기존 데이터나 LVM 구성 여부를 확인하기 전에는 디스크를 초기화하지 않는다.
 
+[Ansible 준비 절차](../../foundation/README.md#선택한-노드의-스토리지-준비)에 따라 필요한 노드에서만 prepare-storage.yaml을 실행한다. 새 경로를 준비해도 기존 K3s 기본 경로는 바뀌지 않는다. 노드 등록 시 마운트와 클라이언트, 드라이버 준비가 끝난 뒤 해당 스토리지를 쓰는 워크로드를 배치한다.
+
 ## 2. 환경에 따라 선택
 
 | 확인한 환경 | 진행 방법 | 확인할 수 있는 범위 |
@@ -52,6 +54,6 @@ python3 tests/pvc/verify.py --run-test --storage-class local-path --writer "$nod
 ## 4. 프로젝트 사용 전 결정할 항목
 
 - 개인 작업 공간은 기본적으로 RWO를 검토한다. RWO는 한 노드의 여러 Pod가 접근할 수 있다. Pod 하나만 허용해야 한다면 CSI 드라이버의 ReadWriteOncePod 지원을 확인한다. 여러 노드가 동시에 쓰는 공유 디렉터리에는 RWX와 파일 잠금 검증이 필요하다. [볼륨 접근 모드](https://kubernetes.io/docs/concepts/storage/persistent-volumes/#access-modes)
-- 프로젝트별 용량과 PVC 수는 실제 가용 용량, 복제본 수, 장애 복구 여유를 반영해 배정한다. 기본 프로젝트 정책에는 아직 스토리지 한도가 없다. 테스트 한도를 기존 팀에 일괄 적용하지 않는다. 포털과 GitOps 정책 생성기에 같은 기준을 반영하고 기존 사용량보다 낮은 변경은 사전 검토한다. [Kubernetes 저장소 할당량](https://kubernetes.io/docs/concepts/policy/resource-quotas/#storage-resource-quota)
+- 프로젝트별 용량과 PVC 수는 실제 가용 용량, 복제본 수, 장애 복구 여유를 반영해 배정한다. 기본값은 한도 미지정이다. GitOps의 projects/README.md에 따라 storageQuota.claims와 storageQuota.requestsGi를 함께 지정할 수 있다. 테스트 한도를 기존 팀에 일괄 적용하지 않는다. 기존 PVC 수와 요청량보다 낮은 변경은 사전 검토한다. [ResourceQuota](https://kubernetes.io/docs/concepts/policy/resource-quotas/)는 PVC 요청량과 개수를 제한하며 실제 파일 사용량은 별도로 확인한다. [Kubernetes 저장소 할당량](https://kubernetes.io/docs/concepts/policy/resource-quotas/#storage-resource-quota)
 - 장기 보관용 클래스의 회수 정책은 Retain으로 설계한다. PVC 삭제 후에는 관리자가 PV와 실제 데이터의 소유권을 확인해 복구하거나 폐기한다. PVC가 있는 프로젝트의 기존 삭제 차단은 유지한다.
 - 백업은 클러스터와 장애 영역이 다른 위치에 보관한다. 프로젝트별 복구 시점·시간 목표를 정하고 테스트 파일의 해시를 기록한다. 별도 PVC에 복원하고 해시와 접근 권한을 대조한 뒤 복구 시간을 기록한다. DB는 일관성을 보장하는 DB별 백업 도구를 사용한다. 이 검증까지 완료한 뒤 Workspace에 연결한다.

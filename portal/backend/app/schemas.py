@@ -131,7 +131,8 @@ class Pod(BaseModel):
 
 class ResourceQuotaEntry(BaseModel):
     resource: Literal[
-        "requests.cpu", "requests.memory", "limits.cpu", "limits.memory", "cpu", "memory", "pods"
+        "requests.cpu", "requests.memory", "limits.cpu", "limits.memory", "cpu", "memory", "pods",
+        "requests.storage", "persistentvolumeclaims"
     ]
     used: str | None = None
     hard: str

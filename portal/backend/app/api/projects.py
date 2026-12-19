@@ -52,7 +52,7 @@ def router(ctx: Context) -> APIRouter:
             if not namespaces:
                 return KubernetesProjects(items=[])
             expected = {
-                key: project_renderer.hard_limits(registry[key].development.model_dump())
+                key: project_renderer.hard_limits(registry[key].model_dump())
                 for key in namespaces
                 if key in registry and user and user.admin
             }

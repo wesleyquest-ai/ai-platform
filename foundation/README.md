@@ -169,3 +169,19 @@ uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
 노드별로 점검하고 `/var/lib/rancher/k3s/agent/etc/kubelet.conf.d/10-resource-reservation.conf`가 바뀌면 기존 파일을 백업하고 k3s 또는 k3s-agent를 재시작합니다. Ready, 유효 예약값과 실제 Allocatable을 확인한 뒤 다음 노드로 진행합니다. 재시작이나 검증 실패 시 해당 노드의 파일 복원과 재시작을 시도하고 중단합니다. 앞서 완료된 노드는 유지됩니다. 실패 시 서비스 상태와 `sudo k3s kubectl describe node <노드명>`을 확인합니다.
 
 [노드 자원 예약](https://kubernetes.io/docs/tasks/administer-cluster/reserve-compute-resources/)은 Pod 배치 예산을 조정합니다. 호스트 프로세스에 전용 CPU를 지정하거나 프로젝트별 ResourceQuota를 자동으로 변경하지 않습니다.
+
+### 선택한 노드의 스토리지 준비
+
+[인벤토리 예시](inventories/development/hosts.example.yaml)의 노드에 필요한 옵션만 지정합니다. 기본값은 모두 비활성입니다. 스토리지 준비는 K3s 설치 및 노드 등록과 독립적입니다. 먼저 디스크를 조사하고 실제 제어면에서 아래 명령으로 변경을 확인합니다. 원격 제어 시 SSH 인벤토리를 사용합니다.
+
+```bash
+cd foundation
+read -rp '대상 인벤토리 노드 이름: ' node
+uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
+  -i inventories/development/hosts.local.yaml ansible/playbooks/prepare-storage.yaml \
+  --limit "$node" --check
+```
+
+대상과 계획을 검토한 뒤 같은 명령에서 `--check`만 제거합니다. Ubuntu에서 `storage_nfs_client`는 nfs-common, `storage_iscsi_client`는 open-iscsi 설치와 iscsid 시작을 요청합니다. 체크 모드에서는 서비스 시작을 생략합니다. 옵션을 꺼도 기존 패키지나 데이터는 제거하지 않습니다.
+
+`storage_local_volume`은 이미 마운트한 전용 로컬 파일시스템에만 사용합니다. `findmnt -o TARGET,UUID,OPTIONS`로 실제 마운트 경로와 UUID를 확인합니다. 정확한 마운트, UUID, 쓰기 가능 여부, 최소 여유 GiB를 확인한 다음 하위 `k3s-storage` 디렉터리만 준비합니다. 파티션, 포맷, fstab, K3s 설정은 변경하지 않습니다. 노드별 경로를 프로비저너에 등록하는 작업은 별도이며 재부팅 후 마운트를 먼저 검증해야 합니다.

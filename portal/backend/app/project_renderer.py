@@ -41,20 +41,27 @@ def paths(key):
     }
 
 
-def hard_limits(config):
+def hard_limits(project):
+    config = project["development"]
+
     def cpu(n):
         return str(n // 1000) if n % 1000 == 0 else f"{n}m"
 
     def memory(n):
         return f"{n // 1024}Gi" if n % 1024 == 0 else f"{n}Mi"
 
-    return {
+    limits = {
         "requests.cpu": cpu(config["cpuRequestMillis"]),
         "requests.memory": memory(config["memoryRequestMiB"]),
         "limits.cpu": cpu(config["cpuLimitMillis"]),
         "limits.memory": memory(config["memoryLimitMiB"]),
         "pods": str(config["pods"]),
     }
+    if "storageQuota" in project:
+        storage = project["storageQuota"]
+        limits["requests.storage"] = f"{storage['requestsGi']}Gi"
+        limits["persistentvolumeclaims"] = str(storage["claims"])
+    return limits
 
 
 def manifests(project, templates, phase=None):
@@ -63,7 +70,7 @@ def manifests(project, templates, phase=None):
         "apiVersion": "v1",
         "kind": "ResourceQuota",
         "metadata": {"name": "project-capacity"},
-        "spec": {"hard": hard_limits(project["development"])},
+        "spec": {"hard": hard_limits(project)},
     }
     targets = paths(key)
     outputs = {path: templates[name].replace("__ID__", key) for name, path in targets.items()}

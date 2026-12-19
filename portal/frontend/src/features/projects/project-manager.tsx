@@ -122,7 +122,7 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
       return
     }
     const description = mode === "resources" ? previous?.description : String(form.get("description") ?? "").trim()
-    const project = { id, ...(description ? {description} : {}), name: mode === "resources" && previous ? previous.name : String(form.get("name")).trim(), development }
+    const project = { id, storageQuota: previous?.storageQuota, ...(description ? {description} : {}), name: mode === "resources" && previous ? previous.name : String(form.get("name")).trim(), development }
     const change = { action, id, previous, project }
     if (mode === "create") setReview(change)
     else mutation.mutate(change)
