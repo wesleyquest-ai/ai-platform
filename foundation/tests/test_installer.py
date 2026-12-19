@@ -133,6 +133,14 @@ echo abc1234""")
         self.env["PLATFORM_INGRESS_IP"] = "192.0.2.2"
         self.assertEqual(self.cli("--local", "verify", "dns").strip(), "192.0.2.2")
 
+    def test_coder_check_only(self):
+        args = self.cli("coder", "--check")
+        self.assertIn("verify\ncoder-preflight", args)
+        self.assertNotIn("ca.key", args)
+        self.assertNotIn("SSH_AUTH_SOCK", args)
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.cli("coder")
+
     def test_mounts(self):
         install = self.cli("install")
         self.assertIn("known_hosts", install)

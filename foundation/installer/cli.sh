@@ -9,7 +9,7 @@ case ${1:-} in
 esac
 case ${1:-help} in
   help|-h|--help)
-    echo 'platform-installer [--local|--remote] init | version | status | preflight | install | node add | access API_HOST | bootstrap | initial-password | repo | projects | identity | sso | portal | verify [dns|https|k3s|platform|coder] | tls SERVICE...'
+    echo 'platform-installer [--local|--remote] init | version | status | preflight | install | node add | access API_HOST | bootstrap | initial-password | repo | projects | identity | sso | portal | coder --check | verify [dns|https|k3s|platform|coder] | tls SERVICE...'
     echo 'init is local only. Local: use the source checkout and hosts.local.yaml. access is remote only.'
     echo 'Local Ansible: --check, --ask-become-pass (default), or --no-become-pass.'
     echo 'Optional: PLATFORM_INGRESS_IP for either mode. Remote also reads $PLATFORM_SITE/ingress-ip.txt.'
@@ -17,6 +17,10 @@ case ${1:-help} in
   init)
     [[ $mode == local && $# == 1 ]] || { echo 'Use ./platform-installer init in the source checkout' >&2; exit 2; }
     ssh=true ;;
+  coder)
+    [[ $# == 2 && ${2:-} == --check ]] || { echo 'Use coder --check for the read-only pilot review.' >&2; exit 2; }
+    set -- verify coder-preflight
+    ssh=false ;;
   status|version) [[ $# == 1 ]] || exit 2; ssh=false ;;
   preflight|install|node|access) ssh=true ;;
   bootstrap|initial-password|repo|projects|identity|sso|portal|verify|tls) ssh=false ;;
