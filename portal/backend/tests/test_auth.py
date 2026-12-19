@@ -562,6 +562,7 @@ def test_project_coder_access(tmp_path, monkeypatch):
         projects_file=path,
         kubernetes_mode="in-cluster",
         coder_project_urls={"project-a": link},
+        coder_create_urls={"project-a": link + "/workspace"},
     )
     client = TestClient(app, base_url=ORIGIN)
     monkeypatch.setattr(
@@ -576,8 +577,17 @@ def test_project_coder_access(tmp_path, monkeypatch):
     sign_in(client, roles={"project-b": "developer"})
     assert client.get(f"{API}/projects/project-a").status_code == 403
     sign_in(client, roles={"project-a": "viewer"})
-    assert client.get(f"{API}/projects/project-a").json().get("coder_url") is None
+    viewer = client.get(f"{API}/projects/project-a").json()
+    assert not viewer.get("coder_url") and not viewer.get("coder_create_url")
     sign_in(client, roles={"project-a": "developer"})
-    assert client.get(f"{API}/projects/project-a").json()["coder_url"] == link
+    detail = client.get(f"{API}/projects/project-a").json()
+    assert detail["coder_url"] == link
+    assert detail["coder_create_url"] == link + "/workspace"
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            coder_project_urls={"project-a": link},
+            coder_create_urls={"project-a": "https://other.example.test/workspace"},
+        )
     with pytest.raises(ValidationError):
         Settings(_env_file=None, coder_project_urls={"project-a": link + "?token=secret"})

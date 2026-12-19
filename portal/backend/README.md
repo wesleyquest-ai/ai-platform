@@ -231,3 +231,7 @@ Roll out the updated GitOps validator and all backend replicas before allowing e
 ### Cluster usage history
 
 `GET /api/v1/overview/history?window=1h` uses the overview viewer policy and requires live infrastructure metrics and Prometheus. It returns aggregate container CPU in cores and memory working set in bytes across nodes, with Unix timestamps in seconds. It exposes no namespace or node labels. Windows 1h, 6h, 24h and 7d use steps of 60, 300, 900 and 3600 seconds respectively. Missing samples are null. Project history remains scoped to an authorized project.
+
+### Coder 연결
+
+`PORTAL_CODER_PROJECT_URLS`에 프로젝트별 관리 주소를 설정한다. 같은 프로젝트와 HTTPS 출처로 `PORTAL_CODER_CREATE_URLS`를 지정하면 Development에서 [템플릿 생성 화면](https://coder.com/docs/admin/templates/open-in-coder)을 직접 열 수 있다. 두 값의 예시는 .env.example에 있다. Viewer에게는 두 주소를 제공하지 않는다. SSO 계정과 접근 권한은 Coder에서도 검증한다.

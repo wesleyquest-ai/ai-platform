@@ -13,13 +13,23 @@ class Settings(BaseSettings, OIDCSettings):
     service_urls: dict[str, HttpUrl] = {}
     coder_project_urls: dict[str, HttpUrl] = {}
 
-    @field_validator("coder_project_urls")
+    coder_create_urls: dict[str, HttpUrl] = {}
+
+    @field_validator("coder_project_urls", "coder_create_urls")
     @classmethod
     def safe_coder_urls(cls, urls):
         for url in urls.values():
             if url.scheme != "https" or url.username or url.password or url.query or url.fragment:
                 raise ValueError("Use HTTPS Coder links without credentials, query strings or fragments.")
         return urls
+
+    @model_validator(mode="after")
+    def validate_coder_creation(self):
+        for key, url in self.coder_create_urls.items():
+            project = self.coder_project_urls.get(key)
+            if not project or (url.host, url.port) != (project.host, project.port):
+                raise ValueError("Coder creation and management must share the same project origin.")
+        return self
 
     registry_name: str = "Container Registry"
     kubernetes_mode: kubernetes.KubernetesMode = "demo"

@@ -15,6 +15,7 @@ type Workload = { name: string; ready: number; desired: number; status: string; 
 export type KubernetesProjectDetail = {
   name?: string
   coder_url?: string
+  coder_create_url?: string
   demo: false
   namespace: string
   status: KubernetesProjectStatus

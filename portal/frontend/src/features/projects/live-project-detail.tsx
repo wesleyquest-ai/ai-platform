@@ -13,6 +13,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useQuery } from "@tanstack/react-query"
 import { overviewUsageQuery } from "../overview/api"
 import { metrics } from "../infrastructure/utilization"
+import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { PageHeading } from "@/components/common/page-heading"
 import { StatusBadge } from "@/components/common/status-badge"
@@ -155,6 +156,9 @@ function Development({ data, restricted }: { data: KubernetesProjectDetail; rest
         </div>
         <CardDescription>{data.coder_url ? "Manage development environments in Coder." : restricted?"Workspace access requires the developer or owner role.":"Coder is not connected to this project."}</CardDescription>
       </div>
+      {data.coder_create_url && <Button size="sm" asChild>
+        <a href={data.coder_create_url} target="_blank" rel="noreferrer">Create workspace <ArrowRight /></a>
+      </Button>}
       {data.coder_url && <a className="inline-flex items-center gap-2 text-sm font-medium underline"
         href={data.coder_url} target="_blank" rel="noreferrer">Open Coder <ArrowRight className="size-4" /></a>}
     </Card>

@@ -78,6 +78,7 @@ def router(ctx: Context) -> APIRouter:
                     detail.name = definition.name
                 if user and (user.admin or user.roles.get(project_id) in {"developer", "owner"}):
                     detail.coder_url = settings.coder_project_urls.get(project_id)
+                    detail.coder_create_url = settings.coder_create_urls.get(project_id)
                 return detail
             except ApiException as exc:
                 logger.warning("Kubernetes project read failed (status %s)", exc.status)
