@@ -87,3 +87,11 @@ deploy-portal:
       components=$(python3 -c 'import glob,json; print(json.dumps(sorted(p[10:] for p in glob.glob("published-*"))))')
       export GITOPS_USER=gitlab-ci-token GITOPS_TOKEN="$CI_JOB_TOKEN" PORTAL_IMAGES="$CI_REGISTRY_IMAGE"
       python3 scripts/ci/update-portal.py "$CI_COMMIT_SHA" "$components"
+
+foundation:
+  stage: test
+  image: $GITOPS_TOOLS_IMAGE
+  script:
+    - bash foundation/tests/check.sh
+  rules:
+    - changes: ['foundation/**/*', 'platform-installer', '.gitlab-ci.yml']

@@ -16,6 +16,22 @@
       {{ ansible_facts.architecture }}, {{ ansible_facts.processor_vcpus | default('unknown') }} vCPUs,
       {{ ansible_facts.memtotal_mb | default('unknown') }} MiB.
 
+- name: Check the installer tools and kernel interfaces on new nodes
+  ansible.builtin.shell: |
+    set -eu
+    for tool in ip ss df flock systemctl sha256sum /usr/bin/python3; do
+      command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }
+    done
+    command -v curl >/dev/null || command -v wget >/dev/null || {
+      echo "Install curl or wget" >&2; exit 1;
+    }
+    test -r /proc/cgroups && test -d /sys/fs/cgroup || {
+      echo "Check kernel cgroup support and mounts" >&2; exit 1;
+    }
+    test -s /etc/machine-id || { echo "Missing machine ID" >&2; exit 1; }
+  changed_when: false
+  check_mode: false
+
 - name: Check network routing and disk threshold configuration
   ansible.builtin.assert:
     that:
@@ -43,23 +59,20 @@
       {{ foundation_storage_path | default('/var/lib') }} has {{ disk_free_bytes }} free bytes.
       At least {{ disk_min_gib }} GiB is required by this preflight.
 
-- name: Look for a listener on the default Kubernetes API port
-  ansible.builtin.command:
-    argv: [ss, -H, -ltn, 'sport = :6443']
-  register: foundation_api_listener
+- name: Check TCP listeners and local Docker publications on new nodes
+  ansible.builtin.script:
+    cmd: "{{ playbook_dir }}/preflight/ports.py"
+    executable: /usr/bin/python3
   changed_when: false
   check_mode: false
-
-- name: Check that TCP port 6443 is available
-  ansible.builtin.assert:
-    that:
-      - foundation_api_listener.stdout | trim == ''
-    fail_msg: "TCP port 6443 is already in use: {{ foundation_api_listener.stdout }}"
 
 - name: Check for partial installations
   ansible.builtin.stat:
     path: "{{ item }}"
   loop:
+    - /etc/kubernetes/kubelet.conf
+    - /etc/kubernetes/manifests/kube-apiserver.yaml
+    - /var/lib/kubelet/config.yaml
     - /usr/local/bin/k3s
     - /etc/rancher/k3s
     - /var/lib/rancher/k3s
@@ -68,7 +81,7 @@
 - name: Require clean K3s installation paths
   ansible.builtin.assert:
     that: not item.stat.exists
-    fail_msg: "Existing installation state at {{ item.item }}. Review it before installing."
+    fail_msg: "Existing Kubernetes installation state at {{ item.item }}. Review it before installing."
   loop: "{{ foundation_paths.results }}"
   loop_control:
     label: "{{ item.item }}"

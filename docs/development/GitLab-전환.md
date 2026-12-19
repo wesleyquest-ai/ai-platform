@@ -9,7 +9,7 @@
 | GitHub Actions → GHCR → GitHub GitOps | 프론트엔드만 빌드해 `d8382b1`로 갱신했다. GitOps `920266d`가 동기화됐고 기존 백엔드 태그는 유지됐다. |
 | GitLab CI → GitLab Registry → GitLab GitOps | 사설 CA 신뢰 설정 후 파이프라인 6에서 두 이미지 `3c94095d`를 게시하고 GitOps `e321dcd5`에 자동 반영했다. |
 
-GitLab에서는 [별도 테스트 포털](../foundation/gitlab/검증.md)을 해당 GitOps 커밋에 고정했다. Argo CD의 Synced 및 Healthy, 두 Pod의 Ready, 프론트엔드 HTML과 API 상태 응답을 확인했다. 정리 후 기존 GitHub 포털 리비전도 유지됐다. 실행 중인 GitLab Application의 후속 커밋 추적, 실제 DB·SSO 전환, 완전 폐쇄망과 다중 노드 장애 복구는 별도 검증 대상이다.
+GitLab에서는 [별도 테스트 포털](../../foundation/gitlab/검증.md)을 해당 GitOps 커밋에 고정했다. Argo CD의 Synced 및 Healthy, 두 Pod의 Ready, 프론트엔드 HTML과 API 상태 응답을 확인했다. 정리 후 기존 GitHub 포털 리비전도 유지됐다. 실행 중인 GitLab Application의 후속 커밋 추적, 실제 DB·SSO 전환, 완전 폐쇄망과 다중 노드 장애 복구는 별도 검증 대상이다.
 
 ## 1. 원본과 전환 대상을 준비한다
 
@@ -17,7 +17,7 @@ GitLab에서는 [별도 테스트 포털](../foundation/gitlab/검증.md)을 해
 - GitLab에 같은 그룹의 비공개 프로젝트 두 개를 빈 상태로 만든다. 기존 사용자와 봇의 접근 권한, 보호 브랜치, 승인 정책을 검토한다. GitHub의 비밀값이나 Actions 설정이 자동으로 이전되지 않는다.
 - Runner와 Registry를 먼저 준비한다. 개발 PC, Runner, 빌드 컨테이너, Argo CD, 포털 Pod에서 GitLab의 DNS 이름과 HTTPS 인증서 체인을 확인한다. 포털은 `SSL_CERT_FILE`을 Git HTTPS에도 사용하므로 GitLab CA와 Keycloak CA를 모두 신뢰해야 한다. 모든 K3s 서버와 에이전트에서 Registry DNS, 포트, CA 신뢰를 확인한다. [K3s 사설 Registry](https://docs.k3s.io/installation/private-registry)
 - 내부 CA를 사용하는 경우 인증서 검증을 끄지 않는다. BuildKit 데몬의 Registry CA와 Runner가 작업 이미지를 받는 데 사용하는 CA도 각각 설정한다.
-- GitLab 서버, 데이터, 인증서, Registry 운영은 [Foundation GitLab](../foundation/gitlab/README.md)을 참고한다.
+- GitLab 서버, 데이터, 인증서, Registry 운영은 [Foundation GitLab](../../foundation/gitlab/README.md)을 참고한다.
 
 ## 2. Runner와 CI 이미지
 

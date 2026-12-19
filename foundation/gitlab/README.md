@@ -118,7 +118,7 @@ docker run -d --restart unless-stopped --name ai-platform-gitlab-runner \
 docker exec ai-platform-gitlab-runner gitlab-runner verify
 ```
 
-기존 컨테이너는 작업이 없을 때 `docker restart ai-platform-gitlab-runner`로 재시작한다. 서버 이전 시 DNS 또는 관리자 컨테이너의 add-host와 config.toml의 extra_hosts를 함께 갱신한다. [CI 변수와 전환 순서](../../docs/GitLab-전환.md)를 확인한다.
+기존 컨테이너는 작업이 없을 때 `docker restart ai-platform-gitlab-runner`로 재시작한다. 서버 이전 시 DNS 또는 관리자 컨테이너의 add-host와 config.toml의 extra_hosts를 함께 갱신한다. [CI 변수와 전환 순서](../../docs/development/GitLab-전환.md)를 확인한다.
 
 ## 선택 사항 · GitLab 배포 경로 검증
 

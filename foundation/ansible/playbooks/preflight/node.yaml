@@ -8,6 +8,15 @@
       - k3s_node_name | default(inventory_hostname) is match('^[a-z0-9]([a-z0-9-]*[a-z0-9])?\Z')
       - k3s_node_name | default(inventory_hostname) | length <= 63
 
+- name: Reject duplicate effective node names across servers and workers
+  vars:
+    inventory_nodes: "{{ groups.get('k3s_servers', []) + groups.get('k3s_agents', []) }}"
+  ansible.builtin.assert:
+    that:
+      - (hostvars[item].k3s_node_name | default(item)) != (k3s_node_name | default(inventory_hostname))
+    fail_msg: "Conflicting Kubernetes node names for {{ inventory_hostname }} and {{ item }}"
+  loop: "{{ inventory_nodes | difference([inventory_hostname]) }}"
+
 - name: Read service inventory
   ansible.builtin.service_facts:
 

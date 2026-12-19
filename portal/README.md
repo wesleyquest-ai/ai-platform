@@ -9,7 +9,7 @@ container usage against allocatable resources across all nodes. My resource usag
 active projects assigned to the signed-in user in PostgreSQL, including for administrators.
 The same response includes a separate `projects` map of usage and limits for each readable project.
 Platform administrators can compare all configured projects in the directory.
-See the [portal design](../docs/포털.md) for routes and future environment registration.
+See the [portal design](../docs/architecture/포털.md) for routes and future environment registration.
 It includes all workloads in those projects. Each project's quota still applies independently.
 
 Check `kube_resourcequota{resourcequota="project-capacity",type="hard"}` in Prometheus
@@ -40,10 +40,10 @@ GitHub and GitLab builds show the first seven characters of the frontend commit 
 
 ## Publish development images
 
-Changes under `portal/frontend/` or `portal/backend/` on `main` run **Publish portal images** automatically. The workflow checks the changed components and publishes only their images. To rebuild a specific version manually, open **Actions → Publish portal images → Run workflow**, select the branch, and choose `all`, `frontend`, or `backend`. The workflow publishes these `linux/amd64` images to GHCR using the full commit SHA as the tag:
+Changes under `portal/frontend/` or `portal/backend/` on `main` run **Publish portal images** automatically. The workflow checks the changed components and publishes only their images. To rebuild a specific version manually, open **Actions → Publish portal images → Run workflow**, select the branch, and choose `all`, `frontend`, or `backend`. The default image prefix follows the GitHub repository. Set `PORTAL_IMAGES` to override it and align the GitOps `portalImages` value. The workflow publishes these `linux/amd64` images to GHCR using the full commit SHA as the tag:
 
-- `ghcr.io/wesleyquest-ai/ai-platform/portal-frontend:<commit-sha>`
-- `ghcr.io/wesleyquest-ai/ai-platform/portal-backend:<commit-sha>`
+- `ghcr.io/<owner>/<repository>/portal-frontend:<commit-sha>`
+- `ghcr.io/<owner>/<repository>/portal-backend:<commit-sha>`
 
 Check that each selected component's publish job succeeded. With automatic promotion disabled, open a GitOps PR updating the corresponding image tags in `apps/portal/overlays/development/kustomization.yaml`. Argo CD syncs the development portal after merge once its Application is configured for automated sync. The workflow uses GitHub's built-in `GITHUB_TOKEN` to publish to GHCR. To deploy private images, configure a registry pull secret in the target namespace.
 
@@ -140,4 +140,4 @@ Administrators can use Infrastructure → Allocation → Edit reserve with the e
 The reserve starts at zero. The creation form caps requests at allocatable on Ready, uncordoned nodes minus the
 reserve and existing project request quotas. Estimated remaining tracks scheduled workloads separately.
 
-See the [GitLab migration guide](../docs/GitLab-전환.md) for GitLab CI, Runner images, GitOps credentials and optional automatic promotion on either provider.
+See the [GitLab migration guide](../docs/development/GitLab-전환.md) for GitLab CI, Runner images, GitOps credentials and optional automatic promotion on either provider.

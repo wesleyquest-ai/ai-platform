@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Repository CLI defaults to local. The standalone, previously shipped CLI stays remote.
+set -euo pipefail
+case ${1:-help} in
+  --local|--remote) ;;
+  help|--help|-h) echo 'Default in this checkout: --local' ;;
+  *) set -- --local "$@" ;;
+esac
+exec "$(dirname "$0")/foundation/installer/cli.sh" "$@"

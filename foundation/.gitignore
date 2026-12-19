@@ -3,3 +3,5 @@
 /inventories/*/*.local.yaml
 # Keep legacy local inventories ignored.
 /inventories/*/*.local.yml
+
+__pycache__/
