@@ -1,3 +1,4 @@
+import { remaining } from "./node-capacity"
 import { MetricHelp } from "./metric-help"
 import { ChevronDown } from "lucide-react"
 import { StatusBadge } from "@/components/common/status-badge"
@@ -16,7 +17,7 @@ export function Nodes({ nodes }: { nodes: InfrastructureNode[] }) {
     <div className="p-5">
       <h2 className="font-semibold">Nodes</h2>
       <p className="mt-1 text-sm text-muted-foreground">{nodes.length
-        ? `${nodes.filter(node => node.ready).length} of ${nodes.length} ready · Kubernetes usage / allocatable`
+        ? `${nodes.filter(node => node.ready).length} of ${nodes.length} ready · Requests / allocatable · Estimated remaining`
         : "No node metrics available"}</p>
     </div>
     {nodes.map(node => <details key={node.name} className="group" open={nodes.length === 1}>
@@ -27,7 +28,10 @@ export function Nodes({ nodes }: { nodes: InfrastructureNode[] }) {
           <StatusBadge status={node.ready === null ? "Unknown" : node.ready ? "Ready" : "Not Ready"} />
           {node.cordoned === true && <span className="text-xs text-muted-foreground">Cordoned</span>}
         </div>
-        {metrics.map(metric => <Utilization key={metric.key} metric={metric} usage={node.usage ?? missing} limit={node.allocatable} />)}
+        {metrics.map(metric => <div key={metric.key} className="space-y-1">
+          <Utilization metric={metric} usage={node.requests ?? missing} limit={node.allocatable} />
+          <p className="text-xs text-muted-foreground">Remaining · {remaining(node, metric)}</p>
+        </div>)}
       </summary>
       <div className="space-y-4 border-t bg-muted/30 p-5">
         <div className="grid gap-3 @xl/main:grid-cols-2">
@@ -60,7 +64,17 @@ export function Nodes({ nodes }: { nodes: InfrastructureNode[] }) {
           <span className={node.memory_pressure ? "text-destructive" : ""}>Memory pressure · {pressure(node.memory_pressure)}</span>
           <span className={node.disk_pressure ? "text-destructive" : ""}>Disk pressure · {pressure(node.disk_pressure)}</span>
         </div>
-        <p className="col-span-full text-xs text-muted-foreground">Host usage includes Kubernetes. <MetricHelp label="How node resources are measured">Reserved is capacity minus allocatable, including system reservations and eviction thresholds. The platform reserve is managed separately in Allocation. Requests and limits cover scheduled regular containers.</MetricHelp></p>
+        {node.namespace_requests && Object.keys(node.namespace_requests).length > 0 &&
+          <section className="text-sm">
+            <h3 className="mb-2 font-medium">Requests by namespace</h3>
+            {Object.entries(node.namespace_requests).sort(([a], [b]) => a.localeCompare(b)).map(([name, values]) =>
+              <div key={name} className="grid grid-cols-3 gap-2 border-t py-2 tabular-nums">
+                <span className="break-all">{name}</span>
+                {metrics.map(({ key, title, format }) =>
+                  <span key={key}>{title} · {values[key] == null ? "—" : format(values[key])}</span>)}
+              </div>)}
+          </section>}
+        <p className="col-span-full text-xs text-muted-foreground">Remaining estimates exclude init containers and pod overhead. Host usage includes Kubernetes. <MetricHelp label="How node resources are measured">Reserved is capacity minus allocatable, including system reservations and eviction thresholds. The platform reserve is managed separately in Allocation. Requests and limits cover scheduled regular containers.</MetricHelp></p>
       </div>
     </details>)}
   </Card>

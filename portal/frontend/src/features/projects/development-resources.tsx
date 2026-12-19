@@ -15,7 +15,7 @@ const columns = {
   events: ["time","type","object","reason"],
 }
 
-function Inventory({id, section}: {id:string; section:keyof typeof columns}) {
+export function Inventory({id, section}: {id:string; section:keyof typeof columns}) {
   const query = useQuery({...apiQuery<Record<string,string>[]>(`/projects/${id}/inventory/${section}`),
     queryKey:["development", id, section], refetchInterval:30000})
   if (query.isPending) return <LoadingState />
@@ -35,21 +35,28 @@ function age(date: string | null) {
 }
 
 type Readings = Record<string,{cpu:number|null;memory:number|null}>
-function Pods({data}: {data: KubernetesProjectDetail}) {
+function priority(pod: KubernetesProjectDetail["pods"][number]) {
+  if (pod.phase === "Failed" || pod.reason === "Unschedulable") return 0
+  if (pod.phase === "Pending" || (pod.phase === "Running" && pod.ready < pod.total)) return 1
+  return 2
+}
+
+export function Pods({data}: {data: KubernetesProjectDetail}) {
   const query = useQuery({...apiQuery<Readings>(`/projects/${data.namespace}/pod-metrics`),
     queryKey:["development",data.namespace,"pod-metrics"], enabled:!!data.pods.length, refetchInterval:30000})
   if (!data.pods.length) return <EmptyState message="No pods in this namespace." />
   return <>
     {query.isError && <p role="status" className="px-4 py-2 text-sm">Pod measurements are unavailable.</p>}
     <Table aria-label="Development pods">
-      <TableHeader><TableRow>{["Pod","Ready","Phase","CPU","Memory","Restarts","Age"].map(label =>
+      <TableHeader><TableRow>{["Pod","Ready","Phase","Node","CPU usage","Memory usage","Restarts","Age"].map(label =>
         <TableHead key={label}>{label}</TableHead>)}</TableRow></TableHeader>
-      <TableBody>{data.pods.map(pod => {
+      <TableBody>{[...data.pods].sort((a, b) => priority(a) - priority(b)).map(pod => {
         const m = query.isError ? undefined : query.data?.[pod.name]
         return <TableRow key={pod.name}>
           <TableCell className="min-w-44 max-w-80 whitespace-normal [overflow-wrap:anywhere]">{pod.name}</TableCell>
           <TableCell>{pod.ready} / {pod.total}</TableCell>
           <TableCell><StatusBadge status={pod.phase} />{pod.reason && <p>{pod.reason}</p>}</TableCell>
+          <TableCell>{pod.node_name ?? "Unassigned"}</TableCell>
           <TableCell>{m?.cpu == null ? "—" : cpuLabel(m.cpu)}</TableCell>
           <TableCell>{m?.memory == null ? "—" : memoryLabel(m.memory)}</TableCell>
           <TableCell>{pod.restarts ?? "—"}</TableCell>
@@ -61,22 +68,17 @@ function Pods({data}: {data: KubernetesProjectDetail}) {
 }
 
 export function DevelopmentResources({data, quotas}: {data: KubernetesProjectDetail; quotas: React.ReactNode}) {
-  const [tab,setTab] = useState("pods")
+  const [tab,setTab] = useState("quotas")
   return <Card className="min-w-0 overflow-hidden py-2 shadow-none">
     <Tabs value={tab} onValueChange={setTab}>
       <div className="overflow-x-auto px-3">
         <TabsList variant="line" aria-label="Development resources">
-          <TabsTrigger value="workloads">Workloads</TabsTrigger>
-          <TabsTrigger value="pods">Pods ({data.pods.length})</TabsTrigger>
-          <TabsTrigger value="storage">Storage</TabsTrigger>
           <TabsTrigger value="quotas">Quotas</TabsTrigger>
           <TabsTrigger value="events">Events</TabsTrigger>
         </TabsList>
       </div>
       <TabsContent value="quotas" className="min-w-0">{quotas}</TabsContent>
-      <TabsContent value="pods"><Pods data={data}/></TabsContent>
-      {(Object.keys(columns) as (keyof typeof columns)[]).map(k =>
-        <TabsContent key={k} value={k}><Inventory id={data.namespace} section={k}/></TabsContent>)}
+      <TabsContent value="events"><Inventory id={data.namespace} section="events" /></TabsContent>
     </Tabs>
   </Card>
 }

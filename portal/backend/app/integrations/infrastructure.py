@@ -224,6 +224,9 @@ async def read_snapshot(
 
     requests, limits = (_allocations(extra[key], 0) for key in ("requests", "limits"))
     ns_requests, ns_limits = (_allocations(extra[key], 1) for key in ("requests", "limits"))
+    per_node: dict[str, dict] = {}
+    for key, value in extra["requests"].items():
+        per_node.setdefault(key[0], {})[key] = value
     nodes = []
     for node in inventory_nodes:
         name = node.name
@@ -231,6 +234,7 @@ async def read_snapshot(
             InfrastructureNode.model_validate(
                 {
                     **node.model_dump(),
+                    "namespace_requests": _allocations(per_node.get(name, {}), 1),
                     "requests": requests.get(name, ComputeResources()),
                     "limits": limits.get(name, ComputeResources()),
                     "usage": _total(by_node.get(name, [])),

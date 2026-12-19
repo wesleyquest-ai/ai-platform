@@ -1,3 +1,4 @@
+import { NodeCapacity } from "../infrastructure/node-capacity"
 import { DeleteProject } from "./deletions"
 import { cpuLabel, memoryLabel } from "@/lib/format-compute"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -201,6 +202,8 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
             <div className="mt-2 flex flex-wrap gap-x-8 gap-y-1">
               {rows.map(r => <span key={r.field} title={maximum(r)+" "+r.unit}>{r.label} · <strong>{r.maximum(maximum(r))}</strong></span>)}
             </div>
+            <p className="mt-2 text-xs text-muted-foreground">This budget spans eligible nodes. Setting a quota does not reserve a node.</p>
+            {snapshot && <NodeCapacity nodes={snapshot.nodes} />}
           </div>}
           {recovering && <p role="alert" className="col-span-full text-sm text-amber-700 dark:text-amber-300">
             The pool is over budget. You can reduce quotas in stages. Increases require the full allocation to fit.

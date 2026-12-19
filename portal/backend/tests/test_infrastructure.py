@@ -130,6 +130,8 @@ async def test_infrastructure_groups_namespace_usage_and_preserves_missing_measu
     assert node["usage"]["cpu_cores"] == 0.125
     assert node["capacity"]["cpu_cores"] == 16
     assert node["requests"]["cpu_cores"] == 2
+    assert node["namespace_requests"]["project-b"]["memory_bytes"] == 1024
+    assert "project-b" not in result["nodes"][0]["namespace_requests"]
     assert result["capacity"] == {"cpu_cores": 24.0, "memory_bytes": None}
     assert result["allocatable"] == {"cpu_cores": 21.0, "memory_bytes": None}
     assert result["usage"] == {"cpu_cores": 0.875, "memory_bytes": 140.0}

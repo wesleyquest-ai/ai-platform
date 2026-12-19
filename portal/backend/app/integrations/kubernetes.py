@@ -68,6 +68,7 @@ def _pod(resource: client.V1Pod) -> Pod:
         condition.type == "Ready" and condition.status == "True" for condition in status.conditions or []
     )
     return Pod(
+        node_name=resource.spec.node_name,
         restarts=sum(c.restart_count or 0 for c in states),
         created_at=resource.metadata.creation_timestamp,
         name=resource.metadata.name,

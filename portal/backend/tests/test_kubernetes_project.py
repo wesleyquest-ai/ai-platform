@@ -74,6 +74,7 @@ async def test_live_project_detail_uses_its_namespace(monkeypatch, namespace):
                     "total": 1,
                     "is_ready": False,
                     "reason": "Unschedulable",
+                    "node_name": None,
                 }
             ],
             "quotas": [
@@ -168,7 +169,7 @@ async def test_project_list_and_detail_share_pod_status(monkeypatch, phase, read
     api = Mock()
     pod = client.V1Pod(
         metadata=client.V1ObjectMeta(name="worker"),
-        spec=client.V1PodSpec(containers=[client.V1Container(name="worker")]),
+        spec=client.V1PodSpec(node_name="node-b", containers=[client.V1Container(name="worker")]),
         status=client.V1PodStatus(
             phase=phase, conditions=[client.V1PodCondition(type="Ready", status=ready)]
         ),
@@ -184,6 +185,7 @@ async def test_project_list_and_detail_share_pod_status(monkeypatch, phase, read
         detail = (await portal.get("/api/v1/projects/project-a")).json()
     assert len(listing["items"]) == 1
     assert listing["items"][0]["pod_count"] == 1
+    assert detail["pods"][0]["node_name"] == "node-b"
     assert listing["items"][0]["status"] == detail["status"] == expected
 
 

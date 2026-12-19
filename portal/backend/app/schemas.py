@@ -118,6 +118,7 @@ class ProjectDetail(DemoResponse):
 
 
 class Pod(BaseModel):
+    node_name: str | None = None
     restarts: int = 0
     created_at: datetime | None = None
     name: str
@@ -173,6 +174,7 @@ class WorkloadAllocation(BaseModel):
 
 
 class InfrastructureNode(WorkloadAllocation):
+    namespace_requests: dict[str, ComputeResources] = Field(default_factory=dict)
     capacity: ComputeResources = ComputeResources()
     usage: ComputeResources = ComputeResources()
     host_usage: ComputeResources = ComputeResources()

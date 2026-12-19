@@ -15,7 +15,7 @@ type Entry = Quota["entries"][number]
 const metrics = [
   { key: "cpu", label: "CPU", icon: Cpu, format: cpuLabel, description: "Average CPU usage over the last 5 minutes compared with the project CPU limit." },
   { key: "memory", label: "Memory", icon: MemoryStick, format: memoryLabel, description: "Current memory working set compared with the project memory limit." },
-  { key: "pods", label: "Pods", icon: Box, format: String, description: "Pods counted against the namespace quota. Completed Pods can still appear in the Pods tab." },
+  { key: "pods", label: "Pods", icon: Box, format: String, description: "Pods counted against the namespace quota. Completed Pods can still appear in Workloads." },
 ] as const
 type Metric = typeof metrics[number]
 

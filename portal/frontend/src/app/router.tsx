@@ -33,6 +33,8 @@ export const router = createBrowserRouter([{
       { path: ":projectId/settings", element: <ProjectDetail /> },
       { path: ":projectId", element: <ProjectDetail /> },
       { path: ":projectId/development", element: <ProjectDetail /> },
+      { path: ":projectId/workloads", element: <ProjectDetail /> },
+      { path: ":projectId/storage", element: <ProjectDetail /> },
       { path: ":projectId/production", element: <ProjectDetail /> },
       { path: ":projectId/members", element: <ProjectDetail /> },
     ] },
