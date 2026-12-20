@@ -117,7 +117,9 @@ def validate_volumes(api, key, storage, released=False):
             ):
                 raise HTTPException(409, "Check shared volume protection.")
             continue
-        sc = "nfs-project" if name == "project-storage" else "nfs"
+        sc = "nfs-project" if name == "project-storage" else "nfs-workspace"
+        if name.startswith("ws-") and spec.storage_class_name == "nfs":
+            sc = "nfs"
         params = classes.read_storage_class(sc, _request_timeout=_TIMEOUT).parameters
         volume = "pvc-" + claim["uid"]
         expected = "#".join(
@@ -171,7 +173,7 @@ def storage_inventory(api, key, uid):
             )
         else:
             valid = (
-                claim.spec.storage_class_name == "nfs"
+                claim.spec.storage_class_name in ("nfs", "nfs-workspace")
                 and labels.get("app.kubernetes.io/name") == "coder-workspace"
                 and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", wid)
                 and meta.name == "ws-" + wid

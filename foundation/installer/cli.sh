@@ -108,14 +108,14 @@ from pathlib import Path
 
 path = Path(sys.argv[1])
 old = path.read_text()
-new, count = re.subn(r"(?m)^(  workspace:\n    storageClass: )(local-path|nfs)$", r"\g<1>nfs", old)
+new, count = re.subn(r"(?m)^(  workspace:\n    storageClass: )(local-path|nfs|nfs-workspace)$", r"\g<1>nfs-workspace", old)
 if count != 1:
-    sys.exit("Review storage.workspace.storageClass in storage.yaml before selecting nfs")
+    sys.exit("Review storage.workspace.storageClass in storage.yaml before selecting nfs-workspace")
 if old != new:
     with path.with_suffix(".yaml.new").open("x") as stream:
         stream.write(new)
     path.with_suffix(".yaml.new").replace(path)
-print("New Coder template registrations use nfs. Existing homes and databases are unchanged.")
+print("New Coder template registrations use nfs-workspace. Existing homes and databases are unchanged.")
 PYTHON
 }
 if [[ $1 == storage && $2 == --render ]]; then

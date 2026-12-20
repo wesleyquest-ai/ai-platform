@@ -184,7 +184,7 @@ echo abc1234""")
             self.assertIn("kubeconfig,readonly", args)
             self.assertIn("SSH_AUTH_SOCK", args)
             self.assertNotIn("dst=/pki", args)
-            self.assertIn("workspace:\n    storageClass: " + ("nfs" if step == "--install" else "local-path"),
+            self.assertIn("workspace:\n    storageClass: " + ("nfs-workspace" if step == "--install" else "local-path"),
                           settings.read_text())
             self.assertIn("database:\n    storageClass: local-path", settings.read_text())
         verify = self.cli("verify", "storage")
