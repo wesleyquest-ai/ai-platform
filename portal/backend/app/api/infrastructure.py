@@ -2,6 +2,7 @@ import httpx
 from fastapi import APIRouter, HTTPException
 
 from ..integrations.platform_services import read_history
+from ..project_renderer import development_namespace
 from ..schemas import (
     InfrastructureDisabled,
     InfrastructureSnapshot,
@@ -37,7 +38,9 @@ def router(ctx: Context) -> APIRouter:
             raise HTTPException(503, "Service history is unavailable.")
         try:
             return await read_history(
-                settings.prometheus_url, settings.infrastructure_platform_namespaces, ids
+                settings.prometheus_url,
+                settings.infrastructure_platform_namespaces,
+                {development_namespace(key) for key in ids} if settings.projects_file else ids,
             )
         except (httpx.HTTPError, ValueError) as exc:
             raise HTTPException(503, "Service history is temporarily unavailable.") from exc

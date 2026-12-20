@@ -151,6 +151,7 @@ class ResourceQuota(BaseModel):
 
 
 class KubernetesProjectDetail(BaseModel):
+    id: str | None = Field(default=None, exclude_if=lambda v: v is None)
     name: str | None = Field(default=None, exclude_if=lambda v: v is None)
     coder_create_url: HttpUrl | None = Field(default=None, exclude_if=lambda value: value is None)
     coder_url: HttpUrl | None = Field(default=None, exclude_if=lambda value: value is None)

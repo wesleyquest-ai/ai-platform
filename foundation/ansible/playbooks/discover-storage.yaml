@@ -1,0 +1,18 @@
+---
+- name: Inspect storage on the K3s server
+  hosts: k3s_servers
+  gather_facts: false
+  tasks:
+    - name: Identify the backing filesystem
+      ansible.builtin.script:
+        cmd: "../roles/storage/files/nfs_layout.py {{ storage_root | quote }} discover"
+        executable: python3
+      register: probe
+      changed_when: false
+    - name: Return mount metadata to installer
+      ansible.builtin.copy:
+        content: "{{ probe.stdout | trim }}"
+        dest: "{{ probe_file }}"
+        mode: '0600'
+      delegate_to: localhost
+      become: false

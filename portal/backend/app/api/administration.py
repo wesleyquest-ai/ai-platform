@@ -5,6 +5,7 @@ from urllib3.exceptions import HTTPError
 
 from .. import catalog, pool
 from ..integrations import drain, gitops, kubernetes
+from ..project_renderer import development_namespace
 from ..quota import FIELDS, container_defaults
 from ..services import deletions, operations
 from ..services import projects as management
@@ -83,7 +84,7 @@ def router(ctx: Context) -> APIRouter:
             raise HTTPException(404, "Project not found")
         try:
             value = kubernetes.quota_status(
-                project_id,
+                development_namespace(project_id),
                 settings.kubernetes_mode,
                 settings.kubeconfig,
                 gitops.hard_limits(target),

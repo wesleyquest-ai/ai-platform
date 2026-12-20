@@ -19,6 +19,7 @@ def anyio_backend():
 
 @asynccontextmanager
 async def live_client(**settings_overrides):
+    settings_overrides.setdefault("kubernetes_namespaces", {"project-a", "project-b"})
     settings = Settings(
         _env_file=None, kubernetes_mode="kubeconfig", kubeconfig="/reader", **settings_overrides
     )
@@ -62,6 +63,7 @@ async def test_live_project_detail_uses_its_namespace(monkeypatch, namespace):
         assert response.status_code == 200
         assert response.json() == {
             "demo": False,
+            "id": namespace,
             "namespace": namespace,
             "status": "Needs attention",
             "pods": [
@@ -288,3 +290,31 @@ async def test_nodes_are_paginated_and_capacity_survives_prometheus_failure(monk
         assert "namespace" not in api.list_node.call_args.kwargs
         api.list_node.side_effect = ApiException(status=403)
         assert (await portal.get("/api/v1/infrastructure")).status_code == 503
+
+
+async def test_catalog_routes_project_ids_to_development(monkeypatch, tmp_path):
+    import json
+
+    from test_auth import catalog_project
+
+    path = tmp_path / "projects.json"
+    path.write_text(json.dumps({"project-example": catalog_project("project-example")}))
+    api = Mock()
+    api.list_namespaced_pod.return_value = client.V1PodList(metadata=client.V1ListMeta(), items=[])
+    api.list_namespaced_resource_quota.return_value = client.V1ResourceQuotaList(
+        metadata=client.V1ListMeta(), items=[]
+    )
+    monkeypatch.setattr(kubernetes.config, "load_kube_config", Mock())
+    monkeypatch.setattr(kubernetes.client, "CoreV1Api", lambda _: api)
+    async with live_client(projects_file=path) as portal:
+        listing = (await portal.get("/api/v1/projects")).json()["items"]
+        detail = (await portal.get("/api/v1/projects/project-example")).json()
+        for item in (listing[0], detail):
+            assert item["id"] == "project-example"
+            assert item["namespace"] == "project-example-dev"
+        assert (await portal.get("/api/v1/projects/project-example-dev")).status_code == 404
+        assert all(
+            c.kwargs["namespace"] == "project-example-dev" for c in api.list_namespaced_pod.call_args_list
+        )
+        path.write_text("{}")
+        assert (await portal.get("/api/v1/projects")).json()["items"] == []

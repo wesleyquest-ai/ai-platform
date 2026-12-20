@@ -141,6 +141,55 @@ echo abc1234""")
         with self.assertRaises(subprocess.CalledProcessError):
             self.cli("coder")
 
+    def test_local_coder_preflight(self):
+        inv = self.root / "inventory.yaml"
+        inv.write_text(f"# installer-gitops: {self.root}\n# installer-ip: 192.0.2.5\n")
+        self.env.update(PLATFORM_INVENTORY=str(inv))
+        self.stub("uv", 'while [[ $1 != bash ]]; do shift; done; exec "$@"')
+        self.stub("sudo", "exit 0")
+        self.stub("ansible-inventory", """echo '{"_meta":{"hostvars":{"first":{"ansible_connection":"local"}}},
+            "k3s_servers":{"hosts":["first"]}}'""")
+        scripts = self.domain.parent / "scripts"
+        (scripts / "bootstrap.sh").write_text('echo "$@ $PLATFORM_SERVICE_IP"')
+        check = scripts / "verification/verify-platform.py"
+        check.write_text("import sys; print(*sys.argv)")
+        for step in ("prepare", "deploy"):
+            output = self.cli("--local", "coder", "--" + step)
+            self.assertIn("--stage coder-preflight --node first", output)
+            self.assertIn("--local coder-" + step + " 192.0.2.5", output)
+        check.write_text("raise SystemExit(1)")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.cli("--local", "coder", "--deploy")
+
+    def test_coder_install(self):
+        self.env["PLATFORM_INGRESS_IP"] = "192.0.2.10"
+        for option in ("prepare", "deploy", "activate"):
+            args = self.cli("coder", "--" + option)
+            self.assertIn("coder-" + option, args)
+            self.assertIn("coder.site.example.org", args)
+            self.assertIn("kubeconfig,readonly", args)
+            self.assertNotIn("SSH_AUTH_SOCK", args)
+            self.assertEqual("dst=/pki/ca,readonly" in args, option == "prepare")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.cli("coder", "--prepare", "--deploy")
+
+    def test_storage_modes(self):
+        settings = self.domain.parent / "storage.yaml"
+        settings.write_text("storage:\n  workspace:\n    storageClass: local-path\n  database:\n    storageClass: local-path\n")
+        for step in ("--check", "--install"):
+            args = self.cli("storage", step)
+            self.assertIn("kubeconfig,readonly", args)
+            self.assertIn("SSH_AUTH_SOCK", args)
+            self.assertNotIn("dst=/pki", args)
+            self.assertIn("workspace:\n    storageClass: " + ("nfs" if step == "--install" else "local-path"),
+                          settings.read_text())
+            self.assertIn("database:\n    storageClass: local-path", settings.read_text())
+        verify = self.cli("verify", "storage")
+        self.assertNotIn("SSH_AUTH_SOCK", verify)
+        self.assertNotIn("dst=/pki", verify)
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.cli("storage", "--delete")
+
     def test_mounts(self):
         install = self.cli("install")
         self.assertIn("known_hosts", install)

@@ -5,7 +5,7 @@ import json
 import yaml
 
 # Bump only when the generated manifest contract changes incompatibly.
-FORMAT_VERSION = "3"
+FORMAT_VERSION = "4"
 FORMAT_PATH = "projects/renderer-version"
 TEMPLATES = ("application", "namespace", "policies")
 INDEX = "projects/kustomization.yaml"
@@ -26,6 +26,10 @@ BLOCKED = (
 )
 
 
+def development_namespace(key):
+    return f"{key}-dev"
+
+
 def marker(key):
     return f"projects/deleting/{key}.json"
 
@@ -37,7 +41,7 @@ def paths(key):
     return {
         "namespace": f"projects/{key}/namespace/kustomization.yaml",
         "policies": f"projects/{key}/policies/kustomization.yaml",
-        "application": f"clusters/onprem/project-policies/{key}-policies.yaml",
+        "application": f"clusters/onprem/project-policies/{key}-dev-policies.yaml",
     }
 
 
@@ -73,7 +77,10 @@ def manifests(project, templates, phase=None):
         "spec": {"hard": hard_limits(project)},
     }
     targets = paths(key)
-    outputs = {path: templates[name].replace("__ID__", key) for name, path in targets.items()}
+    outputs = {
+        path: templates[name].replace("__ID__", key).replace("__NAMESPACE__", development_namespace(key))
+        for name, path in targets.items()
+    }
     if phase is not None and phase not in PHASES:
         raise ValueError("Invalid deletion phase")
     guard = "Prune=true" if phase == "release" else "Prune=false"

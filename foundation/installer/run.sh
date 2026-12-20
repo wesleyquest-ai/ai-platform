@@ -84,6 +84,7 @@ case "$command" in
     if [[ $command != preflight && ${#names[@]} -gt 1 ]]; then play ansible/playbooks/join-agents.yaml; fi
     ;;
   *)
+    foundation_dir=$PWD
     phase_args=()
     if [[ $mode == local ]]; then
       cd "$PLATFORM_GITOPS"
@@ -95,10 +96,55 @@ case "$command" in
       export PLATFORM_CA=/pki/ca
       kubectl --request-timeout=15s get node "${names[0]}"
     fi
+    if [[ $command == verify && ${1:-} == storage ]]; then
+      [[ $# == 1 ]] || exit 2
+      exec python3 clusters/onprem/scripts/storage.py verify
+    fi
+    if [[ $command == storage ]]; then
+      if [[ $# == 1 && $1 == --init ]]; then
+        output=clusters/onprem/nfs.yaml
+        if [[ $mode == remote ]]; then output=/output/nfs.yaml; fi
+        exec python3 clusters/onprem/scripts/storage.py init --nodes "${names[0]}" \
+          --inventory "$inv" --foundation "$foundation_dir" --output "$output"
+      fi
+      [[ $# == 1 && ( $1 == --check || $1 == --install ) ]] || exit 2
+      scripts=clusters/onprem/scripts
+      config=$(python3 "$scripts/storage.py" check --nodes "${names[@]}")
+      check=false
+      if [[ $1 == --check ]]; then check=true; fi
+      if [[ $mode == local ]]; then ask=--ask-become-pass; fi
+      (cd "$foundation_dir"; play ansible/playbooks/workspace-storage.yaml -e "$config")
+      if [[ $check == true ]]; then echo "PASS storage preflight"; exit 0; fi
+      if python3 -c 'import json,sys; sys.exit(not json.loads(sys.argv[1])["platform_nfs"]["install_driver"])' "$config"; then
+        work=$(mktemp -d)
+        trap 'rm -rf -- "$work"' EXIT
+        helm pull csi-driver-nfs --version 4.13.6 --destination "$work" \
+          --repo https://raw.githubusercontent.com/kubernetes-csi/csi-driver-nfs/master/charts
+        chart=$work/csi-driver-nfs-4.13.6.tgz
+        echo "4b471fb134bfea4fcaa3dc3342a67acd646431b746c673c978327353db5d22da  $chart" | sha256sum -c -
+        helm_cmd=(helm)
+        if [[ $mode == local ]]; then
+          sudo -v
+          helm_cmd=(sudo -n helm --kubeconfig /etc/rancher/k3s/k3s.yaml)
+        fi
+        "${helm_cmd[@]}" install csi-driver-nfs "$chart" -n kube-system --wait --timeout 5m \
+          -f platform/storage/nfs/values.yaml
+      fi
+      python3 "$scripts/storage.py" install <<< "$config"
+      watch=$(python3 "$scripts/storage.py" watch <<< "$config")
+      (cd "$foundation_dir"; play ansible/playbooks/project-storage.yaml -e "$watch")
+      exit 0
+    fi
     if [[ $command == status ]]; then set -- status; command=verify; fi
-    if [[ $command == verify ]]; then
+    if [[ $command == verify || $command == coder-prepare || $command == coder-deploy ]]; then
       flags=()
       for name in "${names[@]}"; do flags+=(--node "$name"); done
+    fi
+    if [[ $command == coder-prepare || $command == coder-deploy ]]; then
+      python3 clusters/onprem/scripts/verification/verify-platform.py --ca "$PLATFORM_CA/ca.crt" \
+        --stage coder-preflight "${flags[@]}"
+    fi
+    if [[ $command == verify ]]; then
       stage=platform
       if [[ $# -gt 0 && $1 != --* ]]; then stage=$1; shift; fi
       case $stage in status|k3s|platform|coder|coder-preflight) ;; *) exit 2 ;; esac

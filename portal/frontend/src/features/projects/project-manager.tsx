@@ -27,8 +27,8 @@ type Change = { confirmation?: string; action: string; id: string; previous?: De
 function validateId(id: string, options: Options) {
   if (!id) return "Enter a project ID."
   if (/\s/.test(id)) return "Spaces are not allowed in project IDs."
-  if (!/^project-[a-z0-9](?:[a-z0-9-]{0,44}[a-z0-9])?$/.test(id))
-    return "Start with project- and use lowercase English letters, digits and internal hyphens. Maximum 54 characters."
+  if (!/^project-[a-z0-9](?:[a-z0-9-]{0,40}[a-z0-9])?$/.test(id))
+    return "Start with project- and use lowercase English letters, digits and internal hyphens. Maximum 50 characters."
   if (options.projects[id]) return "This project ID is already in use."
   if (options.deleted?.includes(id)) return "Reserved project IDs cannot be reused."
 }

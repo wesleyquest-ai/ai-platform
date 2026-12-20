@@ -10,6 +10,7 @@ from urllib3.exceptions import HTTPError
 from .. import catalog
 from ..config import Settings
 from ..integrations import infrastructure, kubernetes
+from ..project_renderer import development_namespace
 from ..quota import FIELDS, check_minimum, minimums
 from ..schemas import (
     InfrastructureDisabled,
@@ -47,7 +48,7 @@ async def read_infrastructure(
     try:
         return await infrastructure.read_snapshot(
             settings.prometheus_url,
-            ids,
+            {development_namespace(key) for key in ids} if settings.projects_file else ids,
             settings.infrastructure_platform_namespaces,
             detailed=detailed,
             inventory_nodes=capacity.nodes if capacity else None,
@@ -64,7 +65,10 @@ async def read_infrastructure(
 async def allocated(settings: Settings, namespace: str, keys) -> dict[str, int]:
     try:
         used = await asyncio.to_thread(
-            kubernetes.quota_used, namespace, settings.kubernetes_mode, settings.kubeconfig
+            kubernetes.quota_used,
+            development_namespace(namespace),
+            settings.kubernetes_mode,
+            settings.kubeconfig,
         )
         return minimums(used, keys)
     except (

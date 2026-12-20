@@ -8,6 +8,7 @@ from psycopg.types.json import Jsonb
 
 from .. import catalog
 from ..integrations import gitops, kubernetes, trace
+from ..project_renderer import development_namespace
 
 
 async def holds(store):
@@ -92,7 +93,7 @@ async def tick(store, settings):
                     return
                 state = await asyncio.to_thread(
                     kubernetes.quota_status,
-                    target.id,
+                    development_namespace(target.id),
                     settings.kubernetes_mode,
                     settings.kubeconfig,
                     gitops.hard_limits(target),

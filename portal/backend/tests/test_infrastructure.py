@@ -106,7 +106,10 @@ async def test_infrastructure_groups_namespace_usage_and_preserves_missing_measu
 
     monkeypatch.setattr(httpx.AsyncClient, "get", get_samples)
     settings = Settings(
-        _env_file=None, infrastructure_enabled=True, prometheus_url="http://prometheus.test"
+        _env_file=None,
+        kubernetes_namespaces={"project-a", "project-b"},
+        infrastructure_enabled=True,
+        prometheus_url="http://prometheus.test",
     )
     async with AsyncClient(
         transport=ASGITransport(app=create_app(settings)), base_url="http://test"
@@ -163,7 +166,10 @@ async def test_infrastructure_uses_failed_refresh_response_for_upstream_errors(m
     failure = httpx.ConnectError("connection failed")
     monkeypatch.setattr(infrastructure, "read_snapshot", AsyncMock(side_effect=failure))
     settings = Settings(
-        _env_file=None, infrastructure_enabled=True, prometheus_url="http://prometheus.test"
+        _env_file=None,
+        kubernetes_namespaces={"project-a", "project-b"},
+        infrastructure_enabled=True,
+        prometheus_url="http://prometheus.test",
     )
 
     async with AsyncClient(
@@ -198,7 +204,10 @@ async def test_service_history_scopes_namespaces_and_preserves_gaps(monkeypatch)
 
     monkeypatch.setattr(platform_services, "query_range", query)
     settings = Settings(
-        _env_file=None, infrastructure_enabled=True, prometheus_url="http://prometheus.test"
+        _env_file=None,
+        kubernetes_namespaces={"project-a", "project-b"},
+        infrastructure_enabled=True,
+        prometheus_url="http://prometheus.test",
     )
     async with AsyncClient(
         transport=ASGITransport(app=create_app(settings)), base_url="http://test"

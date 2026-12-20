@@ -34,26 +34,26 @@ spec:
         "projects/templates/namespace.yaml": """
 resources: [../../base/namespace]
 patches:
-  - patch: '[{"value": "__ID__"}]'
+  - patch: '[{"value": "__NAMESPACE__"}]'
 """,
         "projects/templates/policies.yaml": """
-namespace: __ID__
+namespace: __NAMESPACE__
 resources:
   - ../../base/policies
   - ../../base/portal-reader
 patches:
 """,
         "projects/templates/application.yaml": """
-metadata: {name: __ID__-policies}
+metadata: {name: __NAMESPACE__-policies}
 spec:
   sourceRepos: [https://github.com/example/gitops.git]
   destinations:
-    - {server: https://kubernetes.default.svc, namespace: __ID__}
+    - {server: https://kubernetes.default.svc, namespace: __NAMESPACE__}
 ---
-metadata: {name: __ID__-policies}
+metadata: {name: __NAMESPACE__-policies}
 spec:
-  destination: {server: https://kubernetes.default.svc, namespace: __ID__}
-  project: __ID__-policies
+  destination: {server: https://kubernetes.default.svc, namespace: __NAMESPACE__}
+  project: __NAMESPACE__-policies
   source:
     repoURL: https://github.com/example/gitops.git
     path: projects/__ID__/policies

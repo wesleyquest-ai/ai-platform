@@ -77,10 +77,10 @@ function readingValue(reading?: UsageReading) {
 }
 
 export function ProjectUsage({ data }: { data: KubernetesProjectDetail }) {
-  const { namespace, pods, quotas } = data
+  const { id, pods, quotas } = data
   const hasPods = pods.length > 0
   const quota = quotas.find(item => item.name === "project-capacity")
-  const query = useQuery({ ...projectUsageQuery(namespace), enabled: hasPods, refetchInterval: hasPods ? 30_000 : false })
+  const query = useQuery({ ...projectUsageQuery(id), enabled: hasPods, refetchInterval: hasPods ? 30_000 : false })
   const usage = hasPods && !query.isError ? query.data : undefined
   const actual = {
     cpu: readingValue(usage?.cpu_cores),
@@ -123,7 +123,7 @@ export function ProjectUsage({ data }: { data: KubernetesProjectDetail }) {
       })}
     </section>
     {hasPods && query.isError && <ErrorState error={query.error} retry={() => void query.refetch()} />}
-    <UsageHistory id={namespace} />
+    <UsageHistory id={id} />
     <DevelopmentResources data={data} quotas={<>
       <CardHeader className="p-5">
         <CardTitle><h2>Resource quotas</h2></CardTitle>

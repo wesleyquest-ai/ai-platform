@@ -54,10 +54,24 @@ docker run --rm --entrypoint /bin/bash ai-platform-installer:dev -ec 'ansible-pl
 - preflight, install, node add, access는 SSH 전용입니다. 호스트 키 확인을 강제하며 관리 장비의 전용 SSH 에이전트 소켓만 전달합니다. access는 명시적으로 호출할 때만 관리자 kubeconfig를 사이트 경로에 기록합니다.
 - 나머지 단계는 읽기 전용 GitOps 체크아웃과 kubeconfig를 사용합니다. 서비스 검증은 CA 공개 인증서만 전달합니다. 인증서 발급 단계에서만 CA 키를 읽습니다.
 - 모든 실행에 비루트 UID, 읽기 전용 루트 파일시스템, 임시 /tmp를 사용합니다. 기존 Docker 소켓이나 개인키 파일을 Installer 안에 마운트하지 않습니다. Docker 데몬과 CLI는 같은 Linux 장비에서 실행해야 합니다.
-- 최초 범위는 단일 제어면과 복수 워커, 온라인 설치입니다. 원격 재구축, HA 전환, 폐쇄망 번들, Coder 초기 구축은 포함하지 않습니다. 실서버 적용 전에 전용 시험 환경에서 신규 설치, 재실행, 워커 추가를 확인합니다.
+- 최초 범위는 단일 제어면과 복수 워커, 온라인 설치입니다. 원격 재구축, HA 전환, 폐쇄망 번들은 포함하지 않습니다. 실서버 적용 전에 전용 시험 환경에서 신규 설치, 재실행, 워커 추가를 확인합니다.
 
 ## 설정과 버전
 
 Local에서 `init`은 인벤토리의 첫 두 주석에 GitOps 경로와 선택한 IPv4를 저장합니다. 환경 변수 `PLATFORM_GITOPS`, `PLATFORM_INGRESS_IP`가 우선합니다. DNS로 전환하려면 두 번째 주석의 IP를 지우고 `unset PLATFORM_INGRESS_IP`를 실행합니다. 기존 인벤토리는 계속 환경 변수를 사용합니다.
 
 `version`은 클러스터 접속 없이 Git 태그 또는 커밋과 GitOps의 포털 이미지 태그를 표시합니다. 독립 묶음처럼 Git 이력이 없으면 `unversioned`입니다. 설치 인터페이스가 바뀌면 실행 파일의 `api`와 GitOps의 `clusters/onprem/installer-api`를 함께 변경하고 원격 이미지를 다시 빌드하세요. `status`에는 실제 클러스터 접근 권한이 필요합니다.
+
+## Coder 설치
+
+[설치 검증 안내](../../docs/매뉴얼/설치-검증.md)에 따라 `coder --check`, `coder --prepare`, `coder --deploy`, `coder --activate` 순서로 진행합니다. 준비와 배포는 각각 등록 전 검사를 다시 수행합니다. 두 저장소 모두 해당 단계를 지원하는 버전을 사용하고 원격 설치 이미지는 다시 빌드합니다. 준비 단계에는 사이트 CA 디렉터리, 배포와 활성화 단계에는 공개 CA 인증서만 마운트합니다.
+
+## 선택형 Workspace NFS
+
+`./platform-installer storage --init`으로 관리형 NFS 또는 기존 NAS를 선택한다. 기본 루트는 `/srv/ai-platform`이며 클러스터 ID별로 workspaces, projects, shared를 구분한다. GitOps의 `platform/storage/README.md`에서 경로, 할당량과 내보내기 권한을 확인한다. `storage --render`로 미리 보고 `storage --check`, `storage --install`, `verify storage` 순서로 진행한다. 관리형은 제어면 IP와 마운트 경로·UUID·여유 공간을 감지하고 외부 NAS는 서버와 export 경로를 입력받는다. 프로젝트 목록은 GitOps 정의에서 읽고 설치 후 제어면의 ai-platform-nfs.timer가 포털 카탈로그를 확인해 신규 정적 PV와 PVC를 만든다. 관리형은 해당 디렉터리와 export도 준비한다. NAS의 경로와 권한은 관리자가 준비한다. 설치 성공 시 새 홈용 템플릿 설정만 nfs로 변경한다. 새 템플릿을 등록하면 개인 홈은 삭제 시 정리되고 두 공유 공간은 별도 유지된다. DB와 기존 볼륨은 변경하지 않는다.
+
+## 프로젝트 영구 삭제와 NFS
+
+포털의 영구 삭제에서 관리자가 확인한 Namespace UID, PVC UID와 PV 이름을 저장한다. 워크로드 종료와 삭제 보호 해제 후 제어면이 승인된 Coder NFS 홈과 프로젝트 파일을 정리한다. 전체 공유 데이터는 유지한다. 별도 PVC, 소유권 변경, 진행 중인 마운트나 정리 실패가 확인되면 완료로 처리하지 않는다. Namespace만 삭제하면 프로젝트 공유 폴더는 남지만 Delete 정책인 개인 홈은 삭제될 수 있다. Coder 서버의 Workspace 등록 정보는 별도 관리한다.
+
+업그레이드 시 GitOps와 설치 도구를 함께 갱신하고 NFS 설치를 재실행한 뒤 포털 백엔드와 프론트엔드를 배포한다. 기존 프로젝트나 운영 파일로 삭제를 시험하지 않는다. 절차와 지원 경로는 GitOps의 `platform/storage/README.md`를 확인한다.

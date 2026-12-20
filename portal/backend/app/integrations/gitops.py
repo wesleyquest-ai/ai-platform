@@ -76,11 +76,12 @@ def render(
     policy = yaml.safe_load(generated[paths["policies"]])
     scope, app = yaml.safe_load_all(generated[paths["application"]])
     repo_url = (web_url or f"https://github.com/{repository}") + ".git"
-    destination = {"server": "https://kubernetes.default.svc", "namespace": key}
+    namespace = renderer.development_namespace(key)
+    destination = {"server": "https://kubernetes.default.svc", "namespace": namespace}
     if (
         ns["resources"] != ["../../base/namespace"]
-        or yaml.safe_load(ns["patches"][0]["patch"])[0]["value"] != key
-        or policy["namespace"] != key
+        or yaml.safe_load(ns["patches"][0]["patch"])[0]["value"] != namespace
+        or policy["namespace"] != namespace
         or policy["resources"]
         != ["../../base/policies", "../../base/portal-reader"] + (["../../base/drain"] if phase else [])
         or scope["spec"]["sourceRepos"] != [repo_url]
@@ -92,8 +93,8 @@ def render(
             "targetRevision": "main",
             "path": f"projects/{key}/policies",
         }
-        or app["spec"]["project"] != key + "-policies"
-        or any(doc["metadata"]["name"] != key + "-policies" for doc in (app, scope))
+        or app["spec"]["project"] != namespace + "-policies"
+        or any(doc["metadata"]["name"] != namespace + "-policies" for doc in (app, scope))
     ):
         raise conflict()
     index = yaml.safe_load(files[INDEX])

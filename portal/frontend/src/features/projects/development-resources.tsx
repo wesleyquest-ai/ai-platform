@@ -42,8 +42,8 @@ function priority(pod: KubernetesProjectDetail["pods"][number]) {
 }
 
 export function Pods({data}: {data: KubernetesProjectDetail}) {
-  const query = useQuery({...apiQuery<Readings>(`/projects/${data.namespace}/pod-metrics`),
-    queryKey:["development",data.namespace,"pod-metrics"], enabled:!!data.pods.length, refetchInterval:30000})
+  const query = useQuery({...apiQuery<Readings>(`/projects/${data.id}/pod-metrics`),
+    queryKey:["development",data.id,"pod-metrics"], enabled:!!data.pods.length, refetchInterval:30000})
   if (!data.pods.length) return <EmptyState message="No pods in this namespace." />
   return <>
     {query.isError && <p role="status" className="px-4 py-2 text-sm">Pod measurements are unavailable.</p>}
@@ -78,7 +78,7 @@ export function DevelopmentResources({data, quotas}: {data: KubernetesProjectDet
         </TabsList>
       </div>
       <TabsContent value="quotas" className="min-w-0">{quotas}</TabsContent>
-      <TabsContent value="events"><Inventory id={data.namespace} section="events" /></TabsContent>
+      <TabsContent value="events"><Inventory id={data.id} section="events" /></TabsContent>
     </Tabs>
   </Card>
 }

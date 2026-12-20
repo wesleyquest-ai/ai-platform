@@ -23,6 +23,7 @@ class Confirm(BaseModel):
     previous: catalog.Definition
     uid: str
     stop_workloads: Literal[True]
+    storage: dict[str, dict[str, str]] | None = None
 
 
 async def event(conn, issuer, key, actor, phase, detail=None, revision=None, calls=None):
@@ -46,7 +47,8 @@ async def enqueue(store, key, actor, confirm, settings, projects):
         raise
     except Exception as exc:
         raise HTTPException(503, "Cannot verify namespace and storage.") from exc
-    if report["claims"] or report["uid"] != confirm.uid:
+    approved = report.get("storage", {})
+    if report["claims"] or report["uid"] != confirm.uid or approved != (confirm.storage or {}):
         raise HTTPException(409, "Storage or namespace changed. Refresh before deleting.")
     async with store.pool.connection() as conn:
         await conn.execute("SELECT pg_advisory_xact_lock(61059002)")
@@ -61,9 +63,10 @@ async def enqueue(store, key, actor, confirm, settings, projects):
         await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (key,))
         inserted = await conn.execute(
             """INSERT INTO project_deletions
-            (issuer,project,actor,namespace_uid,definition,phase) VALUES (%s,%s,%s,%s,%s,'freeze')
+            (issuer,project,actor,namespace_uid,definition,phase,storage_approval)
+            VALUES (%s,%s,%s,%s,%s,'freeze',%s)
             RETURNING operation_id""",
-            (store.issuer, key, actor, confirm.uid, Jsonb(confirm.previous.model_dump())),
+            (store.issuer, key, actor, confirm.uid, Jsonb(confirm.previous.model_dump()), Jsonb(approved)),
         )
         await event(
             conn,
@@ -73,7 +76,7 @@ async def enqueue(store, key, actor, confirm, settings, projects):
             "requested",
             ", ".join(
                 f"{kind.replace('_', ' ')} × {count}"
-                for kind, count in report["workloads"].items()
+                for kind, count in {**report["workloads"], "approved PVC": len(approved)}.items()
                 if count
             )
             or "No workloads",

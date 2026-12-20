@@ -26,23 +26,24 @@ from the backend-only `portal-project-writer` Secret. GitHub uses Contents write
 
 Only platform administrators can enqueue deletion. GET `/api/v1/admin/projects/{id}/delete-check` returns workload counts, claims and the Namespace UID. POST `/api/v1/admin/deletions/{id}` requires the original definition as `previous`, exact ID as `confirmation`, `uid` and `stop_workloads: true`. GET `/api/v1/admin/deletions` reports status and recent audit events. POST `/api/v1/admin/deletions/{id}/retry` resumes failed work. Both writes require the portal Origin.
 
-PostgreSQL row locks serialize each step across replicas. The worker waits for GitOps to enforce zero quotas, drains workloads using UID preconditions, releases prune guards and removes the target declarations. It verifies Namespace, Application and AppProject removal before clearing grants. Existing claims block deletion. The backend needs the GitOps v3 observer roles. Follow the project upgrade guide in the GitOps repository before enabling auto-prune.
+PostgreSQL row locks serialize each step across replicas. The worker waits for GitOps to enforce zero quotas, drains workloads using UID preconditions, releases prune guards and removes the target declarations. It verifies Namespace, Application and AppProject removal before clearing grants. Unmanaged claims block deletion. The backend needs the GitOps v3 observer roles. Follow the project upgrade guide in the GitOps repository before enabling auto-prune.
 
-Without a catalog, live project listing and details are enabled for `project-a` and `project-b` by default when using a Kubernetes connection. Set `PORTAL_KUBERNETES_NAMESPACES` to a JSON array to override that list. Grant the backend identity only the `list` verb on pods, resourcequotas, persistentvolumeclaims, events, deployments, statefulsets, daemonsets, jobs and cronjobs in the selected namespaces. Keep the kubeconfig outside the repository.
+With the v4 GitOps catalog, API paths and membership keys use project IDs and Kubernetes lookups use `<id>-dev`. Without a catalog, the namespace list defaults to empty. The following standalone diagnostic uses explicit namespace names as keys. Grant the backend identity only the `list` verb on pods, resourcequotas, persistentvolumeclaims, events, deployments, statefulsets, daemonsets, jobs and cronjobs in the selected namespaces. Keep the kubeconfig outside the repository.
 
 From `portal/backend/`:
 
 ```bash
 export PORTAL_KUBERNETES_MODE=kubeconfig
+export PORTAL_KUBERNETES_NAMESPACES='["project-a-dev","project-b-dev"]'
 export PORTAL_KUBECONFIG=/absolute/path/to/project-reader.kubeconfig
 
-kubectl --kubeconfig "$PORTAL_KUBECONFIG" -n project-a get pods,resourcequota
-kubectl --kubeconfig "$PORTAL_KUBECONFIG" -n project-b get pods,resourcequota
+kubectl --kubeconfig "$PORTAL_KUBECONFIG" -n project-a-dev get pods,resourcequota
+kubectl --kubeconfig "$PORTAL_KUBECONFIG" -n project-b-dev get pods,resourcequota
 uv run uvicorn app.main:app --reload
 ```
 
 In another terminal, start Vite using the [portal README](../README.md). Visit
-`http://127.0.0.1:5173/projects/project-a` or `http://127.0.0.1:5173/projects/project-b` on the development machine. The list displays the configured namespaces, Pod counts, and status. It shows `No workloads` when Kubernetes returns zero Pods, and `Unavailable` if a namespace's Pod list could not be read. A successful detail lookup uses the same Pod status logic.
+`http://127.0.0.1:5173/projects/project-a-dev` or `http://127.0.0.1:5173/projects/project-b-dev` on the development machine. The list displays the configured namespaces, Pod counts, and status. It shows `No workloads` when Kubernetes returns zero Pods, and `Unavailable` if a namespace's Pod list could not be read. A successful detail lookup uses the same Pod status logic.
 
 The detail pages show Pods and CPU and memory ResourceQuota entries. Each quota is shown separately because
 quotas can overlap. The quota table shows Kubernetes quota consumption. Configure Prometheus to show measured
@@ -235,3 +236,9 @@ Roll out the updated GitOps validator and all backend replicas before allowing e
 ### Coder 연결
 
 `PORTAL_CODER_PROJECT_URLS`에 프로젝트별 관리 주소를 설정한다. 같은 프로젝트와 HTTPS 출처로 `PORTAL_CODER_CREATE_URLS`를 지정하면 Development에서 [템플릿 생성 화면](https://coder.com/docs/admin/templates/open-in-coder)을 직접 열 수 있다. 두 값의 예시는 .env.example에 있다. Viewer에게는 두 주소를 제공하지 않는다. SSO 계정과 접근 권한은 Coder에서도 검증한다.
+
+## 프로젝트 영구 삭제와 NFS
+
+포털의 영구 삭제에서 관리자가 확인한 Namespace UID, PVC UID와 PV 이름을 저장한다. 워크로드 종료와 삭제 보호 해제 후 제어면이 승인된 Coder NFS 홈과 프로젝트 파일을 정리한다. 전체 공유 데이터는 유지한다. 별도 PVC, 소유권 변경, 진행 중인 마운트나 정리 실패가 확인되면 완료로 처리하지 않는다. Namespace만 삭제하면 프로젝트 공유 폴더는 남지만 Delete 정책인 개인 홈은 삭제될 수 있다. Coder 서버의 Workspace 등록 정보는 별도 관리한다.
+
+업그레이드 시 GitOps와 설치 도구를 함께 갱신하고 NFS 설치를 재실행한 뒤 포털 백엔드와 프론트엔드를 배포한다. 기존 프로젝트나 운영 파일로 삭제를 시험하지 않는다. 절차와 지원 경로는 GitOps의 `platform/storage/README.md`를 확인한다.

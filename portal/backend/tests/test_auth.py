@@ -186,6 +186,7 @@ def test_overview_uses_memberships_even_for_admins(monkeypatch):
     monkeypatch.setattr(infrastructure, "query_vector", AsyncMock(return_value=samples))
     client = TestClient(
         configured_app(
+            kubernetes_namespaces={"project-a", "project-b"},
             infrastructure_enabled=True,
             prometheus_url="http://prometheus.test",
             kubernetes_mode="in-cluster",

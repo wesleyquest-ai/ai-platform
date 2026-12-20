@@ -118,15 +118,24 @@ async def test_deletion_across_replicas(tmp_path, monkeypatch):
         await store.login("dev", "developer")
         add = db.Edit(action="add", username="developer")
         await store.edit(key, "admin", True, add)
+        approved = {"project-storage": {"uid": str(uuid4()), "pv": key + "-storage"}}
         confirm = deletions.Confirm(
-            confirmation=key, uid="uid", previous=projects[key], stop_workloads=True
+            confirmation=key, uid="uid", previous=projects[key], stop_workloads=True, storage=approved
         )
         monkeypatch.setattr(
-            drain, "preview", lambda *_: {"uid": "uid", "claims": 0, "workloads": {"pod": 2}}
+            drain,
+            "preview",
+            lambda *_: {"uid": "uid", "claims": 0, "workloads": {"pod": 2}, "storage": approved},
         )
         with pytest.raises(HTTPException, match="last project"):
             await deletions.enqueue(store, key, "admin", confirm, settings, {key: projects[key]})
         await deletions.enqueue(store, key, "admin", confirm, settings, projects)
+        async with other.pool.connection() as conn:
+            row = await conn.execute(
+                "SELECT storage_approval FROM project_deletions WHERE issuer=%s AND project=%s",
+                (issuer, key),
+            )
+            assert (await row.fetchone())["storage_approval"] == approved
         with pytest.raises(HTTPException, match="already recorded"):
             await deletions.enqueue(other, key, "admin", confirm, settings, projects)
         assert await other.roles("dev") == {}
@@ -201,3 +210,44 @@ def test_automation_preflight(monkeypatch):
         spec("clusters/onprem/project-policies"),
     ]
     drain.require_automation(Mock())
+
+
+def test_approved_nfs_cleanup(monkeypatch):
+    api = Mock()
+    key = "project-a"
+    uid = "namespace"
+    wid = str(uuid4())
+    claims = []
+    for name, pv in (
+        ("project-storage", key + "-storage"),
+        ("shared-storage", key + "-shared"),
+        ("ws-" + wid, "pvc-" + str(uuid4())),
+    ):
+        meta = SimpleNamespace(
+            name=name,
+            uid=str(uuid4()),
+            annotations={"platform.ai-platform.io/nfs-namespace-uid": uid},
+            labels={"com.coder.workspace.id": wid, "app.kubernetes.io/name": "coder-workspace"},
+        )
+        spec = SimpleNamespace(volume_name=pv, storage_class_name="nfs" if name.startswith("ws-") else "")
+        claims.append(SimpleNamespace(metadata=meta, spec=spec))
+    monkeypatch.setattr(drain, "_pages", lambda *_: iter(claims))
+    blocked, approved = drain.storage_inventory(api, key, uid)
+    assert not blocked and len(approved) == 3
+    assert drain.storage_inventory(api, key, "replacement")[0] == 2
+    claims[-1].metadata.labels = {}
+    assert drain.storage_inventory(api, key, uid)[0] == 1
+    queue = api.read_namespaced_config_map.return_value
+    queue.metadata.resource_version = "v1"
+    queue.data = {}
+    with pytest.raises(HTTPException):
+        drain.cleanup_complete(api, key, uid, approved, {})
+    assert not drain.cleanup_complete(api, key, uid, approved, approved)
+    body = api.patch_namespaced_config_map.call_args.args[2]
+    assert json.loads(body["data"][key]) == {"namespace": uid, "claims": approved}
+    queue.data = body["data"]
+    assert not drain.cleanup_complete(api, key, uid, approved, {})
+    queue.data = {key: "done-" + uid}
+    assert not drain.cleanup_complete(api, key, uid, approved, approved)
+    assert drain.cleanup_complete(api, key, uid, approved, {})
+    api.delete_namespaced_persistent_volume_claim.assert_not_called()

@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
 
-ProjectId = Annotated[str, Field(strict=True, pattern=r"^project-[a-z0-9](?:[a-z0-9-]{0,44}[a-z0-9])?$")]
+ProjectId = Annotated[str, Field(strict=True, pattern=r"^project-[a-z0-9](?:[a-z0-9-]{0,40}[a-z0-9])?$")]
 Quantity = Annotated[int, Field(gt=0, le=2147483647)]
 
 

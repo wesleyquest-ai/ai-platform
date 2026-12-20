@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException
 
 from .. import demo
 from ..integrations import infrastructure, prometheus
+from ..project_renderer import development_namespace
 from ..schemas import (
     Activities,
     InfrastructureDisabled,
@@ -99,9 +100,13 @@ def router(ctx: Context) -> APIRouter:
             visible = {name for name in ids if user is None or user.can_read(name)}
             try:
                 if visible:
-                    resources = await infrastructure.project_resources(
-                        snapshot, visible, settings.prometheus_url
+                    mapping = {
+                        development_namespace(k) if settings.projects_file else k: k for k in visible
+                    }
+                    readings = await infrastructure.project_resources(
+                        snapshot, set(mapping), settings.prometheus_url
                     )
+                    resources = {mapping[ns]: value for ns, value in readings.items()}
                 if user is not None:
                     membership = infrastructure.membership_usage(
                         resources, visible.intersection(user.projects)

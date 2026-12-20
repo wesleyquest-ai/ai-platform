@@ -77,7 +77,9 @@ async def test_usage_endpoint_requires_an_allowed_live_namespace(monkeypatch):
         ("kubeconfig", "other", 404),
         ("kubeconfig", "project-a", 200),
     ]:
-        app = create_app(Settings(_env_file=None, kubernetes_mode=mode))
+        app = create_app(
+            Settings(_env_file=None, kubernetes_namespaces={"project-a"}, kubernetes_mode=mode)
+        )
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             response = await client.get(f"/api/v1/projects/{project}/usage")
         assert response.status_code == expected

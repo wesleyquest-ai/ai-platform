@@ -1,0 +1,80 @@
+---
+- name: Validate the selected workspace storage server before package changes
+  hosts: k3s_servers
+  gather_facts: true
+  become: true
+  any_errors_fatal: true
+  tasks:
+    - name: Check server identity and disk layout
+      when: platform_nfs.backend == 'managed-nfs'
+      block:
+        - name: Require the server address to belong to the control plane
+          ansible.builtin.assert:
+            that: platform_nfs.server in ansible_facts.all_ipv4_addresses
+
+        - name: Check export root, free space and retained project identities
+          ansible.builtin.script:
+            cmd: >-
+              ../roles/storage/files/nfs_layout.py
+              {{ platform_nfs | to_json | quote }} check
+            executable: python3
+          check_mode: false
+          changed_when: false
+
+- name: Prepare NFS clients on all scheduling nodes
+  hosts: k3s_servers:k3s_agents
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  roles:
+    - role: ../roles/storage
+      storage_nfs_client: true
+      storage_local_volume: {}
+      storage_iscsi_client: false
+
+- name: Publish only dedicated exports to the inventoried node IPs
+  hosts: k3s_servers
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  tasks:
+    - name: Configure a managed server
+      when: platform_nfs.backend == 'managed-nfs' and not ansible_check_mode
+      block:
+        - name: Install Ubuntu NFS server
+          ansible.builtin.apt:
+            name: nfs-kernel-server
+            state: present
+            install_recommends: false
+
+        - name: Prepare workspace, project and shared directories
+          ansible.builtin.script:
+            cmd: >-
+              ../roles/storage/files/nfs_layout.py
+              {{ platform_nfs | to_json | quote }} apply
+            executable: python3
+          register: nfs_layout
+          changed_when: nfs_layout.stdout | trim == 'changed'
+
+        - name: Ensure exports directory exists
+          ansible.builtin.file:
+            path: /etc/exports.d
+            state: directory
+
+        - name: Write the cluster export file
+          ansible.builtin.template:
+            src: ../roles/storage/templates/nfs.exports.j2
+            dest: "/etc/exports.d/ai-platform-{{ platform_nfs.cluster }}.exports"
+            mode: '0644'
+            owner: root
+            group: root
+
+        - name: Enable NFS
+          ansible.builtin.systemd_service:
+            name: nfs-kernel-server
+            enabled: true
+            state: started
+
+        - name: Reconcile NFS exports
+          ansible.builtin.command: exportfs -ra
+          changed_when: false

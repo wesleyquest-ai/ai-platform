@@ -14,7 +14,7 @@ ansible-builder create -f execution-environment.yaml -c "$context" --output-file
 tools="$context/_build/tools"
 platform="$context/_build/platform"
 mkdir -p "$tools" "$platform/installer/remote"
-(cd ../.. && tar --exclude=__pycache__ -cf - ansible/playbooks) | tar -xf - -C "$platform"
+(cd ../.. && tar --exclude=__pycache__ -cf - ansible/playbooks ansible/roles/storage) | tar -xf - -C "$platform"
 cp ../run.sh "$platform/installer/"
 cp access.yaml "$platform/installer/remote/"
 (

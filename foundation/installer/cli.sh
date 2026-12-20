@@ -9,7 +9,7 @@ case ${1:-} in
 esac
 case ${1:-help} in
   help|-h|--help)
-    echo 'platform-installer [--local|--remote] init | version | status | preflight | install | node add | access API_HOST | bootstrap | initial-password | repo | projects | identity | sso | portal | coder --check | verify [dns|https|k3s|platform|coder] | tls SERVICE...'
+    echo 'platform-installer [--local|--remote] init | version | status | preflight | install | node add | access API_HOST | bootstrap | initial-password | repo | projects | identity | sso | portal | storage {--init|--render|--check|--install} | coder {--check|--prepare|--deploy|--activate} | verify [dns|https|k3s|platform|coder|storage] | tls SERVICE...'
     echo 'init is local only. Local: use the source checkout and hosts.local.yaml. access is remote only.'
     echo 'Local Ansible: --check, --ask-become-pass (default), or --no-become-pass.'
     echo 'Optional: PLATFORM_INGRESS_IP for either mode. Remote also reads $PLATFORM_SITE/ingress-ip.txt.'
@@ -17,9 +17,22 @@ case ${1:-help} in
   init)
     [[ $mode == local && $# == 1 ]] || { echo 'Use ./platform-installer init in the source checkout' >&2; exit 2; }
     ssh=true ;;
+  storage)
+    [[ $# == 2 ]] || exit 2
+    case $2 in
+      --init|--render|--check|--install) ;;
+      *) echo "Use storage --init, --render, --check or --install" >&2; exit 2 ;;
+    esac
+    ssh=false ;;
   coder)
-    [[ $# == 2 && ${2:-} == --check ]] || { echo 'Use coder --check for the read-only pilot review.' >&2; exit 2; }
-    set -- verify coder-preflight
+    [[ $# == 2 ]] || { echo 'Use coder --check, --prepare, --deploy or --activate.' >&2; exit 2; }
+    case $2 in
+      --check) set -- verify coder-preflight ;;
+      --prepare) set -- coder-prepare ;;
+      --deploy) set -- coder-deploy ;;
+      --activate) set -- coder-activate ;;
+      *) exit 2 ;;
+    esac
     ssh=false ;;
   status|version) [[ $# == 1 ]] || exit 2; ssh=false ;;
   preflight|install|node|access) ssh=true ;;
@@ -81,6 +94,32 @@ if [[ $ssh == false || $1 == install ]]; then
   done
   if [[ $1 == version ]]; then echo 'Compatibility PASS (installer API)'; exit 0; fi
 fi
+select_workspace_storage() {
+  [[ $1 == storage && ${2:-} == --install ]] || return 0
+  python3 - "$cluster/storage.yaml" <<'PYTHON'
+import re
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+old = path.read_text()
+new, count = re.subn(r"(?m)^(  workspace:\n    storageClass: )(local-path|nfs)$", r"\g<1>nfs", old)
+if count != 1:
+    sys.exit("Review storage.workspace.storageClass in storage.yaml before selecting nfs")
+if old != new:
+    with path.with_suffix(".yaml.new").open("x") as stream:
+        stream.write(new)
+    path.with_suffix(".yaml.new").replace(path)
+print("New Coder template registrations use nfs. Existing homes and databases are unchanged.")
+PYTHON
+}
+if [[ $1 == storage && $2 == --render ]]; then
+  script=$cluster/scripts/storage.py
+  if python3 -c 'import yaml' 2>/dev/null; then
+    exec python3 -B "$script" "${2#--}"
+  fi
+  exec uv run --no-project --with PyYAML python -B "$script" "${2#--}"
+fi
 if [[ $mode == local ]]; then
   [[ $1 != access ]] || { echo 'access is remote only. Local uses sudo k3s kubectl.' >&2; exit 2; }
   [[ -f $here/run.sh ]] || { echo 'Local mode requires the ai-platform checkout.' >&2; exit 2; }
@@ -100,11 +139,15 @@ if [[ $mode == local ]]; then
   echo "Local inventory: $PLATFORM_INVENTORY" >&2
   if command -v ansible-playbook >/dev/null && command -v ansible-inventory >/dev/null &&
      python3 -c 'import yaml, ansible, sys; sys.exit(not ansible.__version__.startswith("2.20."))' 2>/dev/null; then
-    exec bash "$here/run.sh" --local "$@"
+    bash "$here/run.sh" --local "$@"
+    select_workspace_storage "$@"
+    exit 0
   fi
   command -v uv >/dev/null || { echo 'Install uv or activate the Ansible 2.20 and PyYAML environment.' >&2; exit 1; }
-  exec uv run --no-project --python 3.12 --with 'ansible-core>=2.20,<2.21' --with PyYAML \
+  uv run --no-project --python 3.12 --with 'ansible-core>=2.20,<2.21' --with PyYAML \
     bash "$here/run.sh" --local "$@"
+  select_workspace_storage "$@"
+  exit 0
 fi
 site=$(realpath "${PLATFORM_SITE:?Set PLATFORM_SITE to the site directory}")
 runtime=${RUNTIME:-docker}
@@ -180,12 +223,25 @@ else
     bootstrap)
       mkdir -p "$site/pki"
       opts+=(--mount "type=bind,src=$site/pki,dst=/pki") ;;
-    identity|portal|tls) opts+=(--mount "type=bind,src=$site/pki/ca,dst=/pki/ca,readonly") ;;
+    storage)
+      if [[ $2 == --init ]]; then
+        staging=$(mktemp -d)
+        trap 'rm -rf -- "$staging"; unlink "$passwd"' EXIT
+        opts+=(--mount "type=bind,src=$staging,dst=/output")
+      fi
+      test -S "${SSH_AUTH_SOCK:?Load your SSH agent}"
+      opts+=(--env SSH_AUTH_SOCK=/agent --mount "type=bind,src=$SSH_AUTH_SOCK,dst=/agent,readonly"
+             --mount "type=bind,src=$site/known_hosts,dst=/site/known_hosts,readonly") ;;
+    identity|portal|coder-prepare|tls) opts+=(--mount "type=bind,src=$site/pki/ca,dst=/pki/ca,readonly") ;;
     projects|repo|initial-password) ;;
-    verify) if [[ ${2:-platform} != k3s ]]; then
+    verify) if [[ ${2:-platform} != k3s && ${2:-platform} != storage ]]; then
         opts+=(--mount "type=bind,src=$site/pki/ca/ca.crt,dst=/pki/ca/ca.crt,readonly")
       fi ;;
-    sso) opts+=(--mount "type=bind,src=$site/pki/ca/ca.crt,dst=/pki/ca/ca.crt,readonly") ;;
+    sso|coder-deploy|coder-activate) opts+=(--mount "type=bind,src=$site/pki/ca/ca.crt,dst=/pki/ca/ca.crt,readonly") ;;
   esac
 fi
 "$runtime" run "${opts[@]}" --entrypoint /bin/bash "$image" /opt/platform/installer/run.sh "$@"
+if [[ $1 == storage && $2 == --init ]]; then
+  (set -C; cat "$staging/nfs.yaml" > "$gitops/clusters/onprem/nfs.yaml")
+fi
+select_workspace_storage "$@"

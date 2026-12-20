@@ -56,10 +56,18 @@ def router(ctx: Context) -> APIRouter:
                 for key in namespaces
                 if key in registry and user and user.admin
             }
+            by_namespace = {
+                project_renderer.development_namespace(key) if key in registry else key: key
+                for key in namespaces
+            }
             result = kubernetes.read_projects(
-                namespaces, settings.kubernetes_mode, settings.kubeconfig, expected
+                set(by_namespace),
+                settings.kubernetes_mode,
+                settings.kubeconfig,
+                {ns: expected[key] for ns, key in by_namespace.items() if key in expected},
             )
             for project in result.items:
+                project.id = by_namespace[project.namespace]
                 if project.id in registry:
                     project.name = registry[project.id].name
                     project.pod_quota = registry[project.id].development.pods
@@ -72,7 +80,13 @@ def router(ctx: Context) -> APIRouter:
         require_project(user, project_id)
         if settings.kubernetes_mode != "demo" and project_id in ctx.project_ids():
             try:
-                detail = kubernetes.read_project(project_id, settings.kubernetes_mode, settings.kubeconfig)
+                namespace = (
+                    project_renderer.development_namespace(project_id)
+                    if settings.projects_file
+                    else project_id
+                )
+                detail = kubernetes.read_project(namespace, settings.kubernetes_mode, settings.kubeconfig)
+                detail.id = project_id
                 definition = ctx.definitions().get(project_id)
                 if definition:
                     detail.name = definition.name
@@ -99,7 +113,7 @@ def router(ctx: Context) -> APIRouter:
         require_project(user, project_id)
         if settings.kubernetes_mode == "demo" or project_id not in ctx.project_ids():
             raise HTTPException(404, "Project usage is not available")
-        return project_id
+        return project_renderer.development_namespace(project_id) if settings.projects_file else project_id
 
     LiveProject = Annotated[str, Depends(readable_project)]
 
