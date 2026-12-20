@@ -72,13 +72,13 @@ Local에서 `init`은 인벤토리의 첫 두 주석에 GitOps 경로와 선택�
 
 관리형은 전용 NFSv4.1 이상 서버를 사용한다. `storage --check`로 각 노드 경로와 방화벽을 검사한다. UFW 정책이 필요하면 `storage --configure-firewall`을 실행하고 다시 검사한다. 직접 관리하는 외부 방화벽은 관리자가 노드별 접근을 검증한 뒤에만 `firewall: external`로 표시한다. `verify storage`는 임시 홈과 프로젝트별 검사 Pod 및 파일을 만들고 정리한다. 프로젝트가 없으면 공유 검사는 건너뛴다. 외부 NAS 사용 시 프로젝트 데이터 정리는 수동이다.
 
- 기본 루트는 `/srv/ai-platform`이며 클러스터 ID별로 workspaces, projects, shared를 구분한다. GitOps의 `platform/storage/README.md`에서 경로, 할당량과 내보내기 권한을 확인한다. `storage --render`로 미리 보고 `storage --check`, `storage --install`, `verify storage` 순서로 진행한다. 관리형은 제어면 IPv4와 마운트 경로·UUID·여유 공간을 확인한다. 프로젝트 목록은 GitOps 정의에서 읽고 설치 후 제어면의 ai-platform-nfs.timer가 포털 카탈로그를 확인해 신규 정적 PV와 PVC를 만든다. 관리형은 해당 디렉터리와 export도 준비한다. NAS의 경로와 권한은 관리자가 준비한다. 설치 성공 시 새 홈용 템플릿 설정만 nfs로 변경한다. 새 템플릿을 등록하면 개인 홈은 삭제 시 정리되고 두 공유 공간은 별도 유지된다. DB와 기존 볼륨은 변경하지 않는다.
+관리형 NFS는 `/srv/ai-platform/<cluster>` 아래 workspaces, projects, shared 세 경로만 내보낸다. 신규 설치는 별도 프로젝트 동기화 서비스를 만들지 않는다. 기존 타이머가 있으면 GitOps의 `platform/storage/README.md` 전환 절차를 먼저 따른다. 프로젝트가 없는 상태에서 `storage --check`, `storage --install`, `verify storage`를 실행한다. 사이트별 `projects/storage.json`을 검토하고 GitOps에 반영하면 Argo CD가 프로젝트별 PVC와 공유 PV를 생성한다. CSI는 개인 홈과 프로젝트 디렉터리를 각각 nfs, nfs-project로 관리한다. DB와 기존 홈은 변경하지 않는다. 노드 추가 시 인벤토리, 방화벽과 내보내기 허용 목록을 다시 확인한다.
 
 ## 프로젝트 영구 삭제와 NFS
 
-포털의 영구 삭제에서 관리자가 확인한 Namespace UID, PVC UID와 PV 이름을 저장한다. 워크로드 종료와 삭제 보호 해제 후 관리형 NFS에서 제어면이 승인된 Coder 홈과 프로젝트 파일을 정리한다. 전체 공유 데이터는 유지한다. 별도 PVC, 소유권 변경, 진행 중인 마운트나 정리 실패가 확인되면 완료로 처리하지 않는다. Namespace만 삭제하면 프로젝트 공유 폴더는 남지만 Delete 정책인 개인 홈은 삭제될 수 있다. Coder 서버의 Workspace 등록 정보는 별도 관리한다.
+포털은 승인된 Namespace UID, PVC UID, PV 이름과 실제 CSI 경로를 확인한다. 워크로드 종료 후 GitOps에서 삭제 보호를 해제하고 Namespace를 정리한다. 관리형 NFS의 개인 홈과 프로젝트 PVC는 Delete이므로 Namespace를 직접 삭제해도 파일이 사라질 수 있다. 전체 공유는 읽기 전용이며 Retain으로 파일을 유지한다. 승인한 PV가 사라져야 완료된다. 외부 NAS 프로젝트는 수동 검토한다.
 
-업그레이드 시 GitOps와 설치 도구를 함께 갱신하고 NFS 설치를 재실행한 뒤 포털 백엔드와 프론트엔드를 배포한다. 기존 프로젝트나 운영 파일로 삭제를 시험하지 않는다. 절차와 지원 경로는 GitOps의 `platform/storage/README.md`를 확인한다.
+기존 정적 프로젝트나 데이터가 있으면 자동 전환을 중단한다. 기존 프로젝트나 운영 파일로 삭제를 시험하지 않는다. 상세 절차는 GitOps의 `platform/storage/README.md`를 확인한다.
 
 스토리지 패키지는 설치 도구의 Python과 시스템 Python 버전이 달라도 사용할 수 있도록 apt-get으로 관리한다. `storage --check`는 각 노드의 로컬 APT 인덱스로 설치를 시뮬레이션한다. 클라이언트는 nfs-common, 제어면은 python3-yaml과 python3-jinja2, 관리형 제어면은 nfs-kernel-server도 검사한다. 인덱스를 갱신하거나 패키지를 설치하지 않는다. 패키지를 찾을 수 없으면 해당 서버의 Ubuntu 저장소 설정과 인덱스를 확인한다. `storage --install`은 누락된 패키지를 설치하며 패키지 제거가 필요한 경우 중단한다.
 

@@ -96,6 +96,11 @@ if [[ $ssh == false || $1 == install ]]; then
 fi
 select_workspace_storage() {
   [[ $1 == storage && ${2:-} == --install ]] || return 0
+  if python3 -c 'import yaml' 2>/dev/null; then
+    python3 -B "$cluster/scripts/storage.py" profile
+  else
+    uv run --no-project --with PyYAML python -B "$cluster/scripts/storage.py" profile
+  fi
   python3 - "$cluster/storage.yaml" <<'PYTHON'
 import re
 import sys

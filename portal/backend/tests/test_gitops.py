@@ -32,7 +32,8 @@ spec:
         gitops.CATALOG: "{}\n",
         gitops.INDEX: "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n",
         "projects/templates/namespace.yaml": """
-resources: [../../base/namespace]
+resources:
+  - ../../base/namespace
 patches:
   - patch: '[{"value": "__NAMESPACE__"}]'
 """,
@@ -46,6 +47,7 @@ patches:
         "projects/templates/application.yaml": """
 metadata: {name: __NAMESPACE__-policies}
 spec:
+  namespaceResourceWhitelist: []
   sourceRepos: [https://github.com/example/gitops.git]
   destinations:
     - {server: https://kubernetes.default.svc, namespace: __NAMESPACE__}
@@ -63,8 +65,14 @@ spec:
 
 
 @pytest.mark.anyio
-async def test_atomic_commit_and_purge(monkeypatch):
+@pytest.mark.parametrize("nfs", [False, True])
+async def test_atomic_commit_and_purge(monkeypatch, nfs):
     files = fixture_files()
+    if nfs:
+        files[gitops.renderer.STORAGE] = json.dumps(
+            dict(server="nas.test", shared="/test/shared", cleanup="managed", projectGi=5, sharedGi=5)
+        )
+    original = files.copy()
     requests = []
     rejected = False
 
@@ -160,10 +168,10 @@ async def test_atomic_commit_and_purge(monkeypatch):
     with pytest.raises(HTTPException) as error:
         await save("create", new=project)
     assert error.value.status_code == 409
-    assert files == fixture_files()
+    assert files == original
     rejected = False
     await save("create", new=project)
-    assert len(requests[-1]["fileChanges"]["additions"]) == 6
+    assert len(requests[-1]["fileChanges"]["additions"]) == (8 if nfs else 6)
     assert yaml.safe_load(files[gitops.INDEX])["resources"] == ["project-c/namespace"]
     changed = project.model_copy(update={"name": "Updated", "description": "예측 모델 개발"})
     await save("update", project, changed)

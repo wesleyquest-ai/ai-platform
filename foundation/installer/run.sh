@@ -140,8 +140,6 @@ case "$command" in
           -f platform/storage/nfs/values.yaml
       fi
       python3 "$scripts/storage.py" install <<< "$config"
-      watch=$(python3 "$scripts/storage.py" watch <<< "$config")
-      (cd "$foundation_dir"; play ansible/playbooks/project-storage.yaml -e "$watch")
       exit 0
     fi
     if [[ $command == status ]]; then set -- status; command=verify; fi

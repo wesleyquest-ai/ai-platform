@@ -68,10 +68,20 @@ def render(
             raise conflict()
     change.validate_against(current)
     templates = {name: files[f"projects/templates/{name}.yaml"] for name in TEMPLATES}
+    profile = json.loads(files[renderer.STORAGE]) if files.get(renderer.STORAGE) else None
+    if profile:
+        templates["storage"] = profile
+        if deleting and profile["cleanup"] != "managed":
+            raise HTTPException(409, "NAS storage requires manual review.")
+    elif any(files.get(path) is not None for path in renderer.storage_paths(key).values()):
+        raise conflict()
     project = current[key] if deleting else change.project
     if project.id != key:
         raise conflict()
-    generated = renderer.manifests(project.model_dump(), templates, phase)
+    try:
+        generated = renderer.manifests(project.model_dump(), templates, phase)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     ns = yaml.safe_load(generated[paths["namespace"]])
     policy = yaml.safe_load(generated[paths["policies"]])
     scope, app = yaml.safe_load_all(generated[paths["application"]])
@@ -79,11 +89,13 @@ def render(
     namespace = renderer.development_namespace(key)
     destination = {"server": "https://kubernetes.default.svc", "namespace": namespace}
     if (
-        ns["resources"] != ["../../base/namespace"]
+        ns["resources"] != ["../../base/namespace"] + (["volumes.yaml"] if profile else [])
         or yaml.safe_load(ns["patches"][0]["patch"])[0]["value"] != namespace
         or policy["namespace"] != namespace
         or policy["resources"]
-        != ["../../base/policies", "../../base/portal-reader"] + (["../../base/drain"] if phase else [])
+        != ["../../base/policies", "../../base/portal-reader"]
+        + (["../../base/drain"] if phase else [])
+        + (["claims.yaml"] if profile else [])
         or scope["spec"]["sourceRepos"] != [repo_url]
         or scope["spec"]["destinations"] != [destination]
         or app["spec"]["destination"] != destination
@@ -247,7 +259,9 @@ async def commit(
                 renderer.DELETED,
                 f"projects/definitions/{key}.yaml",
                 RENDERER,
+                renderer.STORAGE,
                 *renderer.paths(key).values(),
+                *renderer.storage_paths(key).values(),
                 *(f"projects/templates/{name}.yaml" for name in TEMPLATES),
             ]
         )
@@ -292,6 +306,7 @@ async def commit(
                             renderer.marker(key),
                             f"projects/definitions/{key}.yaml",
                             *renderer.paths(key).values(),
+                            *renderer.storage_paths(key).values(),
                         ]
                     )
                 ):

@@ -1,5 +1,5 @@
 # Managed by platform-installer for {{ platform_nfs.cluster }}
 {% set base = platform_nfs.rootPath ~ '/' ~ platform_nfs.cluster %}
-{% for suffix in ['workspaces', 'shared'] + (platform_nfs.projects | map('regex_replace', '^', 'projects/') | list) %}
+{% for suffix in ['workspaces', 'projects', 'shared'] %}
 {{ base }}/{{ suffix }}{% for client in platform_nfs.clients %} {{ client }}({{ 'ro' if suffix == 'shared' else 'rw' }},sync,secure,subtree_check,all_squash,anonuid=1000,anongid=1000,mountpoint={{ platform_nfs.mount }}){% endfor %}{{ '\n' }}
 {% endfor %}

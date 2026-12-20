@@ -1,11 +1,12 @@
 """Project manifests. Edit in ai-platform/portal/backend/app, sync with sync_renderer.py."""
 
 import json
+import re
 
 import yaml
 
 # Bump only when the generated manifest contract changes incompatibly.
-FORMAT_VERSION = "4"
+FORMAT_VERSION = "5"
 FORMAT_PATH = "projects/renderer-version"
 TEMPLATES = ("application", "namespace", "policies")
 INDEX = "projects/kustomization.yaml"
@@ -68,6 +69,100 @@ def hard_limits(project):
     return limits
 
 
+STORAGE = "projects/storage.json"
+LABEL = "platform.ai-platform.io/project"
+
+
+def storage_paths(key):
+    return {
+        "volumes": f"projects/{key}/namespace/volumes.yaml",
+        "claims": f"projects/{key}/policies/claims.yaml",
+    }
+
+
+def storage_objects(key, profile):
+    """Shared directory is never a dynamic volume. NAS mappings are retained."""
+    ns = development_namespace(key)
+    server = profile["server"]
+    if not re.fullmatch(r"[a-z0-9][a-z0-9.-]*", server) or profile["cleanup"] not in ("managed", "manual"):
+        raise ValueError("Review NFS server and cleanup policy")
+    if "exports" in profile and profile["cleanup"] != "manual":
+        raise ValueError("Explicit NAS exports require manual cleanup")
+    labels = {LABEL: key, "app.kubernetes.io/managed-by": "argocd"}
+    for purpose in ("project", "shared"):
+        shared = purpose == "shared"
+        size = profile[purpose + "Gi"]
+        if type(size) is not int or size < 1:
+            raise ValueError("Invalid project storage size")
+        export = profile["shared"] if shared else profile.get("exports", {}).get(key)
+        if shared or "exports" in profile:
+            if not export or not re.fullmatch(r"(/[a-zA-Z0-9_-]+)+", export):
+                raise ValueError("Invalid NFS export for " + key)
+        name = purpose + "-storage"
+        spec = {
+            "storageClassName": "" if export else "nfs-project",
+            "accessModes": ["ReadOnlyMany" if shared else "ReadWriteMany"],
+        }
+        quantity = {"storage": f"{size}Gi"}
+        if export:
+            volume = key + ("-shared" if shared else "-storage")
+            yield {
+                "apiVersion": "v1",
+                "kind": "PersistentVolume",
+                "metadata": {"name": volume, "labels": labels.copy()},
+                "spec": {
+                    **spec,
+                    "capacity": quantity,
+                    "persistentVolumeReclaimPolicy": "Retain",
+                    "claimRef": {"namespace": ns, "name": name},
+                    "mountOptions": ["nfsvers=4.1", "hard"] + (["ro"] if shared else []),
+                    "csi": {
+                        "driver": "nfs.csi.k8s.io",
+                        "readOnly": shared,
+                        "volumeHandle": f"{server}#{export}#{volume}",
+                        "volumeAttributes": {"server": server, "share": export},
+                    },
+                },
+            }
+            spec["volumeName"] = volume
+        yield {
+            "apiVersion": "v1",
+            "kind": "PersistentVolumeClaim",
+            "metadata": {
+                "name": name,
+                "namespace": ns,
+                "labels": labels.copy(),
+                "annotations": {
+                    "argocd.argoproj.io/sync-options": "Prune=false,Delete=false",
+                    "platform.ai-platform.io/cleanup": profile["cleanup"],
+                },
+            },
+            "spec": {**spec, "resources": {"requests": quantity}},
+        }
+
+
+def add_storage(outputs, project, profile):
+    key = project["id"]
+    targets = paths(key)
+    objects = list(storage_objects(key, profile))
+    quota = project.get("storageQuota")
+    if quota and (
+        quota["claims"] < 3 or quota["requestsGi"] < 10 + profile["projectGi"] + profile["sharedGi"]
+    ):
+        raise ValueError("Storage quota must fit both shares and one 10Gi home")
+    for part, kind, target in (
+        ("volumes", "PersistentVolume", "namespace"),
+        ("claims", "PersistentVolumeClaim", "policies"),
+    ):
+        path = storage_paths(key)[part]
+        outputs[path] = yaml.safe_dump_all([o for o in objects if o["kind"] == kind], sort_keys=False)
+        original = outputs[targets[target]]
+        outputs[targets[target]] = original.replace("patches:", f"  - {part}.yaml\npatches:", 1)
+    scope, app = yaml.safe_load_all(outputs[targets["application"]])
+    scope["spec"]["namespaceResourceWhitelist"].append({"group": "", "kind": "PersistentVolumeClaim"})
+    outputs[targets["application"]] = yaml.safe_dump_all([scope, app], sort_keys=False)
+
+
 def manifests(project, templates, phase=None):
     key = project["id"]
     patch = {
@@ -96,6 +191,8 @@ def manifests(project, templates, phase=None):
     outputs[targets["policies"]] += "  - patch: |-\n" + "".join(
         "      " + line + "\n" for line in yaml.safe_dump(patch).splitlines()
     )
+    if templates.get("storage"):
+        add_storage(outputs, project, templates["storage"])
     return outputs
 
 

@@ -174,6 +174,9 @@ echo abc1234""")
             self.cli("coder", "--prepare", "--deploy")
 
     def test_storage_modes(self):
+        scripts = self.domain.parent / "scripts"
+        scripts.mkdir(exist_ok=True)
+        (scripts / "storage.py").write_text("import sys; assert sys.argv[1] == 'profile'")
         settings = self.domain.parent / "storage.yaml"
         settings.write_text("storage:\n  workspace:\n    storageClass: local-path\n  database:\n    storageClass: local-path\n")
         for step in ("--check", "--configure-firewall", "--install"):

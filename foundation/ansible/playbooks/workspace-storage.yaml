@@ -5,6 +5,17 @@
   become: true
   any_errors_fatal: true
   tasks:
+    - name: Check previous project automation
+      ansible.builtin.stat:
+        path: /etc/systemd/system/ai-platform-nfs.timer
+      register: legacy_timer
+    - name: Require the legacy timer to be stopped and disabled before installation
+      ansible.builtin.shell: |
+        test "$(systemctl is-enabled ai-platform-nfs.timer)" = disabled &&
+        test "$(systemctl is-active ai-platform-nfs.timer)" = inactive &&
+        test "$(systemctl is-active ai-platform-nfs.service)" = inactive
+      changed_when: false
+      when: legacy_timer.stat.exists and not ansible_check_mode
     - name: Require an explicit managed firewall action or a matching install mode
       ansible.builtin.assert:
         that:
@@ -145,7 +156,8 @@
     - name: Check or install server storage packages
       ansible.builtin.include_tasks: ../roles/storage/tasks/packages.yaml
       vars:
-        storage_packages: "{{ ['python3-yaml', 'python3-jinja2'] + (['nfs-kernel-server'] if platform_nfs.backend == 'managed-nfs' else []) }}"
+        storage_packages: [nfs-kernel-server]
+      when: platform_nfs.backend == "managed-nfs"
 
     - name: Configure a managed server
       when: platform_nfs.backend == 'managed-nfs' and not ansible_check_mode

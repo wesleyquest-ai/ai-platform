@@ -110,8 +110,7 @@ def inspect(cfg):
         for line in active:
             if line.strip():
                 share = Path(line.split()[0])
-                require(managed.exists() and (share in (root / "shared", root / "workspaces")
-                        or (share.parent == root / "projects" and share.name.startswith("project-"))),
+                require(managed.exists() and share in (root / "shared", root / "workspaces", root / "projects"),
                         "Existing runtime export needs review: " + str(share))
     if listening:
         unpublished = not active and not managed.exists() and not managed.is_symlink()

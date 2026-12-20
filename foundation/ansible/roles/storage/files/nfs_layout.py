@@ -74,14 +74,20 @@ def layout(cfg, apply=False):
         directories[base / "shared" / name] = (0, 0o755)
     # Only the CSI controller needs to create directories under workspaces.
     directories[base / "workspaces"] = (1000, 0o700)
-    for name in cfg["projects"]:
-        directories[base / "projects" / name] = (1000, 0o700)
+    projects = base / "projects"
+    directories[projects] = (1000, 0o700)
+    upgrade = False
     marker = base / ".platform-nfs.json"
     saved = {}
     for path, (uid, mode) in directories.items():
         if not os.path.lexists(str(path)):
             continue
         info = path.lstat()
+        if path == projects and info.st_uid == 0:
+            ensure(stat.S_ISDIR(info.st_mode) and not saved and not any(path.iterdir())
+                   and stat.S_IMODE(info.st_mode) == 0o755, "Review existing project data")
+            upgrade = True
+            uid = 0
         ensure(stat.S_ISDIR(info.st_mode) and info.st_uid == uid and not info.st_mode & 0o022,
                "Review link, ownership or permissions: " + str(path))
         if path == base:
@@ -90,12 +96,7 @@ def layout(cfg, apply=False):
             saved = json.loads(marker.read_text())
         if base in path.parents:
             ensure(not os.path.ismount(str(path)), "Unexpected nested mount: " + str(path))
-        if path.parent == base / "projects":
-            ensure(saved.get(path.name) == cfg["uids"][path.name], "Review retained " + str(path))
-    # Keep retired namespace identities even after their exports disappear.
-    for project, uid in cfg["uids"].items():
-        ensure(saved.get(project, uid) == uid, "Project identity changed: " + project)
-    updated = dict(saved, **cfg["uids"])
+    ensure(saved == {}, "Migrate retained project identities first")
     missing = [p for p in directories if not p.exists()]
     if not apply:
         print("Validated", base, "new directories", len(missing),
@@ -107,10 +108,13 @@ def layout(cfg, apply=False):
         os.chmod(str(path), mode)
         if uid:
             os.chown(str(path), uid, uid)
-    if saved != updated or not marker.exists():
-        with marker.open("w") as stream:
-            json.dump(updated, stream, sort_keys=True)
-    print("changed" if missing or updated != saved else "unchanged")
+    if upgrade:
+        ensure(not any(projects.iterdir()), "Project directory changed")
+        os.chmod(str(projects), 0o700)
+        os.chown(str(projects), 1000, 1000)
+    if not marker.exists():
+        marker.write_text("{}")
+    print("changed" if missing or upgrade else "unchanged")
 
 
 def check_source(cfg):

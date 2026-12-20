@@ -251,3 +251,43 @@ def test_approved_nfs_cleanup(monkeypatch):
     assert not drain.cleanup_complete(api, key, uid, approved, approved)
     assert drain.cleanup_complete(api, key, uid, approved, {})
     api.delete_namespaced_persistent_volume_claim.assert_not_called()
+
+
+def test_dynamic_project_volume_checks(monkeypatch):
+    api = Mock()
+    uid = str(uuid4())
+    volume = "pvc-" + uid
+    claims = {"project-storage": {"uid": uid, "pv": volume}}
+    meta = SimpleNamespace(
+        name="project-storage",
+        uid=uid,
+        annotations={
+            drain.OPTION: "Prune=false,Delete=false",
+            "platform.ai-platform.io/cleanup": "managed",
+        },
+        labels={"platform.ai-platform.io/project": "project-a"},
+    )
+    claim = SimpleNamespace(
+        metadata=meta, spec=SimpleNamespace(volume_name=volume, storage_class_name="nfs-project")
+    )
+    monkeypatch.setattr(drain, "_pages", lambda *_: iter([claim]))
+    assert drain.storage_inventory(api, "project-a", "ns") == (0, claims)
+    meta.annotations["platform.ai-platform.io/cleanup"] = "manual"
+    assert drain.storage_inventory(api, "project-a", "ns")[0] == 1
+    classes = Mock()
+    classes.read_storage_class.return_value.parameters = {"server": "nas.test", "share": "/test/projects"}
+    monkeypatch.setattr(drain.client, "StorageV1Api", lambda *_: classes)
+    pv = api.read_persistent_volume.return_value
+    pv.metadata.deletion_timestamp = None
+    pv.spec.claim_ref = SimpleNamespace(uid=uid, namespace="project-a-dev", name="project-storage")
+    pv.spec.csi.driver = "nfs.csi.k8s.io"
+    pv.spec.csi.volume_handle = f"nas.test#test/projects#project-a-dev/{volume}#{volume}#"
+    pv.spec.persistent_volume_reclaim_policy = "Delete"
+    pv.spec.storage_class_name = "nfs-project"
+    drain.validate_volumes(api, "project-a", claims)
+    pv.spec.csi.volume_handle = "wrong"
+    with pytest.raises(HTTPException):
+        drain.validate_volumes(api, "project-a", claims)
+    assert not drain.volumes_gone(api, claims)
+    api.read_persistent_volume.side_effect = drain.ApiException(status=404)
+    assert drain.volumes_gone(api, claims)

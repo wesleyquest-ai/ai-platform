@@ -19,7 +19,7 @@ class LayoutTests(unittest.TestCase):
         env.filters["regex_replace"] = regex_replace
         template = env.from_string((role / "templates/nfs.exports.j2").read_text())
         lines = [line for line in template.render(platform_nfs=cfg).splitlines() if line.startswith("/")]
-        self.assertEqual(len(lines), 4)
+        self.assertEqual(len(lines), 3)
         for line in lines:
             path, *clients = line.split()
             self.assertTrue(path.startswith("/srv/ai-platform/onprem/"))
