@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 mode=remote
 here=$(cd "$(dirname "$0")" && pwd)
-api=4
+api=5
 case ${1:-} in
   --local|--remote) mode=${1#--}; shift ;;
 esac

@@ -21,7 +21,7 @@ class InstallerTests(unittest.TestCase):
         self.env.pop("PLATFORM_CA_CERT", None)
         self.domain = self.root / "clusters/onprem/domain.txt"
         self.domain.parent.mkdir(parents=True)
-        (self.domain.parent / "installer-api").write_text("4")
+        (self.domain.parent / "installer-api").write_text("5")
         scripts = self.domain.parent / "scripts"
         scripts.mkdir()
         (scripts / "verification").mkdir()

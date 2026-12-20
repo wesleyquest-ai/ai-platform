@@ -1,6 +1,5 @@
 """Bounded drain passes. Only the GitOps controller can delete a Namespace."""
 
-
 from fastapi import HTTPException
 from kubernetes import client
 from kubernetes.client.exceptions import ApiException

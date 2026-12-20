@@ -58,7 +58,7 @@ export function DeleteProject({ project, enabled, close }: {
         </div>)}
     </dl>}
     {!!Object.keys(data?.storage ?? {}).length && <p role="alert" className="text-destructive">
-      All workspace home files and /project files will be permanently deleted. Files in /shared will remain.
+      All files in workspace homes and /project will be permanently deleted. Files in /shared will remain.
     </p>}
     {!!data?.claims && <p role="alert" className="text-destructive">Deletion blocked. Back up and resolve persistent volume claims first.</p>}
     <label className="flex gap-2"><input type="checkbox" required />
