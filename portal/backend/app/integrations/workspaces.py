@@ -88,7 +88,7 @@ def claim_manifest(owner, options):
     }
 
 
-def workloads(home, options, image):
+def workloads(home, options, image, pull_secret=None):
     meta = home.metadata
     labels = {APP: NAME, INSTANCE: meta.name, OWNER: meta.labels[OWNER]}
     metadata = {
@@ -148,6 +148,8 @@ def workloads(home, options, image):
             for k, claim, _ in mounts
         ],
     }
+    if pull_secret:
+        pod["imagePullSecrets"] = [{"name": pull_secret}]
     deployment = {
         "apiVersion": "apps/v1",
         "kind": "Deployment",
@@ -181,12 +183,13 @@ def owned(resource, home):
 
 
 class Workspaces:
-    def __init__(self, api, project, owner, images):
+    def __init__(self, api, project, owner, images, pull_secret=None):
         self.core = api
         self.apps = client.AppsV1Api(api.api_client)
         self.ns = development_namespace(project)
         self.owner = owner
         self.images = images
+        self.pull_secret = pull_secret
 
     def require(self, name):
         home = optional(self.core.read_namespaced_persistent_volume_claim, name, self.ns)
@@ -261,7 +264,7 @@ class Workspaces:
         options = Options.model_validate_json(home.metadata.annotations[SPEC])
         if options.image not in self.images:
             raise HTTPException(409, "Image no longer approved.")
-        service, deploy = workloads(home, options, self.images[options.image])
+        service, deploy = workloads(home, options, self.images[options.image], self.pull_secret)
         live = owned(optional(self.core.read_namespaced_service, name, self.ns), home)
         if not live:
             self.core.create_namespaced_service(self.ns, service, _request_timeout=_TIMEOUT)

@@ -33,6 +33,13 @@ def test_manifest():
     assert w.valid_home(home.metadata)
     service, deploy = w.workloads(home, options, IMAGE)
     pod = deploy["spec"]["template"]["spec"]
+    assert "imagePullSecrets" not in pod
+    _, private = w.workloads(home, options, IMAGE, "workspace-pull")
+    private_spec = private["spec"]["template"]["spec"]
+    assert private_spec["imagePullSecrets"] == [{"name": "workspace-pull"}]
+    assert "workspace-pull" not in json.dumps(private_spec["volumes"])
+    with pytest.raises(ValidationError):
+        w.Options(**OPTS, pull_secret="other")
     assert not pod["automountServiceAccountToken"]
     assert pod["volumes"][0]["persistentVolumeClaim"]["claimName"] == home.metadata.name
     assert pod["volumes"][2]["persistentVolumeClaim"]["readOnly"]

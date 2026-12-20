@@ -14,6 +14,9 @@ class Settings(BaseSettings, OIDCSettings):
     coder_project_urls: dict[str, HttpUrl] = {}
 
     coder_create_urls: dict[str, HttpUrl] = {}
+    workspace_pull_secret: str | None = Field(
+        None, max_length=63, pattern=r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$"
+    )
     workspace_projects: set[str] = set()
     workspace_images: dict[str, str] = {}
     workspace_domain: str | None = Field(None, pattern=r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
