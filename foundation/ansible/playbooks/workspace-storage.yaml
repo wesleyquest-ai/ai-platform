@@ -38,15 +38,14 @@
   become: true
   any_errors_fatal: true
   tasks:
+    - name: Check or install server storage packages
+      ansible.builtin.include_tasks: ../roles/storage/tasks/packages.yaml
+      vars:
+        storage_packages: "{{ ['python3-yaml', 'python3-jinja2'] + (['nfs-kernel-server'] if platform_nfs.backend == 'managed-nfs' else []) }}"
+
     - name: Configure a managed server
       when: platform_nfs.backend == 'managed-nfs' and not ansible_check_mode
       block:
-        - name: Install Ubuntu NFS server
-          ansible.builtin.apt:
-            name: nfs-kernel-server
-            state: present
-            install_recommends: false
-
         - name: Prepare workspace, project and shared directories
           ansible.builtin.script:
             cmd: >-

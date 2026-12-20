@@ -1,0 +1,18 @@
+---
+# The installer Python may not have the system Python's apt bindings.
+- name: Simulate storage package installation against the local APT index
+  ansible.builtin.command:
+    argv: "{{ ['apt-get', '--simulate', '--no-remove', '--no-upgrade', '--no-install-recommends', 'install'] + storage_packages }}"
+  check_mode: false
+  changed_when: false
+  when: ansible_check_mode
+
+- name: Install missing storage packages
+  ansible.builtin.command:
+    argv: "{{ ['apt-get', '--assume-yes', '--no-remove', '--no-upgrade', '--no-install-recommends', 'install'] + storage_packages }}"
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+    LC_ALL: C
+  register: storage_apt
+  changed_when: "'0 upgraded, 0 newly installed, 0 to remove' not in storage_apt.stdout"
+  when: not ansible_check_mode

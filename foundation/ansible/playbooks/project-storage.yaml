@@ -6,11 +6,6 @@
   vars:
     service_dir: /opt/ai-platform/nfs
   tasks:
-    - name: Install the storage reconciliation dependencies
-      ansible.builtin.apt:
-        name: [python3-yaml, python3-jinja2]
-        state: present
-        install_recommends: false
     - name: Prepare private installation directories
       ansible.builtin.file:
         path: "{{ item }}"

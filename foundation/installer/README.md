@@ -75,3 +75,5 @@ Local에서 `init`은 인벤토리의 첫 두 주석에 GitOps 경로와 선택�
 포털의 영구 삭제에서 관리자가 확인한 Namespace UID, PVC UID와 PV 이름을 저장한다. 워크로드 종료와 삭제 보호 해제 후 제어면이 승인된 Coder NFS 홈과 프로젝트 파일을 정리한다. 전체 공유 데이터는 유지한다. 별도 PVC, 소유권 변경, 진행 중인 마운트나 정리 실패가 확인되면 완료로 처리하지 않는다. Namespace만 삭제하면 프로젝트 공유 폴더는 남지만 Delete 정책인 개인 홈은 삭제될 수 있다. Coder 서버의 Workspace 등록 정보는 별도 관리한다.
 
 업그레이드 시 GitOps와 설치 도구를 함께 갱신하고 NFS 설치를 재실행한 뒤 포털 백엔드와 프론트엔드를 배포한다. 기존 프로젝트나 운영 파일로 삭제를 시험하지 않는다. 절차와 지원 경로는 GitOps의 `platform/storage/README.md`를 확인한다.
+
+스토리지 패키지는 설치 도구의 Python과 시스템 Python 버전이 달라도 사용할 수 있도록 apt-get으로 관리한다. `storage --check`는 각 노드의 로컬 APT 인덱스로 설치를 시뮬레이션한다. 클라이언트는 nfs-common, 제어면은 python3-yaml과 python3-jinja2, 관리형 제어면은 nfs-kernel-server도 검사한다. 인덱스를 갱신하거나 패키지를 설치하지 않는다. 패키지를 찾을 수 없으면 해당 서버의 Ubuntu 저장소 설정과 인덱스를 확인한다. `storage --install`은 누락된 패키지를 설치하며 패키지 제거가 필요한 경우 중단한다.

@@ -60,10 +60,9 @@
       when: not storage_destination.stat.exists
 
 - name: Install requested Ubuntu storage clients
-  ansible.builtin.apt:
-    name: "{{ (['nfs-common'] if storage_nfs_client else []) + (['open-iscsi'] if storage_iscsi_client else []) }}"
-    state: present
-    install_recommends: false
+  ansible.builtin.include_tasks: packages.yaml
+  vars:
+    storage_packages: "{{ (['nfs-common'] if storage_nfs_client else []) + (['open-iscsi'] if storage_iscsi_client else []) }}"
   when: storage_nfs_client or storage_iscsi_client
 
 - name: Start iSCSI initiator when requested
