@@ -6,7 +6,7 @@ import re
 import yaml
 
 # Bump only when the generated manifest contract changes incompatibly.
-FORMAT_VERSION = "5"
+FORMAT_VERSION = "6"
 FORMAT_PATH = "projects/renderer-version"
 TEMPLATES = ("application", "namespace", "policies")
 INDEX = "projects/kustomization.yaml"
@@ -69,7 +69,6 @@ def hard_limits(project):
     return limits
 
 
-STORAGE = "projects/storage.json"
 LABEL = "platform.ai-platform.io/project"
 
 

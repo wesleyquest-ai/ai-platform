@@ -15,6 +15,7 @@ from fastapi import HTTPException
 from pydantic import SecretStr
 
 from .. import project_renderer as renderer
+from .. import storage_config
 from ..catalog import Change, Definition, adapter
 from ..pool import Reserve, ReserveChange
 from ..quota import check_minimum, container_defaults
@@ -68,7 +69,12 @@ def render(
             raise conflict()
     change.validate_against(current)
     templates = {name: files[f"projects/templates/{name}.yaml"] for name in TEMPLATES}
-    profile = json.loads(files[renderer.STORAGE]) if files.get(renderer.STORAGE) else None
+    try:
+        profile = storage_config.project_profile(
+            files.get(storage_config.STORAGE), files.get(storage_config.NFS), set(current) | {key}
+        )
+    except (ValueError, TypeError, KeyError, yaml.YAMLError) as exc:
+        raise HTTPException(409, "Check storage.yaml and nfs.yaml in GitOps.") from exc
     if profile:
         templates["storage"] = profile
         if deleting and profile["cleanup"] != "managed":
@@ -259,7 +265,8 @@ async def commit(
                 renderer.DELETED,
                 f"projects/definitions/{key}.yaml",
                 RENDERER,
-                renderer.STORAGE,
+                storage_config.STORAGE,
+                storage_config.NFS,
                 *renderer.paths(key).values(),
                 *renderer.storage_paths(key).values(),
                 *(f"projects/templates/{name}.yaml" for name in TEMPLATES),

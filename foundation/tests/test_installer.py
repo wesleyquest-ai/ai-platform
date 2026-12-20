@@ -21,7 +21,7 @@ class InstallerTests(unittest.TestCase):
         self.env.pop("PLATFORM_CA_CERT", None)
         self.domain = self.root / "clusters/onprem/domain.txt"
         self.domain.parent.mkdir(parents=True)
-        (self.domain.parent / "installer-api").write_text("2")
+        (self.domain.parent / "installer-api").write_text("3")
         scripts = self.domain.parent / "scripts"
         scripts.mkdir()
         (scripts / "verification").mkdir()
@@ -174,9 +174,6 @@ echo abc1234""")
             self.cli("coder", "--prepare", "--deploy")
 
     def test_storage_modes(self):
-        scripts = self.domain.parent / "scripts"
-        scripts.mkdir(exist_ok=True)
-        (scripts / "storage.py").write_text("import sys; assert sys.argv[1] == 'profile'")
         settings = self.domain.parent / "storage.yaml"
         settings.write_text("storage:\n  workspace:\n    storageClass: local-path\n  database:\n    storageClass: local-path\n")
         for step in ("--check", "--configure-firewall", "--install"):

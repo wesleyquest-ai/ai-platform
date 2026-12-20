@@ -7,12 +7,13 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("gitops", type=Path, help="GitOps repository root")
 parser.add_argument("--check", action="store_true")
 args = parser.parse_args()
-source = Path(__file__).parent / "app/project_renderer.py"
-target = args.gitops / "projects/project_renderer.py"
-if not target.with_name("render.py").is_file():
-    parser.error("Expected a GitOps checkout with projects/render.py")
-if args.check:
-    if not target.is_file() or target.read_bytes() != source.read_bytes():
-        raise SystemExit("GitOps renderer is missing or out of date. Run sync_renderer.py without --check.")
-else:
-    target.write_bytes(source.read_bytes())
+for name in ("project_renderer.py", "storage_config.py"):
+    source = Path(__file__).parent / "app" / name
+    target = args.gitops / "projects" / name
+    if not target.with_name("render.py").is_file():
+        parser.error("Expected a GitOps checkout with projects/render.py")
+    if args.check:
+        if not target.is_file() or target.read_bytes() != source.read_bytes():
+            raise SystemExit(f"Sync GitOps {name} with sync_renderer.py.")
+    else:
+        target.write_bytes(source.read_bytes())

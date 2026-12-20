@@ -68,11 +68,11 @@ Local에서 `init`은 인벤토리의 첫 두 주석에 GitOps 경로와 선택�
 
 ## 선택형 Workspace NFS
 
-`./platform-installer storage --init`에서 1은 기존 local-path 유지, 2는 경로 감지(기본), 3은 외부 NFS 직접 입력이다. 1은 설정 파일을 만들지 않고 NFS 설치를 생략한다. 2는 로컬 디스크를 관리형 NFS로 구성하거나 이미 마운트된 NAS의 서버와 원본 경로를 찾는다. 감지한 원본이 바뀌면 설치를 중단한다. 기존 nfs.yaml은 초기화 없이 사용한다.
+`./platform-installer storage --init`에서 1은 기존 local-path 유지, 2는 경로 감지(기본), 3은 외부 NFS 직접 입력이다. 1은 설정 파일을 만들지 않고 NFS 설치를 생략한다. 2는 로컬 디스크를 관리형 NFS로 구성하거나 이미 마운트된 NAS의 서버와 원본 경로를 찾는다. 감지한 원본이 바뀌면 설치를 중단한다. 현재 onprem은 NFS를 사용한다. 같은 사이트에서는 기존 nfs.yaml을 재사용한다. 다른 사이트에서는 전용 GitOps 저장소에서 기존 서버 주소와 디스크 UUID를 교체한다. 로컬 홈만 사용하려면 workspace를 local-path로 지정하고 해당 사이트의 nfs.yaml을 제외한다.
 
 관리형은 전용 NFSv4.1 이상 서버를 사용한다. `storage --check`로 각 노드 경로와 방화벽을 검사한다. UFW 정책이 필요하면 `storage --configure-firewall`을 실행하고 다시 검사한다. 직접 관리하는 외부 방화벽은 관리자가 노드별 접근을 검증한 뒤에만 `firewall: external`로 표시한다. `verify storage`는 임시 홈과 프로젝트별 검사 Pod 및 파일을 만들고 정리한다. 프로젝트가 없으면 공유 검사는 건너뛴다. 외부 NAS 사용 시 프로젝트 데이터 정리는 수동이다.
 
-관리형 NFS는 `/srv/ai-platform/<cluster>` 아래 workspaces, projects, shared 세 경로만 내보낸다. 신규 설치는 별도 프로젝트 동기화 서비스를 만들지 않는다. 기존 타이머가 있으면 GitOps의 `platform/storage/README.md` 전환 절차를 먼저 따른다. 프로젝트가 없는 상태에서 `storage --check`, `storage --install`, `verify storage`를 실행한다. 사이트별 `projects/storage.json`을 검토하고 GitOps에 반영하면 Argo CD가 프로젝트별 PVC와 공유 PV를 생성한다. CSI는 개인 홈과 프로젝트 디렉터리를 각각 nfs-workspace, nfs-project로 관리한다. DB와 기존 홈은 변경하지 않는다. 노드 추가 시 인벤토리, 방화벽과 내보내기 허용 목록을 다시 확인한다.
+관리형 NFS는 `/srv/ai-platform/<cluster>` 아래 workspaces, projects, shared 세 경로만 내보낸다. 신규 설치는 별도 프로젝트 동기화 서비스를 만들지 않는다. 기존 타이머가 있으면 GitOps의 `platform/storage/README.md` 전환 절차를 먼저 따른다. 프로젝트가 없는 상태에서 `storage --check`, `storage --install`, `verify storage`를 실행한다. 비공개 GitOps 저장소의 `clusters/onprem/storage.yaml`과 `clusters/onprem/nfs.yaml`을 함께 검토하고 반영하면 Argo CD가 프로젝트별 PVC와 공유 PV를 생성한다. CSI는 개인 홈과 프로젝트 디렉터리를 각각 nfs-workspace, nfs-project로 관리한다. DB와 기존 홈은 변경하지 않는다. 노드 추가 시 인벤토리, 방화벽과 내보내기 허용 목록을 다시 확인한다.
 
 ## 프로젝트 영구 삭제와 NFS
 
@@ -80,6 +80,6 @@ Local에서 `init`은 인벤토리의 첫 두 주석에 GitOps 경로와 선택�
 
 기존 정적 프로젝트나 데이터가 있으면 자동 전환을 중단한다. 기존 프로젝트나 운영 파일로 삭제를 시험하지 않는다. 상세 절차는 GitOps의 `platform/storage/README.md`를 확인한다.
 
-스토리지 패키지는 설치 도구의 Python과 시스템 Python 버전이 달라도 사용할 수 있도록 apt-get으로 관리한다. `storage --check`는 각 노드의 로컬 APT 인덱스로 설치를 시뮬레이션한다. 클라이언트는 nfs-common, 제어면은 python3-yaml과 python3-jinja2, 관리형 제어면은 nfs-kernel-server도 검사한다. 인덱스를 갱신하거나 패키지를 설치하지 않는다. 패키지를 찾을 수 없으면 해당 서버의 Ubuntu 저장소 설정과 인덱스를 확인한다. `storage --install`은 누락된 패키지를 설치하며 패키지 제거가 필요한 경우 중단한다.
+스토리지 패키지는 설치 도구의 Python과 시스템 Python 버전이 달라도 사용할 수 있도록 apt-get으로 관리한다. `storage --check`는 각 노드의 로컬 APT 인덱스로 설치를 시뮬레이션한다. 클라이언트는 nfs-common, 관리형 제어면은 nfs-kernel-server도 검사한다. 인덱스를 갱신하거나 패키지를 설치하지 않는다. 패키지를 찾을 수 없으면 해당 서버의 Ubuntu 저장소 설정과 인덱스를 확인한다. `storage --install`은 누락된 패키지를 설치하며 패키지 제거가 필요한 경우 중단한다.
 
 관리형 NFS에서 `+4 +4.1`만 표시되고 `-4.0`이 없으면 4.0도 활성화된 상태다. 서버 시작 전에 커널의 버전 설정을 적용하고 시작 후 다시 검사한다. 첫 설치가 이 단계에서 중단되면 `storage --check`로 확인한 뒤 `storage --install`을 다시 실행한다. 기존 플랫폼 서비스와 수신 주소가 일치하고 내보내기 파일과 활성 export가 없을 때만 `RESTART_UNPUBLISHED_NFS`를 표시하고 설치에서 NFS 서버를 재시작한다. 기존 공유가 있으면 자동 재시작하지 않는다. 검사만 실행할 때에는 서비스 상태를 바꾸지 않는다.

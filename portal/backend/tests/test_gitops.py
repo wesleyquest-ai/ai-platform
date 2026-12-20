@@ -18,6 +18,9 @@ def anyio_backend():
 
 def fixture_files():
     return {
+        gitops.storage_config.STORAGE: (
+            "storage: {workspace: {storageClass: local-path}, database: {storageClass: local-path}}"
+        ),
         gitops.RENDERER: gitops.renderer.FORMAT_VERSION + "\n",
         gitops.LIMIT_RANGE: """
 kind: LimitRange
@@ -69,8 +72,20 @@ spec:
 async def test_atomic_commit_and_purge(monkeypatch, nfs):
     files = fixture_files()
     if nfs:
-        files[gitops.renderer.STORAGE] = json.dumps(
-            dict(server="nas.test", shared="/test/shared", cleanup="managed", projectGi=5, sharedGi=5)
+        files[gitops.storage_config.STORAGE] = files[gitops.storage_config.STORAGE].replace(
+            "local-path", "nfs-workspace", 1
+        )
+        files[gitops.storage_config.NFS] = yaml.safe_dump(
+            dict(
+                server="192.0.2.1",
+                rootPath="/test",
+                mount="/",
+                minFreeGi=20,
+                projects="auto",
+                backend="managed-nfs",
+                projectGi=5,
+                sharedGi=5,
+            )
         )
     original = files.copy()
     requests = []
@@ -323,3 +338,41 @@ def test_storage_quota_is_preserved_and_gitops_managed():
     change.project = original
     with pytest.raises(HTTPException, match="Manage storage quotas"):
         change.validate_against({project.id: project})
+
+
+def test_storage_sources():
+    cfg = gitops.storage_config
+    local = fixture_files()[cfg.STORAGE]
+    selected = local.replace("local-path", "nfs-workspace", 1)
+    assert cfg.project_profile(local, None, []) is None
+    with pytest.raises(ValueError):
+        cfg.project_profile(selected, None, [])
+    settings = dict(
+        server="192.0.2.2",
+        rootPath="/srv/team",
+        mount="/",
+        minFreeGi=20,
+        projects="auto",
+        backend="managed-nfs",
+        projectGi=5,
+        sharedGi=8,
+    )
+    assert cfg.project_profile(selected, yaml.safe_dump(settings), []) == dict(
+        server="192.0.2.2", shared="/srv/team/onprem/shared", projectGi=5, sharedGi=8, cleanup="managed"
+    )
+    for change in (dict(password="invalid"), dict(rootPath="/srv/../etc"), dict(projects=[])):
+        with pytest.raises(ValueError):
+            cfg.project_profile(selected, yaml.safe_dump(dict(settings, **change)), [])
+    nas = dict(
+        server="nas.test",
+        backend="external-nfs",
+        rootPath="/exports",
+        projects="auto",
+        exports={"workspaces": "/homes", "shared": "/public", "project-a": "/team"},
+        projectGi=2,
+        sharedGi=3,
+    )
+    result = cfg.project_profile(selected, yaml.safe_dump(nas), ["project-a"])
+    assert result["exports"] == {"project-a": "/team"} and result["cleanup"] == "manual"
+    with pytest.raises(ValueError):
+        cfg.project_profile(selected, yaml.safe_dump(nas), ["project-b"])
