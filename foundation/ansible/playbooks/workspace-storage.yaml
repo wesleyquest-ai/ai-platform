@@ -127,6 +127,9 @@
             content: |
               # Managed by platform-installer
               [Service]
+              {% if item.unit == 'nfs-server' %}
+              ExecStartPre=/bin/sh -ec 'echo "+4 +4.1 -4.0" > /proc/fs/nfsd/versions'
+              {% endif %}
               ExecStart=
               ExecStart={{ item.command }}
           loop:
@@ -161,11 +164,20 @@
             path: /etc/exports.d
             state: directory
 
+        - name: Recheck ownership and absence of exports immediately before recovery
+          ansible.builtin.script:
+            cmd: >-
+              ../roles/storage/files/nfs_network.py {{ platform_nfs | to_json | quote }} install
+            executable: python3
+          register: recovery_check
+          changed_when: false
+          when: "'RESTART_UNPUBLISHED_NFS' in nfs_policy.stdout_lines"
+
         - name: Enable NFS
           ansible.builtin.systemd_service:
             name: nfs-kernel-server
             enabled: true
-            state: started
+            state: "{{ 'restarted' if 'RESTART_UNPUBLISHED_NFS' in (recovery_check.stdout_lines | default([])) else 'started' }}"
 
         - name: Verify live NFS versions and bind address
           ansible.builtin.script:

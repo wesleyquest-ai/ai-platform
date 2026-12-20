@@ -102,15 +102,20 @@ def inspect(cfg):
     listening = output("ss", "-H", "-lntu", "sport", "=", ":2049")
     if listening:
         require(DROP.exists(), "Existing NFS listener on 2049")
-        verify(cfg)
+        require(shutil.which("exportfs"), "Cannot verify active exports")
+    active = []
     if shutil.which("exportfs"):
         root = Path(cfg["rootPath"]) / cfg["cluster"]
-        for line in output("exportfs", "-s").splitlines():
+        active = output("exportfs", "-s").splitlines()
+        for line in active:
             if line.strip():
                 share = Path(line.split()[0])
                 require(managed.exists() and (share in (root / "shared", root / "workspaces")
                         or (share.parent == root / "projects" and share.name.startswith("project-"))),
                         "Existing runtime export needs review: " + str(share))
+    if listening:
+        unpublished = not active and not managed.exists() and not managed.is_symlink()
+        verify(cfg, unpublished=unpublished)
     if shutil.which("rpcinfo"):
         table = output("rpcinfo", "-p", "localhost") if output("ss", "-H", "-lntu", "sport", "=", ":111") else ""
         if any(row.split() and row.split()[0].isdigit() and row.split()[0] != "100000"
@@ -120,13 +125,20 @@ def inspect(cfg):
         print("WARN shared root disk. The free space check is not a filesystem quota.")
 
 
-def verify(cfg):
+def verify(cfg, unpublished=False):
     versions = Path("/proc/fs/nfsd/versions").read_text().split()
-    require("+4.1" in versions and "-4.0" in versions and not {"+2", "+3", "+4.0"}.intersection(versions),
-            "Review active NFS versions: " + " ".join(versions))
     sockets = output("ss", "-H", "-lntu", "sport", "=", ":2049").splitlines()
     require(sockets and all(row.split()[0] == "tcp" and row.split()[4] == cfg["server"] + ":2049"
                             for row in sockets), "Unexpected NFS listeners: " + str(sockets))
+    # Linux omits +4.0 when it is enabled. Only an unpublished first install
+    # with the exact platform override can be restarted to repair this.
+    if unpublished and {"+4", "+4.1", "-3"} <= set(versions) and not {"-4.0", "+2", "+3"}.intersection(versions):
+        command = "ExecStart=/usr/sbin/rpc.nfsd -H " + cfg["server"] + " -N 2 -N 3 -N 4.0 -V 4.1 --no-udp"
+        require(command in DROP.read_text().splitlines(), "Review NFS service ownership before restart")
+        print("RESTART_UNPUBLISHED_NFS")
+        return
+    require("+4.1" in versions and "-4.0" in versions and not {"+2", "+3", "+4.0"}.intersection(versions),
+            "Review active NFS versions: " + " ".join(versions))
     print("NFS server", cfg["server"], " ".join(versions))
 
 

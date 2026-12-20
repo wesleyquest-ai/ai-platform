@@ -64,3 +64,16 @@ class NetworkTests(unittest.TestCase):
             with patch.object(Path, "read_text", return_value="-3 +4 -4.0 +4.1"):
                 with self.assertRaises(ValueError):
                     network.verify(CFG)
+
+    def test_implicit_v40_recovery_only_before_export(self):
+        command = "ExecStart=/usr/sbin/rpc.nfsd -H 10.0.0.1 -N 2 -N 3 -N 4.0 -V 4.1 --no-udp"
+        versions = "-2 -3 +4 +4.1 +4.2"
+        with patch.object(network, "output", return_value="tcp LISTEN 0 64 10.0.0.1:2049 0.0.0.0:*"):
+            with patch.object(Path, "read_text", return_value=versions):
+                with self.assertRaisesRegex(ValueError, "active NFS versions"):
+                    network.verify(CFG)
+                with self.assertRaisesRegex(ValueError, "ownership"):
+                    network.verify(CFG, unpublished=True)
+            with patch.object(Path, "read_text", side_effect=[versions, command]), patch("builtins.print") as msg:
+                network.verify(CFG, unpublished=True)
+                msg.assert_called_once_with("RESTART_UNPUBLISHED_NFS")
