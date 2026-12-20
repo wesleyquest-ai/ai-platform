@@ -143,6 +143,7 @@ def test_ticket_and_revocation(portal):
     assert client.post(target, data=data, follow_redirects=False).status_code == 403
     response = client.post(target, data=data, headers=headers, follow_redirects=False)
     assert response.status_code == 303
+    assert response.headers["location"] == "/?folder=/home/workspace"
     assert "__Host-workspace" in response.cookies
     assert client.post(target, data=data, headers=headers).status_code == 403
     auth.memberships.roles.return_value = {}

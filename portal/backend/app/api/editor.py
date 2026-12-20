@@ -14,7 +14,7 @@ from starlette.routing import Host
 
 from ..auth import SESSION_TTL, RedisStore
 from ..catalog import ProjectId
-from ..integrations.workspaces import identity
+from ..integrations.workspaces import HOME_PATH, identity
 from ..project_renderer import development_namespace
 from .workspaces import ROLES, connect
 
@@ -105,7 +105,9 @@ def install(app: FastAPI, api: APIRouter, ctx):
         if await denial_reason(request, grant):
             raise HTTPException(403)
         response = RedirectResponse(
-            "/", 303, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+            f"/?folder={HOME_PATH}",
+            303,
+            headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
         )
         response.set_cookie(
             COOKIE,

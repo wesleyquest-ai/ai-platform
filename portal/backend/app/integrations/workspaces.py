@@ -18,6 +18,7 @@ INSTANCE = "app.kubernetes.io/instance"
 OWNER = "platform.ai-platform.io/owner"
 SPEC = "platform.ai-platform.io/workspace"
 NAME = "portal-workspace"
+HOME_PATH = "/home/workspace"
 
 
 class Options(BaseModel):
@@ -89,7 +90,6 @@ def claim_manifest(owner, options):
 
 
 def workloads(home, options, image, pull_secret=None):
-    home_path = "/home/workspace"
     meta = home.metadata
     labels = {APP: NAME, INSTANCE: meta.name, OWNER: meta.labels[OWNER]}
     metadata = {
@@ -109,7 +109,7 @@ def workloads(home, options, image, pull_secret=None):
     if options.gpu:
         resources["nvidia.com/gpu"] = str(options.gpu)
     mounts = [
-        ("home", meta.name, home_path),
+        ("home", meta.name, HOME_PATH),
         ("project", "project-storage", "/project"),
         ("shared", "shared-storage", "/shared"),
     ]
@@ -134,7 +134,7 @@ def workloads(home, options, image, pull_secret=None):
                     "0.0.0.0:8080",
                     "--disable-telemetry",
                     "--disable-update-check",
-                    home_path,
+                    HOME_PATH,
                 ],
                 "readinessProbe": {"httpGet": {"path": "/healthz", "port": 8080}},
                 "resources": {"limits": resources, "requests": resources},
