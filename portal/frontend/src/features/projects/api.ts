@@ -16,8 +16,6 @@ export type KubernetesProjectDetail = {
   id: string
   name?: string
   native_workspaces?: boolean
-  coder_url?: string
-  coder_create_url?: string
   demo: false
   namespace: string
   status: KubernetesProjectStatus

@@ -1,4 +1,4 @@
-"""Isolated Coder-free smoke test. No cluster, published ports or host mounts."""
+"""Isolated workspace smoke test. No cluster, published ports or host mounts."""
 
 import json
 import secrets

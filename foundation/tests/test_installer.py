@@ -133,60 +133,6 @@ echo abc1234""")
         self.env["PLATFORM_INGRESS_IP"] = "192.0.2.2"
         self.assertEqual(self.cli("--local", "verify", "dns").strip(), "192.0.2.2")
 
-    def test_coder_check_only(self):
-        args = self.cli("coder", "--check")
-        self.assertIn("verify\ncoder-preflight", args)
-        self.assertNotIn("ca.key", args)
-        self.assertNotIn("SSH_AUTH_SOCK", args)
-        with self.assertRaises(subprocess.CalledProcessError):
-            self.cli("coder")
-
-    def test_local_coder_preflight(self):
-        inv = self.root / "inventory.yaml"
-        inv.write_text(f"# installer-gitops: {self.root}\n# installer-ip: 192.0.2.5\n")
-        self.env.update(PLATFORM_INVENTORY=str(inv))
-        self.stub("uv", 'while [[ $1 != bash ]]; do shift; done; exec "$@"')
-        self.stub("sudo", "exit 0")
-        self.stub("ansible-inventory", """echo '{"_meta":{"hostvars":{"first":{"ansible_connection":"local"}}},
-            "k3s_servers":{"hosts":["first"]}}'""")
-        scripts = self.domain.parent / "scripts"
-        (scripts / "bootstrap.sh").write_text('echo "$@ $PLATFORM_SERVICE_IP"')
-        check = scripts / "verification/verify-platform.py"
-        check.write_text("import sys; print(*sys.argv)")
-        for step in ("prepare", "deploy"):
-            output = self.cli("--local", "coder", "--" + step)
-            self.assertIn("--stage coder-preflight --node first", output)
-            self.assertIn("--local coder-" + step + " 192.0.2.5", output)
-        check.write_text("raise SystemExit(1)")
-        with self.assertRaises(subprocess.CalledProcessError):
-            self.cli("--local", "coder", "--deploy")
-
-    def test_coder_install(self):
-        self.env["PLATFORM_INGRESS_IP"] = "192.0.2.10"
-        for option in ("prepare", "deploy", "activate"):
-            args = self.cli("coder", "--" + option)
-            self.assertIn("coder-" + option, args)
-            self.assertIn("coder.site.example.org", args)
-            self.assertIn("kubeconfig,readonly", args)
-            self.assertNotIn("SSH_AUTH_SOCK", args)
-            self.assertEqual("dst=/pki/ca,readonly" in args, option == "prepare")
-        with self.assertRaises(subprocess.CalledProcessError):
-            self.cli("coder", "--prepare", "--deploy")
-
-    def test_connect(self):
-        values = self.root / "platform/workspace/coder/values-common.yaml"
-        values.parent.mkdir(parents=True)
-        digest = "sha256:" + "a" * 64
-        values.write_text("coder:\n  image:\n    digest: " + digest + "\n")
-        image = "registry.test/team/python@" + digest
-        args = self.cli("coder", "--connect", "project-team", image, "pull-secret")
-        self.assertIn("dst=/opt/coder,readonly", args)
-        self.assertIn("coder-connect\nproject-team\n" + image + "\npull-secret", args)
-        self.assertNotIn("SSH_AUTH_SOCK", args)
-        for key, ref in (("team", image), ("project-team", "cpu:latest")):
-            with self.assertRaises(subprocess.CalledProcessError):
-                self.cli("coder", "--connect", key, ref)
-
     def test_storage_modes(self):
         settings = self.domain.parent / "storage.yaml"
         settings.write_text("storage:\n  workspace:\n    storageClass: local-path\n  database:\n    storageClass: local-path\n")
@@ -226,10 +172,10 @@ echo abc1234""")
         self.assertIn("portal.site.example.org:192.0.2.1", self.cli("bootstrap"))
         self.env["PLATFORM_INGRESS_IP"] = "192.0.2.2"
         self.assertNotIn("--add-host", self.cli("preflight"))
-        for stage in ("dns", "https", "platform", "coder"):
+        for stage in ("dns", "https", "platform"):
             args = self.cli("verify", stage)
-            self.assertEqual(args.count("--add-host"), 6)
-            for service in ("argocd", "grafana", "auth", "auth-admin", "portal", "coder"):
+            self.assertEqual(args.count("--add-host"), 5)
+            for service in ("argocd", "grafana", "auth", "auth-admin", "portal"):
                 self.assertIn(service + ".site.example.org:192.0.2.2", args)
             if stage in ("dns", "https"):
                 for private in ("inventory.yaml", "kubeconfig", "ca.key", "SSH_AUTH_SOCK"):

@@ -227,7 +227,7 @@ def test_legacy_storage_blocks_deletion(monkeypatch):
             name=name,
             uid=str(uuid4()),
             annotations={"platform.ai-platform.io/nfs-namespace-uid": uid},
-            labels={"com.coder.workspace.id": wid, "app.kubernetes.io/name": "coder-workspace"},
+            labels={"app.kubernetes.io/name": "unknown-workspace"},
         )
         spec = SimpleNamespace(volume_name=pv, storage_class_name="nfs" if name.startswith("ws-") else "")
         claims.append(SimpleNamespace(metadata=meta, spec=spec))

@@ -15,7 +15,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { overviewUsageQuery } from "../overview/api"
 import { metrics } from "../infrastructure/utilization"
-import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { PageHeading } from "@/components/common/page-heading"
 import { StatusBadge } from "@/components/common/status-badge"
@@ -161,21 +160,16 @@ function Production() {
 function Development({ data, restricted }: { data: KubernetesProjectDetail; restricted:boolean }) {
   return <>
     {data.native_workspaces && data.id && <Workspaces key={data.id} project={data.id} />}
-    {(!data.native_workspaces || data.coder_url) &&
+    {!data.native_workspaces &&
     <Card className="flex-row flex-wrap items-center gap-3 p-5 shadow-none">
       <span className="rounded-lg bg-muted p-2.5"><SquareTerminal className="size-5" aria-hidden /></span>
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <CardTitle><h2>Workspaces</h2></CardTitle>
-          {!data.coder_url && <Badge variant="secondary">{restricted?"Access restricted":"Not configured"}</Badge>}
+          <Badge variant="secondary">{restricted?"Access restricted":"Not configured"}</Badge>
         </div>
-        <CardDescription>{data.coder_url ? "Manage development environments in Coder." : restricted?"Workspace access requires the developer or owner role.":"Coder is not connected to this project."}</CardDescription>
+        <CardDescription>{restricted?"Workspace access requires the developer or owner role.":"Workspaces are not enabled for this project."}</CardDescription>
       </div>
-      {data.coder_create_url && <Button size="sm" asChild>
-        <a href={data.coder_create_url} target="_blank" rel="noreferrer">Create workspace <ArrowRight /></a>
-      </Button>}
-      {data.coder_url && <a className="inline-flex items-center gap-2 text-sm font-medium underline"
-        href={data.coder_url} target="_blank" rel="noreferrer">Open Coder <ArrowRight className="size-4" /></a>}
     </Card>}
 
   </>

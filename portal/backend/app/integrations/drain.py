@@ -1,6 +1,5 @@
 """Bounded drain passes. Only the GitOps controller can delete a Namespace."""
 
-import re
 
 from fastapi import HTTPException
 from kubernetes import client
@@ -148,7 +147,6 @@ def storage_inventory(api, key, uid):
             blocked += 1
             continue
         labels = meta.labels or {}
-        wid = labels.get("com.coder.workspace.id", "")
         if meta.name in ("project-storage", "shared-storage"):
             shared = meta.name == "shared-storage"
             valid = (
@@ -159,14 +157,7 @@ def storage_inventory(api, key, uid):
                 and claim.spec.volume_name == (key + "-shared" if shared else "pvc-" + str(meta.uid))
             )
         else:
-            valid = claim.spec.storage_class_name == "nfs-workspace" and (
-                valid_home(meta)
-                or (
-                    labels.get("app.kubernetes.io/name") == "coder-workspace"
-                    and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", wid)
-                    and meta.name == "ws-" + wid
-                )
-            )
+            valid = claim.spec.storage_class_name == "nfs-workspace" and valid_home(meta)
         if valid and meta.uid and claim.spec.volume_name:
             managed[meta.name] = {"uid": meta.uid, "pv": claim.spec.volume_name}
         else:

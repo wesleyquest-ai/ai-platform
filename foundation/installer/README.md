@@ -62,12 +62,6 @@ Local에서 `init`은 인벤토리의 첫 두 주석에 GitOps 경로와 선택�
 
 `version`은 클러스터 접속 없이 Git 태그 또는 커밋과 GitOps의 포털 이미지 태그를 표시합니다. 독립 묶음처럼 Git 이력이 없으면 `unversioned`입니다. 설치 인터페이스가 바뀌면 실행 파일의 `api`와 GitOps의 `clusters/onprem/installer-api`를 함께 변경하고 원격 이미지를 다시 빌드하세요. `status`에는 실제 클러스터 접근 권한이 필요합니다.
 
-## Coder 설치
-
-[설치 검증 안내](../../docs/매뉴얼/설치-검증.md)에 따라 `coder --check`, `coder --prepare`, `coder --deploy`, `coder --activate` 순서로 진행합니다. 준비와 배포는 각각 등록 전 검사를 다시 수행합니다. 두 저장소 모두 해당 단계를 지원하는 버전을 사용하고 원격 설치 이미지는 다시 빌드합니다. 준비 단계에는 사이트 CA 디렉터리, 배포와 활성화 단계에는 공개 CA 인증서만 마운트합니다.
-
-프로젝트를 생성한 후 `./platform-installer coder --connect PROJECT IMAGE@sha256:DIGEST [PULL_SECRET]`으로 한 팀의 개발 Namespace와 CPU 템플릿을 연결합니다. 관리 장비에 Docker가 필요합니다. [프로젝트 연결](../../docs/architecture/워크스페이스.md#프로젝트-연결)을 참고합니다.
-
 ## 선택형 Workspace NFS
 
 `./platform-installer storage --init`에서 1은 기존 local-path 유지, 2는 경로 감지(기본), 3은 외부 NFS 직접 입력이다. 1은 설정 파일을 만들지 않고 NFS 설치를 생략한다. 2는 로컬 디스크를 관리형 NFS로 구성하거나 이미 마운트된 NAS의 서버와 원본 경로를 찾는다. 감지한 원본이 바뀌면 설치를 중단한다. 현재 onprem은 NFS를 사용한다. 같은 사이트에서는 기존 nfs.yaml을 재사용한다. 다른 사이트에서는 전용 GitOps 저장소에서 기존 서버 주소와 디스크 UUID를 교체한다. 로컬 홈만 사용하려면 workspace를 local-path로 지정하고 해당 사이트의 nfs.yaml을 제외한다.

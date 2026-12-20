@@ -13,5 +13,5 @@
 
 - 기존 단일 서버에서 기본 서비스의 `PASS platform`을 확인했습니다.
 - 신규 서버 설치, 원격 전체 설치, 실제 워커 추가는 별도 장비에서 검증해야 합니다.
-- Coder는 선택 구성입니다. 기본 검사와 별도로 `./platform-installer verify coder`를 실행하세요.
+- [Portal 개인 개발환경](architecture/워크스페이스.md)
 - DataOps, MLOps, LLMOps는 향후 개발 대상입니다.

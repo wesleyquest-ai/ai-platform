@@ -552,20 +552,26 @@ def test_quota_reduction(tmp_path, monkeypatch, field, used, minimum):
     post.assert_awaited_once()
 
 
-def test_project_coder_access(tmp_path, monkeypatch):
+def test_project_workspace_access(tmp_path, monkeypatch):
     from app.schemas import KubernetesProjectDetail
 
     path = tmp_path / "projects.json"
     import json
 
     path.write_text(json.dumps({"project-a": catalog_project("project-a")}))
-    link = "https://coder.example.test/templates/project-a"
     app = configured_app(
         projects_file=path,
         kubernetes_mode="in-cluster",
-        coder_project_urls={"project-a": link},
-        coder_create_urls={"project-a": link + "/workspace"},
+        workspace_projects={"project-a"},
+        workspace_images={"python": "example.test/image@sha256:" + "a" * 64},
+        workspace_domain="ws.example.test",
+        session_redis_url="redis://localhost",
+        database_url="postgresql://localhost/demo",
     )
+    from app.auth import ExpiringStore
+
+    app.state.authentication.sessions = ExpiringStore(60, 4)
+    app.state.authentication.memberships = Mock(roles=AsyncMock())
     client = TestClient(app, base_url=ORIGIN)
     monkeypatch.setattr(
         kubernetes,
@@ -580,19 +586,10 @@ def test_project_coder_access(tmp_path, monkeypatch):
     assert client.get(f"{API}/projects/project-a").status_code == 403
     sign_in(client, roles={"project-a": "viewer"})
     viewer = client.get(f"{API}/projects/project-a").json()
-    assert not viewer.get("coder_url") and not viewer.get("coder_create_url")
+    assert not viewer.get("native_workspaces")
     sign_in(client, roles={"project-a": "developer"})
     detail = client.get(f"{API}/projects/project-a").json()
-    assert detail["coder_url"] == link
-    assert detail["coder_create_url"] == link + "/workspace"
-    with pytest.raises(ValidationError):
-        Settings(
-            _env_file=None,
-            coder_project_urls={"project-a": link},
-            coder_create_urls={"project-a": "https://other.example.test/workspace"},
-        )
-    with pytest.raises(ValidationError):
-        Settings(_env_file=None, coder_project_urls={"project-a": link + "?token=secret"})
+    assert detail["native_workspaces"]
 
 
 @pytest.mark.parametrize("previous", [None, {"requestsGi": 120, "claims": 5}])

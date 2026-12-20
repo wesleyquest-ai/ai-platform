@@ -1,4 +1,4 @@
-# Coder 없이 두 사용자 개발환경 검증
+# 두 사용자 개발환경 검증
 
 저장소 루트에서 Python 3.9 이상과 Docker를 사용해 실행한다.
 
@@ -25,7 +25,6 @@ Traefik의 [ForwardAuth](https://doc.traefik.io/traefik/reference/routing-config
   Kubernetes API를 통해 다른 사용자의 PVC를 연결하거나 컨테이너에 접속할 수 없는지 확인한다.
 - 실제 NFS CSI에서 재배치 후 홈 보존과 삭제 후 개인 디렉터리 정리를 확인한다.
   프로젝트와 공용 파일은 유지되어야 한다.
-- 기존 Portal 삭제 로직의 Coder 전용 레이블 검사를 검토하고 테스트 프로젝트 삭제까지 확인한다.
 
 이 시험은 IDE, SSH, Portal API 또는 클러스터에 변경을 적용하지 않는다.
 

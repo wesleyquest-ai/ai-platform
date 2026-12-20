@@ -96,10 +96,6 @@ case "$command" in
       export PLATFORM_CA=/pki/ca
       kubectl --request-timeout=15s get node "${names[0]}"
     fi
-    if [[ $command == coder-connect ]]; then
-      python3 clusters/onprem/scripts/render-delivery.py --check
-      exec python3 clusters/onprem/scripts/workspace/connect-project.py "$@"
-    fi
     if [[ $command == verify && ${1:-} == storage ]]; then
       [[ $# == 1 ]] || exit 2
       exec python3 clusters/onprem/scripts/storage.py verify
@@ -147,18 +143,12 @@ case "$command" in
       exit 0
     fi
     if [[ $command == status ]]; then set -- status; command=verify; fi
-    if [[ $command == verify || $command == coder-prepare || $command == coder-deploy ]]; then
+    if [[ $command == verify ]]; then
       flags=()
       for name in "${names[@]}"; do flags+=(--node "$name"); done
-    fi
-    if [[ $command == coder-prepare || $command == coder-deploy ]]; then
-      python3 clusters/onprem/scripts/verification/verify-platform.py --ca "$PLATFORM_CA/ca.crt" \
-        --stage coder-preflight "${flags[@]}"
-    fi
-    if [[ $command == verify ]]; then
       stage=platform
       if [[ $# -gt 0 && $1 != --* ]]; then stage=$1; shift; fi
-      case $stage in status|k3s|platform|coder|coder-preflight) ;; *) exit 2 ;; esac
+      case $stage in status|k3s|platform) ;; *) exit 2 ;; esac
       if [[ $# -gt 0 ]]; then [[ $# == 2 && $1 == --revision && $stage != k3s ]] || exit 2; fi
       exec python3 clusters/onprem/scripts/verification/verify-platform.py --ca "${PLATFORM_CA_CERT:-$PLATFORM_CA/ca.crt}" --stage "$stage" "${flags[@]}" "$@"
     fi

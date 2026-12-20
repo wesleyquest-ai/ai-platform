@@ -132,7 +132,7 @@ Set all four OIDC variables from [the environment template](.env.example) to req
 | Principal | Access |
 | --- | --- |
 | Viewer | Assigned project details and usage |
-| Developer | Viewer access and the configured Coder link |
+| Developer | Viewer access and personal workspaces in enabled projects |
 | Owner | Developer access and management of developers and viewers |
 | `/platform-admin` | All configured projects and detailed Infrastructure metrics |
 | Any signed-in user | Cluster totals and combined shared platform service usage |
@@ -203,11 +203,6 @@ incompatible format changes. A missing or unsupported version returns HTTP 409 o
 project writes. Source comments and compatible refactors do not block writes.
 The API never runs remote Python.
 
-## Coder
-
-Configure `PORTAL_CODER_PROJECT_URLS` with a JSON map of project IDs to HTTPS Coder links.
-Only authenticated project readers receive their link. Coder controls access and provisioning.
-
 ## Project activity
 
 Deploy the backend first. Startup applies `003_operations.sql` under the existing migration lock. Previous deletion records get stable operation IDs. Create and update tracking begins with this release. Keep the existing portal database and volume.
@@ -233,12 +228,8 @@ Roll out the updated GitOps validator and all backend replicas before allowing e
 
 `GET /api/v1/overview/history?window=1h` uses the overview viewer policy and requires live infrastructure metrics and Prometheus. It returns aggregate container CPU in cores and memory working set in bytes across nodes, with Unix timestamps in seconds. It exposes no namespace or node labels. Windows 1h, 6h, 24h and 7d use steps of 60, 300, 900 and 3600 seconds respectively. Missing samples are null. Project history remains scoped to an authorized project.
 
-### Coder 연결
-
-`PORTAL_CODER_PROJECT_URLS`에 프로젝트별 관리 주소를 설정한다. 같은 프로젝트와 HTTPS 출처로 `PORTAL_CODER_CREATE_URLS`를 지정하면 Development에서 [템플릿 생성 화면](https://coder.com/docs/admin/templates/open-in-coder)을 직접 열 수 있다. 두 값의 예시는 .env.example에 있다. Viewer에게는 두 주소를 제공하지 않는다. SSO 계정과 접근 권한은 Coder에서도 검증한다.
-
 ## 프로젝트 영구 삭제와 NFS
 
-포털의 영구 삭제에서 관리자가 확인한 Namespace UID, PVC UID와 PV 이름을 저장한다. 워크로드 종료와 삭제 보호 해제 후 제어면이 승인된 Coder NFS 홈과 프로젝트 파일을 정리한다. 전체 공유 데이터는 유지한다. 별도 PVC, 소유권 변경, 진행 중인 마운트나 정리 실패가 확인되면 완료로 처리하지 않는다. Namespace만 삭제하면 프로젝트 공유 폴더는 남지만 Delete 정책인 개인 홈은 삭제될 수 있다. Coder 서버의 Workspace 등록 정보는 별도 관리한다.
+포털의 영구 삭제에서 관리자가 확인한 Namespace UID, PVC UID와 PV 이름을 저장한다. 워크로드 종료와 삭제 보호 해제 후 제어면이 승인된 NFS 홈과 프로젝트 파일을 정리한다. 전체 공유 데이터는 유지한다. 별도 PVC, 소유권 변경, 진행 중인 마운트나 정리 실패가 확인되면 완료로 처리하지 않는다. Namespace만 삭제하면 프로젝트 공유 폴더는 남지만 Delete 정책인 개인 홈은 삭제될 수 있다.
 
 업그레이드 시 GitOps와 설치 도구를 함께 갱신하고 NFS 설치를 재실행한 뒤 포털 백엔드와 프론트엔드를 배포한다. 기존 프로젝트나 운영 파일로 삭제를 시험하지 않는다. 절차와 지원 경로는 GitOps의 `platform/storage/README.md`를 확인한다.

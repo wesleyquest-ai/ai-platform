@@ -129,7 +129,7 @@ uv run pytest
 
 The two Docker images can be deployed independently. For a future Kubernetes deployment, configure the Nginx upstream to point to the FastAPI Service and manage the deployment from the separate GitOps repository.
 
-Live workspace operations, Coder, and application deployment are future work. See [frontend notes](frontend/README.md) and [backend settings](backend/README.md).
+Portal manages personal workspaces in explicitly enabled development namespaces.
 
 Platform admins use `/projects/new` to review a development project before committing it. Open `/projects/{id}/settings` for General, Resources and Danger zone. The resource editor checks the GitOps LimitRange and current Kubernetes quota usage. Changes require the matching backend version.
 

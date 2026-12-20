@@ -9,7 +9,7 @@ case ${1:-} in
 esac
 case ${1:-help} in
   help|-h|--help)
-    echo 'platform-installer [--local|--remote] init | version | status | preflight | install | node add | access API_HOST | bootstrap | initial-password | repo | projects | identity | sso | portal | storage {--init|--render|--check|--configure-firewall|--install} | coder {--check|--prepare|--deploy|--activate|--connect PROJECT IMAGE@sha256:DIGEST [PULL_SECRET]} | verify [dns|https|k3s|platform|coder|storage] | tls SERVICE...'
+    echo 'platform-installer [--local|--remote] init | version | status | preflight | install | node add | access API_HOST | bootstrap | initial-password | repo | projects | identity | sso | portal | storage {--init|--render|--check|--configure-firewall|--install} | verify [dns|https|k3s|platform|storage] | tls SERVICE...'
     echo 'init is local only. Local: use the source checkout and hosts.local.yaml. access is remote only.'
     echo 'Local Ansible: --check, --ask-become-pass (default), or --no-become-pass.'
     echo 'Optional: PLATFORM_INGRESS_IP for either mode. Remote also reads $PLATFORM_SITE/ingress-ip.txt.'
@@ -22,22 +22,6 @@ case ${1:-help} in
     case $2 in
       --init|--render|--check|--configure-firewall|--install) ;;
       *) echo "Use storage --init, --render, --check, --configure-firewall or --install" >&2; exit 2 ;;
-    esac
-    ssh=false ;;
-  coder)
-    if [[ ${2:-} == --connect ]]; then
-      [[ $# == 4 || $# == 5 ]] && [[ $3 =~ ^project-[a-z0-9-]+$ && $4 =~ ^[a-z0-9][a-z0-9._:/-]*@sha256:[0-9a-f]{64}$ ]] ||
-        { echo 'Use coder --connect PROJECT IMAGE@sha256:DIGEST [PULL_SECRET]' >&2; exit 2; }
-    else
-      [[ $# == 2 ]] || exit 2
-    fi
-    case $2 in
-      --connect) shift 2; set -- coder-connect "$@" ;;
-      --check) set -- verify coder-preflight ;;
-      --prepare) set -- coder-prepare ;;
-      --deploy) set -- coder-deploy ;;
-      --activate) set -- coder-activate ;;
-      *) exit 2 ;;
     esac
     ssh=false ;;
   status|version) [[ $# == 1 ]] || exit 2; ssh=false ;;
@@ -100,17 +84,6 @@ if [[ $ssh == false || $1 == install ]]; then
   done
   if [[ $1 == version ]]; then echo 'Compatibility PASS (installer API)'; exit 0; fi
 fi
-if [[ $1 == coder-connect ]]; then
-  # Use the server's pinned CLI without installing it or persisting credentials.
-  digest=$(awk '$1=="digest:" {print $2; exit}' "$PLATFORM_GITOPS/platform/workspace/coder/values-common.yaml")
-  [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'Missing Coder image digest' >&2; exit 1; }
-  coder_dir=$(mktemp -d)
-  trap 'rm -f -- "$coder_dir/coder"; rmdir "$coder_dir"' EXIT
-  "${RUNTIME:-docker}" run --rm --network none --entrypoint /bin/cat \
-    "ghcr.io/coder/coder@$digest" /opt/coder > "$coder_dir/coder"
-  chmod 700 "$coder_dir/coder"
-  export PLATFORM_CODER_CLI="$coder_dir/coder"
-fi
 select_workspace_storage() {
   [[ $1 == storage && ${2:-} == --install ]] || return 0
   python3 - "$cluster/storage.yaml" <<'PYTHON'
@@ -127,7 +100,7 @@ if old != new:
     with path.with_suffix(".yaml.new").open("x") as stream:
         stream.write(new)
     path.with_suffix(".yaml.new").replace(path)
-print("New Coder template registrations use nfs-workspace. Existing homes and databases are unchanged.")
+print("Workspace storage set to nfs-workspace.")
 PYTHON
 }
 if [[ $1 == storage && $2 == --render ]]; then
@@ -172,7 +145,7 @@ uid=$(id -u)
 gid=$(id -g)
 if (( uid == 0 )); then echo 'Run as a non-root management user' >&2; exit 1; fi
 passwd=$(mktemp)
-trap 'unlink "$passwd"; if [[ -n ${coder_dir:-} && $1 == coder-connect ]]; then rm -f -- "$coder_dir/coder"; rmdir "$coder_dir"; fi' EXIT
+trap 'unlink "$passwd"' EXIT
 printf 'root:x:0:0:root:/root:/bin/bash\ninstaller:x:%s:%s::/tmp/home:/bin/bash\n' "$uid" "$gid" > "$passwd"
 opts=(--rm -i --read-only --cap-drop ALL --security-opt no-new-privileges
       --tmpfs /tmp:rw,nosuid,nodev,mode=1777 --user "$uid:$gid" --env HOME=/tmp/home
@@ -207,7 +180,7 @@ service_hosts() {
   for label in "${labels[@]}"; do
     [[ $label =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || { echo 'Invalid domain.txt' >&2; exit 2; }
   done
-  for service in argocd grafana auth auth-admin portal coder; do
+  for service in argocd grafana auth auth-admin portal; do
     opts+=(--add-host "$service.$zone:$ip")
   done
   echo "Installer service mapping: $zone -> $ip (container only)" >&2
@@ -249,13 +222,12 @@ else
       test -S "${SSH_AUTH_SOCK:?Load your SSH agent}"
       opts+=(--env SSH_AUTH_SOCK=/agent --mount "type=bind,src=$SSH_AUTH_SOCK,dst=/agent,readonly"
              --mount "type=bind,src=$site/known_hosts,dst=/site/known_hosts,readonly") ;;
-    identity|portal|coder-prepare|tls) opts+=(--mount "type=bind,src=$site/pki/ca,dst=/pki/ca,readonly") ;;
+    identity|portal|tls) opts+=(--mount "type=bind,src=$site/pki/ca,dst=/pki/ca,readonly") ;;
     projects|repo|initial-password) ;;
     verify) if [[ ${2:-platform} != k3s && ${2:-platform} != storage ]]; then
         opts+=(--mount "type=bind,src=$site/pki/ca/ca.crt,dst=/pki/ca/ca.crt,readonly")
       fi ;;
-    coder-connect) opts+=(--mount "type=bind,src=$PLATFORM_CODER_CLI,dst=/opt/coder,readonly" --env PLATFORM_CODER_CLI=/opt/coder) ;;
-    sso|coder-deploy|coder-activate) opts+=(--mount "type=bind,src=$site/pki/ca/ca.crt,dst=/pki/ca/ca.crt,readonly") ;;
+    sso) opts+=(--mount "type=bind,src=$site/pki/ca/ca.crt,dst=/pki/ca/ca.crt,readonly") ;;
   esac
 fi
 "$runtime" run "${opts[@]}" --entrypoint /bin/bash "$image" /opt/platform/installer/run.sh "$@"
