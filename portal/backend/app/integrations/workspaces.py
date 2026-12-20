@@ -1,0 +1,305 @@
+"""Disposable compute, stable owner-bound NFS claims. No client-supplied manifests."""
+
+import json
+import re
+from hashlib import sha256
+from uuid import uuid4
+
+from fastapi import HTTPException
+from kubernetes import client
+from kubernetes.client.exceptions import ApiException
+from pydantic import BaseModel, ConfigDict, Field
+
+from ..project_renderer import development_namespace
+from .kubernetes import _TIMEOUT
+
+APP = "app.kubernetes.io/name"
+INSTANCE = "app.kubernetes.io/instance"
+OWNER = "platform.ai-platform.io/owner"
+SPEC = "platform.ai-platform.io/workspace"
+NAME = "portal-workspace"
+
+
+class Options(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    name: str = Field(pattern=r"^[a-z][a-z0-9-]{0,31}$")
+    image: str = Field(min_length=1, max_length=80)
+    cpu: int = Field(ge=100, le=128000)
+    memory: int = Field(ge=256, le=1048576)
+    gpu: int = Field(ge=0, le=16)
+    home: int = Field(ge=1, le=4096)
+
+
+def identity(issuer, subject):
+    return sha256(json.dumps([issuer, subject]).encode()).hexdigest()[:48]
+
+
+def valid_home(meta):
+    labels = meta.labels or {}
+    return bool(
+        labels.get(APP) == NAME
+        and re.fullmatch(r"ws-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", meta.name)
+        and labels.get(INSTANCE) == meta.name
+        and re.fullmatch("[a-f0-9]{48}", labels.get(OWNER, ""))
+    )
+
+
+def check_policies(policies):
+    # Policies are additive. Require the pilot pair and reject unexpected broad grants.
+    rules = {p["metadata"]["name"]: p["spec"] for p in policies}
+    ws = rules.get(NAME, {})
+    local = rules.get("allow-same-namespace-ingress", {})
+    excluded = {"matchExpressions": [{"key": APP, "operator": "NotIn", "values": [NAME]}]}
+    portal = {
+        "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "portal-dev"}},
+        "podSelector": {"matchLabels": {APP: "portal-backend"}},
+    }
+    if (
+        ws.get("podSelector") != {"matchLabels": {APP: NAME}}
+        or set(ws.get("policyTypes", [])) != {"Ingress", "Egress"}
+        or ws.get("egress")
+        or ws.get("ingress") != [{"from": [portal], "ports": [{"port": 8080, "protocol": "TCP"}]}]
+        or local.get("podSelector") != excluded
+        or any(
+            not rule.get("podSelector", {}).get("matchLabels", {}).get(APP)
+            or rule["podSelector"]["matchLabels"][APP] == NAME
+            for key, rule in rules.items()
+            if key not in (NAME, "allow-same-namespace-ingress")
+        )
+    ):
+        raise HTTPException(409, "Review workspace isolation policies before starting.")
+
+
+def claim_manifest(owner, options):
+    name = "ws-" + str(uuid4())
+    return {
+        "apiVersion": "v1",
+        "kind": "PersistentVolumeClaim",
+        "metadata": {
+            "name": name,
+            "labels": {APP: NAME, INSTANCE: name, OWNER: owner},
+            "annotations": {SPEC: options.model_dump_json()},
+        },
+        "spec": {
+            "storageClassName": "nfs-workspace",
+            "accessModes": ["ReadWriteMany"],
+            "resources": {"requests": {"storage": f"{options.home}Gi"}},
+        },
+    }
+
+
+def workloads(home, options, image):
+    meta = home.metadata
+    labels = {APP: NAME, INSTANCE: meta.name, OWNER: meta.labels[OWNER]}
+    metadata = {
+        "name": meta.name,
+        "labels": labels,
+        "ownerReferences": [
+            {"apiVersion": "v1", "kind": "PersistentVolumeClaim", "name": meta.name, "uid": meta.uid}
+        ],
+    }
+    service = {
+        "apiVersion": "v1",
+        "kind": "Service",
+        "metadata": metadata,
+        "spec": {"selector": labels, "ports": [{"port": 8080, "targetPort": 8080}]},
+    }
+    resources = {"cpu": f"{options.cpu}m", "memory": f"{options.memory}Mi"}
+    if options.gpu:
+        resources["nvidia.com/gpu"] = str(options.gpu)
+    mounts = [
+        ("home", meta.name, "/home/coder"),
+        ("project", "project-storage", "/project"),
+        ("shared", "shared-storage", "/shared"),
+    ]
+    pod = {
+        "automountServiceAccountToken": False,
+        "enableServiceLinks": False,
+        "securityContext": {
+            "runAsNonRoot": True,
+            "runAsUser": 1000,
+            "runAsGroup": 1000,
+            "seccompProfile": {"type": "RuntimeDefault"},
+        },
+        "containers": [
+            {
+                "name": "editor",
+                "image": image,
+                "command": ["code-server"],
+                "args": [
+                    "--auth",
+                    "none",
+                    "--bind-addr",
+                    "0.0.0.0:8080",
+                    "--disable-telemetry",
+                    "--disable-update-check",
+                    "/home/coder",
+                ],
+                "readinessProbe": {"httpGet": {"path": "/healthz", "port": 8080}},
+                "resources": {"limits": resources, "requests": resources},
+                "securityContext": {"allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}},
+                "volumeMounts": [
+                    {"name": k, "mountPath": path, "readOnly": k == "shared"} for k, _, path in mounts
+                ],
+            }
+        ],
+        "volumes": [
+            {"name": k, "persistentVolumeClaim": {"claimName": claim, "readOnly": k == "shared"}}
+            for k, claim, _ in mounts
+        ],
+    }
+    deployment = {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": metadata,
+        "spec": {
+            "replicas": 1,
+            "strategy": {"type": "Recreate"},
+            "selector": {"matchLabels": labels},
+            "template": {"metadata": {"labels": labels}, "spec": pod},
+        },
+    }
+    return service, deployment
+
+
+def optional(read, *args):
+    try:
+        return read(*args, _request_timeout=_TIMEOUT)
+    except ApiException as exc:
+        if exc.status != 404:
+            raise
+        return None
+
+
+def owned(resource, home):
+    if resource and not any(
+        ref.uid == home.metadata.uid and ref.kind == "PersistentVolumeClaim"
+        for ref in resource.metadata.owner_references or []
+    ):
+        raise HTTPException(409, "Workspace resource ownership mismatch.")
+    return resource
+
+
+class Workspaces:
+    def __init__(self, api, project, owner, images):
+        self.core = api
+        self.apps = client.AppsV1Api(api.api_client)
+        self.ns = development_namespace(project)
+        self.owner = owner
+        self.images = images
+
+    def require(self, name):
+        home = optional(self.core.read_namespaced_persistent_volume_claim, name, self.ns)
+        if (
+            not home
+            or not valid_home(home.metadata)
+            or home.metadata.labels[OWNER] != self.owner
+            or (home.spec.storage_class_name != "nfs-workspace" or home.metadata.deletion_timestamp)
+        ):
+            raise HTTPException(404, "Workspace not found.")
+        return home
+
+    def deployment(self, home):
+        return owned(optional(self.apps.read_namespaced_deployment, home.metadata.name, self.ns), home)
+
+    def list(self):
+        selector = f"{APP}={NAME},{OWNER}={self.owner}"
+        rows = []
+        deployments = {
+            d.metadata.name: d
+            for d in self.apps.list_namespaced_deployment(
+                self.ns, label_selector=selector, _request_timeout=_TIMEOUT
+            ).items
+        }
+        for home in self.core.list_namespaced_persistent_volume_claim(
+            self.ns, label_selector=selector, _request_timeout=_TIMEOUT
+        ).items:
+            meta = home.metadata
+            if not valid_home(meta) or meta.labels[OWNER] != self.owner:
+                continue
+            dep = owned(deployments.get(meta.name), home)
+            state = "Stopped"
+            if meta.deletion_timestamp:
+                state = "Deleting"
+            elif dep:
+                state = (
+                    "Stopping"
+                    if dep.metadata.deletion_timestamp
+                    else ("Running" if dep.status.ready_replicas else "Starting")
+                )
+            rows.append(
+                {
+                    "id": meta.name,
+                    "state": state,
+                    **Options.model_validate_json(meta.annotations[SPEC]).model_dump(),
+                }
+            )
+        return {"items": rows, "images": sorted(self.images)}
+
+    def check_policy(self):
+        policies = client.NetworkingV1Api(self.core.api_client).list_namespaced_network_policy(
+            self.ns, _request_timeout=_TIMEOUT
+        )
+        check_policies(self.core.api_client.sanitize_for_serialization(policies.items))
+
+    def create(self, options):
+        if options.image not in self.images:
+            raise HTTPException(422, "Select an approved workspace image.")
+        for name, sc in (("project-storage", "nfs-project"), ("shared-storage", "")):
+            claim = optional(self.core.read_namespaced_persistent_volume_claim, name, self.ns)
+            if not claim or claim.status.phase != "Bound" or (claim.spec.storage_class_name or "") != sc:
+                raise HTTPException(409, "Project NFS claims must be bound first.")
+        self.check_policy()
+        home = self.core.create_namespaced_persistent_volume_claim(
+            self.ns, claim_manifest(self.owner, options), _request_timeout=_TIMEOUT
+        )
+        self.start(home)
+        return home.metadata.name
+
+    def start(self, home):
+        name = home.metadata.name
+        options = Options.model_validate_json(home.metadata.annotations[SPEC])
+        if options.image not in self.images:
+            raise HTTPException(409, "Image no longer approved.")
+        service, deploy = workloads(home, options, self.images[options.image])
+        live = owned(optional(self.core.read_namespaced_service, name, self.ns), home)
+        if not live:
+            self.core.create_namespaced_service(self.ns, service, _request_timeout=_TIMEOUT)
+        self.apps.create_namespaced_deployment(self.ns, deploy, _request_timeout=_TIMEOUT)
+
+    def change(self, name, action):
+        home = self.require(name)
+        dep = self.deployment(home)
+        if action == "delete":
+            if dep:
+                raise HTTPException(409, "Stop the workspace before deleting its home.")
+            self.core.delete_namespaced_persistent_volume_claim(
+                name, self.ns, body={"preconditions": {"uid": home.metadata.uid}}, _request_timeout=_TIMEOUT
+            )
+        elif action == "start" and not dep:
+            self.check_policy()
+            self.start(home)
+        elif action == "stop" and dep:
+            self.apps.delete_namespaced_deployment(
+                name,
+                self.ns,
+                body={"propagationPolicy": "Foreground", "preconditions": {"uid": dep.metadata.uid}},
+                _request_timeout=_TIMEOUT,
+            )
+        elif action == "restart" and dep and not dep.metadata.deletion_timestamp:
+            self.check_policy()
+            self.apps.patch_namespaced_deployment(
+                name,
+                self.ns,
+                {
+                    "metadata": {"resourceVersion": dep.metadata.resource_version},
+                    "spec": {
+                        "template": {
+                            "metadata": {"annotations": {"platform.ai-platform.io/restart": str(uuid4())}}
+                        }
+                    },
+                },
+                _request_timeout=_TIMEOUT,
+            )
+        else:
+            raise HTTPException(409, "Workspace state changed. Refresh and try again.")

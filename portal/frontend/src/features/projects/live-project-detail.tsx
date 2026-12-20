@@ -1,3 +1,4 @@
+import { Workspaces } from "./workspaces"
 import { Deployments, deploymentQuery } from "./deployments"
 import { Inventory, Pods } from "./development-resources"
 import { UsageHistory } from "@/components/charts/usage-history"
@@ -159,6 +160,8 @@ function Production() {
 
 function Development({ data, restricted }: { data: KubernetesProjectDetail; restricted:boolean }) {
   return <>
+    {data.native_workspaces && data.id && <Workspaces key={data.id} project={data.id} />}
+    {(!data.native_workspaces || data.coder_url) &&
     <Card className="flex-row flex-wrap items-center gap-3 p-5 shadow-none">
       <span className="rounded-lg bg-muted p-2.5"><SquareTerminal className="size-5" aria-hidden /></span>
       <div className="min-w-0 flex-1 space-y-1">
@@ -173,7 +176,7 @@ function Development({ data, restricted }: { data: KubernetesProjectDetail; rest
       </Button>}
       {data.coder_url && <a className="inline-flex items-center gap-2 text-sm font-medium underline"
         href={data.coder_url} target="_blank" rel="noreferrer">Open Coder <ArrowRight className="size-4" /></a>}
-    </Card>
+    </Card>}
 
   </>
 }

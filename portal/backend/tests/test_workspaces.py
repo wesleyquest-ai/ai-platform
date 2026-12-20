@@ -1,0 +1,247 @@
+import json
+from contextlib import nullcontext
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+from uuid import uuid4
+
+import pytest
+from anyio import run
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+
+from app.api import editor, workspaces
+from app.auth import ExpiringStore, Principal
+from app.integrations import workspaces as w
+from app.main import Settings, create_app
+
+ORIGIN = "https://portal.example.test"
+PROJECT = "project-demo"
+BASE = "/api/v1/projects/" + PROJECT + "/workspaces"
+IMAGE = "example.test/image@sha256:" + "a" * 64
+OPTS = {"name": "demo", "image": "python", "cpu": 500, "memory": 1024, "gpu": 0, "home": 10}
+
+
+def test_manifest():
+    options = w.Options(**OPTS)
+    owner = w.identity("issuer", "alice")
+    claim = w.claim_manifest(owner, options)
+    home = SimpleNamespace(
+        metadata=SimpleNamespace(**claim["metadata"], uid="uid", deletion_timestamp=None),
+        spec=SimpleNamespace(storage_class_name="nfs-workspace"),
+    )
+    assert w.valid_home(home.metadata)
+    service, deploy = w.workloads(home, options, IMAGE)
+    pod = deploy["spec"]["template"]["spec"]
+    assert not pod["automountServiceAccountToken"]
+    assert pod["volumes"][0]["persistentVolumeClaim"]["claimName"] == home.metadata.name
+    assert pod["volumes"][2]["persistentVolumeClaim"]["readOnly"]
+    assert service["spec"]["selector"] == deploy["spec"]["selector"]["matchLabels"]
+    assert "nvidia.com/gpu" not in pod["containers"][0]["resources"]["limits"]
+    with pytest.raises(ValidationError):
+        w.Options(**OPTS, namespace="identity")
+    api = Mock()
+    api.read_namespaced_persistent_volume_claim.return_value = home
+    ws = w.Workspaces(api, PROJECT, w.identity("issuer", "bob"), {"python": IMAGE})
+    with pytest.raises(HTTPException) as exc:
+        ws.change(home.metadata.name, "delete")
+    assert exc.value.status_code == 404
+    api.delete_namespaced_persistent_volume_claim.assert_not_called()
+    ws.owner = owner
+    ws.apps = Mock()
+    ref = SimpleNamespace(uid="uid", kind="PersistentVolumeClaim")
+    ws.apps.read_namespaced_deployment.return_value.metadata.owner_references = [ref]
+    with pytest.raises(HTTPException):
+        ws.change(home.metadata.name, "delete")
+    ws.change(home.metadata.name, "stop")
+    ws.apps.delete_namespaced_deployment.assert_called_once()
+    api.delete_namespaced_persistent_volume_claim.assert_not_called()
+
+
+@pytest.fixture
+def portal(tmp_path, monkeypatch):
+    path = tmp_path / "projects.json"
+    path.write_text(
+        json.dumps(
+            {
+                PROJECT: {
+                    "id": PROJECT,
+                    "name": "Demo",
+                    "development": {
+                        "cpuRequestMillis": 500,
+                        "cpuLimitMillis": 1000,
+                        "memoryRequestMiB": 512,
+                        "memoryLimitMiB": 1024,
+                        "pods": 5,
+                    },
+                }
+            }
+        )
+    )
+    settings = Settings(
+        _env_file=None,
+        origin=ORIGIN,
+        oidc_issuer="https://login.example.test/realm",
+        oidc_client_id="portal",
+        oidc_client_secret="test",
+        database_url="postgresql://localhost/demo",
+        session_redis_url="redis://localhost",
+        projects_file=path,
+        kubernetes_mode="in-cluster",
+        workspace_projects={PROJECT},
+        workspace_images={"python": IMAGE},
+        workspace_domain="ws.example.test",
+    )
+    monkeypatch.setattr(editor, "RedisStore", lambda _, prefix, ttl, schema: ExpiringStore(ttl, 10))
+    app = create_app(settings)
+    auth = app.state.authentication
+    auth.sessions = ExpiringStore(60, 4)
+    auth.memberships = Mock(roles=AsyncMock(return_value={PROJECT: "developer"}))
+    user = Principal(id="alice", admin=False, name="Alice")
+    client = TestClient(app, base_url=ORIGIN)
+    client.cookies.set(auth.session_cookie, run(auth.sessions.add, user), domain="portal.example.test")
+    manager = Mock()
+    manager.list.return_value = {"items": [], "images": ["python"]}
+    dep = manager.deployment.return_value
+    dep.status.ready_replicas = 1
+    dep.metadata.uid = "deployment"
+    dep.metadata.deletion_timestamp = None
+    for module in (workspaces, editor):
+        monkeypatch.setattr(module, "connect", lambda *_: nullcontext(manager))
+    return client, manager, auth
+
+
+def test_grants_and_origin(portal):
+    client, manager, auth = portal
+    assert client.get(BASE).status_code == 200
+    assert client.post(BASE, json=OPTS).status_code == 403
+    manager.create.return_value = "example"
+    assert client.post(BASE, json=OPTS, headers={"Origin": ORIGIN}).status_code == 201
+    auth.memberships.roles.return_value = {PROJECT: "viewer"}
+    assert client.get(BASE).status_code == 403
+    assert client.post(BASE, json=OPTS, headers={"Origin": ORIGIN}).status_code == 403
+    manager.create.assert_called_once()
+
+
+def test_ticket_and_revocation(portal):
+    client, manager, auth = portal
+    url = f"{BASE}/ws-{uuid4()}/access/open"
+    launch = client.post(url, headers={"Origin": ORIGIN}).json()
+    target = launch["url"]
+    data = {"ticket": launch["ticket"]}
+    headers = {"Origin": ORIGIN}
+    assert client.post(target, data=data, follow_redirects=False).status_code == 403
+    response = client.post(target, data=data, headers=headers, follow_redirects=False)
+    assert response.status_code == 303
+    assert "__Host-workspace" in response.cookies
+    assert client.post(target, data=data, headers=headers).status_code == 403
+    auth.memberships.roles.return_value = {}
+    assert client.get(target.replace("/_launch", "/")).status_code == 403
+    assert client.post(url, headers=headers).status_code == 403
+
+
+def test_editor_proxy(portal, monkeypatch):
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from websockets.sync.server import serve
+
+    client, _, auth = portal
+    launch = client.post(f"{BASE}/ws-{uuid4()}/access/open", headers={"Origin": ORIGIN}).json()
+    origin = launch["url"].removesuffix("/_launch")
+    assert (
+        client.post(
+            launch["url"],
+            data={"ticket": launch["ticket"]},
+            headers={"Origin": ORIGIN},
+            follow_redirects=False,
+        ).status_code
+        == 303
+    )
+    seen = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(self.headers)
+            self.send_response(200)
+            self.send_header("Set-Cookie", "foreign=1")
+            self.end_headers()
+            self.wfile.write(b"editor")
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = threading.Thread(target=server.handle_request, daemon=True)
+        thread.start()
+        monkeypatch.setattr(editor, "target", lambda *_: f"127.0.0.1:{server.server_port}/")
+        response = client.get(origin + "/", headers={"Authorization": "Bearer private"})
+        assert response.content == b"editor"
+        assert "set-cookie" not in response.headers
+        assert "Cookie" not in seen[0] and "Authorization" not in seen[0]
+        thread.join(timeout=2)
+
+    def echo(conn):
+        conn.send(conn.recv())
+
+    with serve(echo, "127.0.0.1", 0) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        monkeypatch.setattr(editor, "target", lambda *_: f"127.0.0.1:{server.socket.getsockname()[1]}/")
+        with client.websocket_connect(
+            origin.replace("https://", "wss://") + "/socket",
+            headers={"Origin": origin, "Cookie": editor.COOKIE + "=" + client.cookies[editor.COOKIE]},
+        ) as ws:
+            ws.send_bytes(b"terminal")
+            assert ws.receive_bytes() == b"terminal"
+        server.shutdown()
+        thread.join(timeout=2)
+
+
+def test_policy_fails_closed():
+    with pytest.raises(HTTPException, match="isolation"):
+        w.check_policies(
+            [{"metadata": {"name": "allow-same-namespace-ingress"}, "spec": {"podSelector": {}}}]
+        )
+
+
+def test_role_reconciliation(monkeypatch):
+    import os
+
+    from app import db
+    from app.services import workspaces as worker
+
+    if not os.getenv("TEST_DATABASE_URL"):
+        pytest.skip("requires dedicated test PostgreSQL")
+
+    async def exercise():
+        issuer = "https://test/" + str(uuid4())
+        store = db.Memberships(os.environ["TEST_DATABASE_URL"], issuer)
+        await store.open()
+        try:
+            ctx = SimpleNamespace(auth=SimpleNamespace(memberships=store))
+            await store.login("alice", "alice")
+            await store.edit(
+                PROJECT, "admin", True, db.Edit(action="add", username="alice", role="developer")
+            )
+            owner = w.identity(issuer, "alice")
+            monkeypatch.setattr(worker, "running", lambda *_: [("ws-test", owner)])
+            stop = Mock()
+            monkeypatch.setattr(worker, "stop", stop)
+            await worker.reconcile(ctx, PROJECT)
+            stop.assert_not_called()
+            await store.edit(
+                PROJECT,
+                "admin",
+                True,
+                db.Edit(
+                    action="update",
+                    username="alice",
+                    member_id="alice",
+                    previous="developer",
+                    role="viewer",
+                ),
+            )
+            await worker.reconcile(ctx, PROJECT)
+            stop.assert_called_once_with(ctx, PROJECT, "ws-test", owner)
+        finally:
+            await store.pool.close()
+
+    run(exercise)

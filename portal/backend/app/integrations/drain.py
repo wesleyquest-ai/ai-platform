@@ -8,6 +8,7 @@ from kubernetes.client.exceptions import ApiException
 
 from ..project_renderer import BLOCKED, development_namespace
 from .kubernetes import _TIMEOUT, _core_api, _pages
+from .workspaces import valid_home
 
 OPTION = "argocd.argoproj.io/sync-options"
 
@@ -158,11 +159,13 @@ def storage_inventory(api, key, uid):
                 and claim.spec.volume_name == (key + "-shared" if shared else "pvc-" + str(meta.uid))
             )
         else:
-            valid = (
-                claim.spec.storage_class_name == "nfs-workspace"
-                and labels.get("app.kubernetes.io/name") == "coder-workspace"
-                and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", wid)
-                and meta.name == "ws-" + wid
+            valid = claim.spec.storage_class_name == "nfs-workspace" and (
+                valid_home(meta)
+                or (
+                    labels.get("app.kubernetes.io/name") == "coder-workspace"
+                    and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", wid)
+                    and meta.name == "ws-" + wid
+                )
             )
         if valid and meta.uid and claim.spec.volume_name:
             managed[meta.name] = {"uid": meta.uid, "pv": claim.spec.volume_name}

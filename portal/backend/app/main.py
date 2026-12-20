@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from psycopg_pool import PoolTimeout
 from redis.exceptions import RedisError
 
-from .api import administration, members, operations, overview, preferences, projects
+from .api import administration, editor, members, operations, overview, preferences, projects, workspaces
 from .api import infrastructure as infrastructure_api
 from .api.dependencies import Context
 from .auth import Authentication
@@ -17,6 +17,7 @@ from .db import Memberships
 from .schemas import Health
 from .services import deletions
 from .services import operations as changes
+from .services import workspaces as workspace_service
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +48,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         members,
         operations,
         preferences,
+        workspaces,
     ):
         api.include_router(module.router(ctx))
 
@@ -60,6 +62,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     cleanup = asyncio.gather(
                         deletions.worker(auth.memberships, settings),
                         changes.worker(auth.memberships, settings),
+                        *([workspace_service.worker(ctx)] if settings.workspace_projects else []),
                     )
             elif auth.issuer and settings.projects_file:
                 raise RuntimeError("PORTAL_DATABASE_URL is required for an authenticated project catalog.")
@@ -95,6 +98,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     app.state.authentication = auth
+    editor.install(app, api, ctx)
     app.include_router(public)
     app.include_router(auth.router())
     app.include_router(api)

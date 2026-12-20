@@ -1,0 +1,108 @@
+import { useState, type FormEvent } from "react"
+import { useMutation, useQuery } from "@tanstack/react-query"
+import { ExternalLink, Plus, SquareTerminal } from "lucide-react"
+import { apiQuery } from "@/lib/api"
+import { Button } from "@/components/ui/button"
+import { Card, CardTitle } from "@/components/ui/card"
+import { Badge } from "@/components/ui/badge"
+import { Input } from "@/components/ui/input"
+
+type Workspace = {
+  id: string; name: string; state: string; image: string
+  cpu: number; memory: number; gpu: number; home: number
+}
+type Inventory = { items: Workspace[]; images: string[] }
+type Change = { path: string; body?: object }
+
+const resources = [
+  ["cpu", "CPU (m)", 100, 128000, 500],
+  ["memory", "Memory (MiB)", 256, 1048576, 1024],
+  ["gpu", "GPU", 0, 16, 0],
+  ["home", "Home (GiB)", 1, 4096, 10],
+] as const
+
+function openEditor(url: string, ticket: string) {
+  const form = document.createElement("form")
+  form.method = "post"
+  form.action = url
+  const field = document.createElement("input")
+  field.type = "hidden"
+  field.name = "ticket"
+  field.value = ticket
+  form.append(field)
+  document.body.append(form)
+  form.submit()
+  form.remove()
+}
+
+export function Workspaces({project}: {project: string}) {
+  const base = `/projects/${encodeURIComponent(project)}/workspaces`
+  const { data, error, refetch } = useQuery({...apiQuery<Inventory>(base), refetchInterval: 10000})
+  const [creating, setCreating] = useState(false)
+  const change = useMutation({
+    mutationFn: async ({path, body}: Change) => {
+      const response = await fetch("/api/v1" + base + path, {
+        method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(typeof result.detail === "string" ? result.detail : "Check the workspace settings.")
+      if (path.endsWith("/open")) openEditor(result.url, result.ticket)
+      if (!path) setCreating(false)
+    },
+    onSettled: () => refetch(),
+  })
+  function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    change.mutate({path:"", body:{
+      name: form.get("name"), image: form.get("image"),
+      ...Object.fromEntries(resources.map(([key]) => [key, Number(form.get(key))])),
+    }})
+  }
+  return <Card className="gap-4 p-5 shadow-none">
+    <div className="flex flex-wrap items-center gap-3">
+      <SquareTerminal className="size-5" />
+      <CardTitle className="mr-auto">My workspaces</CardTitle>
+      <Button size="sm" disabled={!data || change.isPending} onClick={() => setCreating(!creating)}>
+        {!creating && <Plus/>}{creating ? "Cancel" : "New workspace"}
+      </Button>
+    </div>
+    {(change.error || error) && <p role="alert" className="text-sm text-destructive">{(change.error || error)?.message}</p>}
+    {creating && data && <form onSubmit={create} className="grid gap-3 rounded-lg border bg-muted/20 p-4 text-sm sm:grid-cols-4">
+      <label className="space-y-1 sm:col-span-2">Name
+        <Input name="name" required maxLength={32} pattern="[a-z][a-z0-9\-]{0,31}" placeholder="model-research"/>
+      </label>
+      <label className="space-y-1 sm:col-span-2">Image
+        <select required name="image" className="block h-9 w-full rounded-md border bg-background px-2">
+          {data.images.map(image => <option key={image}>{image}</option>)}
+        </select>
+      </label>
+      {resources.map(([key,label,min,max,value]) => <label className="space-y-1" key={key}>{label}
+        <Input name={key} type="number" required min={min} max={max} defaultValue={value}/>
+      </label>)}
+      <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-4">
+        <span className="text-muted-foreground">Private home · /project shared · /shared read-only</span>
+        <Button size="sm" disabled={change.isPending}>Create workspace</Button>
+      </div>
+    </form>}
+    {!creating && data?.items.length === 0 && <p className="text-sm text-muted-foreground">No personal workspaces in this project yet.</p>}
+    {data?.items.map(w => {
+      const stopped = w.state === "Stopped"
+      const running = w.state === "Running"
+      const act = (action:string) => change.mutate({path:`/${w.id}/${action}`})
+      return <div className="flex flex-wrap items-center gap-2 border-t pt-4" key={w.id}>
+        <div className="mr-auto space-y-1">
+          <div className="flex items-center gap-2 text-sm font-semibold">{w.name}<Badge variant="secondary">{w.state}</Badge></div>
+          <p className="text-xs text-muted-foreground">{w.image} · {w.cpu}m CPU · {w.memory} MiB · {w.gpu} GPU · {w.home} GiB home</p>
+        </div>
+        {running && <Button size="sm" disabled={change.isPending} onClick={()=>act("access/open")}>Open IDE <ExternalLink/></Button>}
+        {running && <Button size="sm" variant="outline" disabled={change.isPending} onClick={()=>act("restart")}>Restart</Button>}
+        {(running || stopped || w.state === "Starting") && <Button variant="outline" size="sm" disabled={change.isPending}
+          onClick={()=>act(stopped?"start":"stop")}>{stopped?"Start":"Stop"}</Button>}
+        {stopped && <Button size="sm" variant="destructive" disabled={change.isPending} onClick={()=>{
+          if (window.confirm(`Permanently delete ${w.name} and its private home? Shared files will stay.`)) act("delete")
+        }}>Delete</Button>}
+      </div>
+    })}
+  </Card>
+}

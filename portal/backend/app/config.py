@@ -14,6 +14,32 @@ class Settings(BaseSettings, OIDCSettings):
     coder_project_urls: dict[str, HttpUrl] = {}
 
     coder_create_urls: dict[str, HttpUrl] = {}
+    workspace_projects: set[str] = set()
+    workspace_images: dict[str, str] = {}
+    workspace_domain: str | None = Field(None, pattern=r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
+
+    @model_validator(mode="after")
+    def workspace_config(self):
+        import re
+
+        if self.workspace_projects and (
+            not self.workspace_images
+            or not self.workspace_domain
+            or not self.session_redis_url
+            or not self.origin
+            or self.origin.scheme != "https"
+            or self.origin.host.endswith("." + self.workspace_domain)
+            or not self.database_url
+            or not self.projects_file
+            or self.kubernetes_mode != "in-cluster"
+        ):
+            raise ValueError(
+                "Workspaces require a dedicated domain, images and authenticated in-cluster Portal."
+            )
+        for image in self.workspace_images.values():
+            if not re.fullmatch(r"[a-z0-9./:_-]+@sha256:[0-9a-f]{64}", image):
+                raise ValueError("Pin workspace images by SHA256 digest.")
+        return self
 
     @field_validator("coder_project_urls", "coder_create_urls")
     @classmethod
