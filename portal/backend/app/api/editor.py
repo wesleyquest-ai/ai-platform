@@ -1,6 +1,7 @@
 """Separate HTTPS origins for untrusted IDE content. Never proxy Portal credentials."""
 
 import asyncio
+import logging
 from urllib.parse import parse_qs
 from uuid import UUID
 
@@ -17,6 +18,7 @@ from ..integrations.workspaces import identity
 from ..project_renderer import development_namespace
 from .workspaces import ROLES, connect
 
+logger = logging.getLogger(__name__)
 COOKIE = "__Host-workspace"
 HEADERS = {"accept", "accept-language", "content-type", "range", "if-none-match", "if-modified-since"}
 
@@ -72,16 +74,22 @@ def install(app: FastAPI, api: APIRouter, ctx):
         )
         return {"url": f"https://{name}.{domain}/_launch", "ticket": ticket}
 
-    async def authorized(conn, grant):
-        if not grant or conn.url.hostname != grant["name"] + "." + domain:
-            return False
+    async def denial_reason(conn, grant):
+        if not grant:
+            return "grant_missing_or_expired"
+        if conn.url.hostname != grant["name"] + "." + domain:
+            return "host_mismatch"
         project = grant["project"]
         user = await auth.sessions.get(grant["session"])
-        if not user or project not in ctx.settings.workspace_projects or project not in ctx.definitions():
-            return False
+        if not user:
+            return "portal_session_missing_or_expired"
+        if project not in ctx.settings.workspace_projects or project not in ctx.definitions():
+            return "project_unavailable"
         if (await auth.memberships.roles(user.id)).get(project) not in ROLES:
-            return False
-        return await run_in_threadpool(ready, project, grant["name"], user) == grant["deployment"]
+            return "role_denied"
+        if await run_in_threadpool(ready, project, grant["name"], user) != grant["deployment"]:
+            return "deployment_changed"
+        return None
 
     @editor.post("/_launch")
     async def redeem(request: Request):
@@ -94,7 +102,7 @@ def install(app: FastAPI, api: APIRouter, ctx):
         except ValueError as exc:
             raise HTTPException(400) from exc
         grant = await tickets.get(fields.get("ticket", [""])[0], consume=True)
-        if not await authorized(request, grant):
+        if await denial_reason(request, grant):
             raise HTTPException(403)
         response = RedirectResponse(
             "/", 303, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
@@ -119,7 +127,7 @@ def install(app: FastAPI, api: APIRouter, ctx):
         ):
             raise HTTPException(403)
         grant = await sessions.get(request.cookies.get(COOKIE, ""))
-        if not await authorized(request, grant):
+        if await denial_reason(request, grant):
             raise HTTPException(403, "Open the workspace from Portal.")
         headers = {k: v for k, v in request.headers.items() if k in HEADERS}
         headers.update(
@@ -164,8 +172,28 @@ def install(app: FastAPI, api: APIRouter, ctx):
     @editor.websocket("/{path:path}")
     async def socket(ws: WebSocket):
         key = ws.cookies.get(COOKIE, "")
-        grant = await sessions.get(key)
-        if not same_origin(ws) or not await authorized(ws, grant):
+
+        async def check_access(stage):
+            try:
+                if not same_origin(ws):
+                    reason = "origin_mismatch"
+                elif not key:
+                    reason = "cookie_missing"
+                else:
+                    grant = await sessions.get(key)
+                    reason = await denial_reason(ws, grant)
+                    if not reason:
+                        return grant
+            except HTTPException as exc:
+                reason = f"workspace_http_{exc.status_code}"
+            except Exception as exc:
+                # Never include cookies, query strings or exception payloads.
+                reason = f"check_failed_{type(exc).__name__}"
+            logger.warning("Workspace WebSocket denied stage=%s reason=%s", stage, reason)
+            return None
+
+        grant = await check_access("handshake")
+        if not grant:
             await ws.close()
             return
 
@@ -203,7 +231,7 @@ def install(app: FastAPI, api: APIRouter, ctx):
                 async def guard():
                     while True:
                         await asyncio.sleep(15)
-                        if not await authorized(ws, await sessions.get(key)):
+                        if not await check_access("recheck"):
                             return
 
                 tasks = [asyncio.create_task(coro()) for coro in (send, receive, guard)]

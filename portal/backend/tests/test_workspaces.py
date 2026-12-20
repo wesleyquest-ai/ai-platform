@@ -147,10 +147,11 @@ def test_ticket_and_revocation(portal):
     assert client.post(url, headers=headers).status_code == 403
 
 
-def test_editor_proxy(portal, monkeypatch):
+def test_editor_proxy(portal, monkeypatch, caplog):
     import threading
     from http.server import BaseHTTPRequestHandler, HTTPServer
 
+    from starlette.websockets import WebSocketDisconnect
     from websockets.sync.server import serve
 
     client, _, auth = portal
@@ -192,12 +193,22 @@ def test_editor_proxy(portal, monkeypatch):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         monkeypatch.setattr(editor, "target", lambda *_: f"127.0.0.1:{server.socket.getsockname()[1]}/")
-        with client.websocket_connect(
-            origin.replace("https://", "wss://") + "/socket",
-            headers={"Origin": origin, "Cookie": editor.COOKIE + "=" + client.cookies[editor.COOKIE]},
-        ) as ws:
-            ws.send_bytes(b"terminal")
-            assert ws.receive_bytes() == b"terminal"
+        url = origin.replace("https://", "wss://") + "/socket"
+        headers = {"Origin": origin, "Cookie": editor.COOKIE + "=" + client.cookies[editor.COOKIE]}
+        for reconnect in ("false", "true"):
+            with client.websocket_connect(url + "?reconnection=" + reconnect, headers=headers) as ws:
+                ws.send_bytes(b"terminal")
+                assert ws.receive_bytes() == b"terminal"
+        run(lambda: auth.sessions.get(client.cookies[auth.session_cookie], consume=True))
+        with (
+            pytest.raises(WebSocketDisconnect),
+            client.websocket_connect(
+                url + "?reconnection=true&reconnectionToken=private-value", headers=headers
+            ),
+        ):
+            pytest.fail("Revoked session reconnected")
+        assert "stage=handshake reason=portal_session_missing_or_expired" in caplog.text
+        assert "private-value" not in caplog.text
         server.shutdown()
         thread.join(timeout=2)
 
