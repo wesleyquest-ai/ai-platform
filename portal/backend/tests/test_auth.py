@@ -394,6 +394,7 @@ def test_project_write_permissions_and_delete_guards(tmp_path, monkeypatch):
     assert result.status_code == 200 and "group_ready" not in result.json()
     read.reset_mock()
     assert post.await_args.args[-1] == "tester"
+    assert post.await_args.args[0].project.storageQuota.model_dump() == {"claims": 10, "requestsGi": 100}
     update = {
         "id": "project-a",
         "action": "update",
@@ -592,3 +593,56 @@ def test_project_coder_access(tmp_path, monkeypatch):
         )
     with pytest.raises(ValidationError):
         Settings(_env_file=None, coder_project_urls={"project-a": link + "?token=secret"})
+
+
+@pytest.mark.parametrize("previous", [None, {"requestsGi": 120, "claims": 5}])
+def test_storage_only_change(tmp_path, monkeypatch, previous):
+    import json
+    from decimal import Decimal
+
+    from app.integrations import gitops
+
+    old = catalog_project("project-a")
+    if previous:
+        old["storageQuota"] = previous
+    path = tmp_path / "projects.json"
+    path.write_text(json.dumps({"project-a": old}))
+    client = TestClient(
+        configured_app(
+            projects_file=path,
+            kubernetes_mode="in-cluster",
+            gitops_repository="example/gitops",
+            gitops_write_token="stub",
+        ),
+        base_url=ORIGIN,
+    )
+    sign_in(client, admin=True)
+    write = AsyncMock(return_value={"commit": "ok"})
+    monkeypatch.setattr(gitops, "commit", write)
+    count = previous["claims"] if previous else 10
+    usage = Mock(return_value=(count, Decimal(40 * 2**30 + 1)))
+    monkeypatch.setattr(kubernetes, "pvc_requests", usage)
+
+    def update(size):
+        return client.post(
+            API + "/admin/projects",
+            headers={"Origin": ORIGIN},
+            json={
+                "action": "update",
+                "id": "project-a",
+                "previous": old,
+                "project": {**old, "storageQuota": {"requestsGi": size, "claims": count}},
+            },
+        )
+
+    assert update(40).status_code == 422
+    usage.assert_called_once_with("project-a-dev", "in-cluster", None)
+    usage.return_value = (count + 1, Decimal(0))
+    assert update(41).status_code == 422
+    usage.side_effect = OSError()
+    assert update(41).status_code == 503
+    write.assert_not_called()
+    usage.side_effect = None
+    usage.return_value = (count, Decimal(41 * 2**30))
+    assert update(41).status_code == 200
+    write.assert_awaited_once()

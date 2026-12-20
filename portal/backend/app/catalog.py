@@ -30,6 +30,9 @@ class StorageQuota(BaseModel):
     claims: Quantity
 
 
+DEFAULT_STORAGE = StorageQuota(claims=10, requestsGi=100)
+
+
 class Definition(BaseModel):
     storageQuota: StorageQuota | None = Field(default=None, exclude_if=lambda v: v is None)
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -79,8 +82,13 @@ class Change(BaseModel):
                 raise HTTPException(422, "Deletion cannot change a definition.")
         elif not self.project or self.project.id != self.id or self.project == current:
             raise HTTPException(422, "Provide a changed definition with the same project ID.")
-        elif self.project.storageQuota != (current.storageQuota if current else None):
-            raise HTTPException(422, "Manage storage quotas through GitOps.")
+        else:
+            previous = current.storageQuota if current else None
+            target = self.project.storageQuota
+            if previous and not target:
+                raise HTTPException(422, "Remove storage quotas through GitOps.")
+            if target and target.claims != (previous.claims if previous else DEFAULT_STORAGE.claims):
+                raise HTTPException(422, "Manage custom PVC counts through GitOps.")
 
 
 adapter = TypeAdapter(dict[ProjectId, Definition])

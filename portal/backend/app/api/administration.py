@@ -57,7 +57,11 @@ def router(ctx: Context) -> APIRouter:
             source = settings.projects_file.with_name("limit-range.yaml").read_text()
         except (OSError, UnicodeError) as exc:
             raise HTTPException(503, "Check limit-range.yaml in the portal-projects ConfigMap.") from exc
-        return container_defaults(source)
+        return {
+            **container_defaults(source),
+            "defaultClaims": catalog.DEFAULT_STORAGE.claims,
+            "defaultStorageGi": catalog.DEFAULT_STORAGE.requestsGi,
+        }
 
     @api.get("/admin/projects/{project_id}/delete-check")
     def delete_check(project_id: catalog.ProjectId, user: Viewer):
@@ -107,6 +111,8 @@ def router(ctx: Context) -> APIRouter:
                 if await pending.fetchone():
                     raise HTTPException(409, "Deletion already recorded for this project ID.")
         projects = ctx.definitions()
+        if change.action == "create" and change.project and not change.project.storageQuota:
+            change.project.storageQuota = catalog.DEFAULT_STORAGE.model_copy()
         if settings.database_url and auth.memberships and change.action != "purge":
             change.validate_against(projects)
             held = await operations.holds(auth.memberships)

@@ -1,6 +1,7 @@
 import logging
 from collections.abc import Callable, Iterator, Set
 from contextlib import contextmanager
+from decimal import Decimal
 from typing import Literal
 
 from kubernetes import client, config
@@ -281,6 +282,19 @@ def read_inventory(
                     state = f"{s.ready_replicas or 0}/{item.spec.replicas} ready"
                 workloads.append({"kind": kind, "name": item.metadata.name, "state": state})
         return workloads
+
+
+def pvc_requests(namespace: str, mode: KubernetesMode, kubeconfig: str | None) -> tuple[int, Decimal]:
+    # ResourceQuota.status.used may omit storage until the first storage quota is applied.
+    count, total = 0, Decimal(0)
+    with _core_api(mode, kubeconfig) as api:
+        for claim in _pages(api.list_namespaced_persistent_volume_claim, namespace):
+            size = parse_quantity(claim.spec.resources.requests["storage"])
+            if not size.is_finite() or size < 0:
+                raise ValueError("Invalid PVC storage request")
+            total += size
+            count += 1
+    return count, total
 
 
 def quota_used(namespace: str, mode: KubernetesMode, kubeconfig: str | None) -> dict[str, str]:

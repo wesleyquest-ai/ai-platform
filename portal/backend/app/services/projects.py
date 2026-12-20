@@ -26,8 +26,8 @@ async def manage_project(
         snapshot = await read_capacity(settings)
         reserved = pool.read(settings.projects_file)
         pool.validate(snapshot, {**(holds or {}), **projects}, reserved, change.project)
-        if change.previous:
-            await check_reduction(change.previous, change.project, settings)
+    if change.previous and change.project:
+        await check_reduction(change.previous, change.project, settings)
     if change.action == "purge":
         raise HTTPException(409, "Use the permanent deletion workflow.")
     receipt = await gitops.commit(

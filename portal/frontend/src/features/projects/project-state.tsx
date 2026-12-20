@@ -13,7 +13,8 @@ export function ProjectState({id, expected, operation}: {
   })
   const current = query.data?.definition
   const pending = expected && (
-    !current || current.name !== expected.name || current.description !== expected.description || (Object.keys(expected.development) as (keyof Definition["development"])[])
+    !current || current.storageQuota?.requestsGi !== expected.storageQuota?.requestsGi ||
+    current.storageQuota?.claims !== expected.storageQuota?.claims || current.name !== expected.name || current.description !== expected.description || (Object.keys(expected.development) as (keyof Definition["development"])[])
       .some(key => current.development[key] !== expected.development[key]))
   const status = query.isError ? "Unavailable" : !query.data ? "Checking…" :
     pending ? (operation === "create" ? "Provisioning" : "Updating") : query.data.state

@@ -336,8 +336,19 @@ def test_storage_quota_is_preserved_and_gitops_managed():
     assert gitops.hard_limits(renamed)["requests.storage"] == "40Gi"
     assert gitops.hard_limits(renamed)["persistentvolumeclaims"] == "3"
     change.project = original
-    with pytest.raises(HTTPException, match="Manage storage quotas"):
+    with pytest.raises(HTTPException, match="Remove storage quotas"):
         change.validate_against({project.id: project})
+
+    change.project = catalog.Definition(**data, storageQuota={"requestsGi": 60, "claims": 3})
+    change.validate_against({project.id: project})
+    change.project.storageQuota.claims = 10
+    with pytest.raises(HTTPException, match="custom PVC counts"):
+        change.validate_against({project.id: project})
+    change.previous = original
+    change.validate_against({project.id: original})
+    change.project.storageQuota.claims = 11
+    with pytest.raises(HTTPException, match="custom PVC counts"):
+        change.validate_against({project.id: original})
 
 
 def test_storage_sources():

@@ -51,6 +51,7 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
   const action = mode === "resources" || mode === "edit" ? "update" : mode
   const previous = action === "create" ? undefined : projects[selected]
   const initial = previous?.development ?? defaults
+  const [storageInput, setStorage] = useState<string>()
   const [projectId,setProjectId] = useState("")
   const [touched,setTouched] = useState(false)
   const idError = mode === "create" ? validateId(projectId, options) : undefined
@@ -81,7 +82,7 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
     }
   }
   const minima = useQuery({
-    ...apiQuery<Omit<Definition["development"],"pods">>("/admin/projects/quota-defaults"),
+    ...apiQuery<Omit<Definition["development"],"pods"> & {defaultClaims: number; defaultStorageGi: number}>("/admin/projects/quota-defaults"),
     enabled: needsCapacity && options.enabled, staleTime: 60000, retry: false,
   })
   const allocated = useQuery({
@@ -106,7 +107,12 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
     }
   }
   const mixedIncrease = recovering && increase && rows?.some(r => development[r.request] > r.available)
-  const blocked = !!idError || !!mixedIncrease || !valid || Object.keys(errors).length > 0 ||
+  const storage = storageInput ?? String(previous?.storageQuota?.requestsGi ?? (mode === "create" ? minima.data?.defaultStorageGi ?? "" : ""))
+  const claims = previous?.storageQuota?.claims ?? minima.data?.defaultClaims
+  const storageRequired = mode === "create" || !!previous?.storageQuota
+  const invalidStorage = needsCapacity && (storageRequired || storage !== "") && (
+    !claims || !Number.isInteger(Number(storage)) || Number(storage) < 1 || Number(storage) > 2147483647)
+  const blocked = invalidStorage || !!idError || !!mixedIncrease || !valid || Object.keys(errors).length > 0 ||
     (needsCapacity && (unavailable || !minima.isSuccess)) || (reducing && !allocated.isSuccess)
   const mutation = useMutation({ mutationFn: submit, retry: false })
   if (!mutation.data && selected && !previous) return <p>Project missing from catalog. <Button variant="outline" onClick={close}>Close</Button></p>
@@ -122,7 +128,9 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
       return
     }
     const description = mode === "resources" ? previous?.description : String(form.get("description") ?? "").trim()
-    const project = { id, storageQuota: previous?.storageQuota, ...(description ? {description} : {}), name: mode === "resources" && previous ? previous.name : String(form.get("name")).trim(), development }
+    const storageQuota = needsCapacity && storage && claims
+      ? { requestsGi: Number(storage), claims } : previous?.storageQuota
+    const project = { id, storageQuota, ...(description ? {description} : {}), name: mode === "resources" && previous ? previous.name : String(form.get("name")).trim(), development }
     const change = { action, id, previous, project }
     if (mode === "create") setReview(change)
     else mutation.mutate(change)
@@ -152,6 +160,7 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
           <dt>CPU</dt><dd>{inputs.cpuRequestMillis} requested / {inputs.cpuLimitMillis} cores limit</dd>
           <dt>Memory</dt><dd>{inputs.memoryRequestMiB} requested / {inputs.memoryLimitMiB} GiB limit</dd>
           <dt>Max Pods</dt><dd>{inputs.pods}</dd>
+          {review.project.storageQuota && <><dt>Storage</dt><dd>{review.project.storageQuota.requestsGi} GiB · {review.project.storageQuota.claims} PVCs</dd></>}
         </dl>
         <p className="text-muted-foreground">Assign roles in Members once the project is active.</p>
         {rows && <CapacityPreview rows={rows} draft={development} />}
@@ -224,6 +233,16 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
               setPreset(name)
               mutation.reset()
             }} />
+          <div className="col-span-full grid gap-1">
+            <label htmlFor="storage-gi">Storage (GiB)</label>
+            <Input id="storage-gi" type="number" min={1} max={2147483647} step={1} required={storageRequired}
+              value={storage} placeholder="No quota" aria-describedby="storage-hint"
+              onChange={event => { setStorage(event.target.value); mutation.reset() }} />
+            <p id="storage-hint" className="text-xs text-muted-foreground">
+              {storage && claims ? `Up to ${claims} PVCs, including shared volumes. Applies to requests. Disk usage is measured separately.`
+                : storageRequired ? "Enter a positive whole number in GiB." : "Leave blank to keep the current unlimited quota."}
+            </p>
+          </div>
           {!review && <div className="col-span-full">
             {cluster.isPending || reserve.isPending ? <LoadingState /> : unavailable ?
               <div role="alert" className="flex flex-wrap items-center gap-3">

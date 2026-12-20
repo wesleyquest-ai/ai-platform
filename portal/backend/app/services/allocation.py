@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from math import ceil
 
 import httpx
 from fastapi import HTTPException
@@ -87,6 +88,32 @@ async def allocated(settings: Settings, namespace: str, keys) -> dict[str, int]:
 
 
 async def check_reduction(previous: catalog.Definition, project: catalog.Definition, settings: Settings):
+    target = project.storageQuota
+    old = previous.storageQuota
+    if target and (not old or target.requestsGi < old.requestsGi):
+        try:
+            count, size = await asyncio.to_thread(
+                kubernetes.pvc_requests,
+                development_namespace(project.id),
+                settings.kubernetes_mode,
+                settings.kubeconfig,
+            )
+        except (
+            ApiException,
+            HTTPError,
+            OSError,
+            ConfigException,
+            KeyError,
+            AttributeError,
+            ValueError,
+            TypeError,
+            ArithmeticError,
+        ) as exc:
+            raise HTTPException(503, "Cannot verify current PVC requests. Try again.") from exc
+        if count > target.claims:
+            raise HTTPException(422, f"Already using {count} PVCs. Set a custom PVC count through GitOps.")
+        if size > target.requestsGi * 2**30:
+            raise HTTPException(422, f"Existing PVCs require at least {ceil(size / 2**30)} GiB.")
     reduced = [
         key
         for key, (field, _) in FIELDS.items()
