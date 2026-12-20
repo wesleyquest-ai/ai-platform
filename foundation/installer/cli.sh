@@ -9,7 +9,7 @@ case ${1:-} in
 esac
 case ${1:-help} in
   help|-h|--help)
-    echo 'platform-installer [--local|--remote] init | version | status | preflight | install | node add | access API_HOST | bootstrap | initial-password | repo | projects | identity | sso | portal | storage {--init|--render|--check|--install} | coder {--check|--prepare|--deploy|--activate} | verify [dns|https|k3s|platform|coder|storage] | tls SERVICE...'
+    echo 'platform-installer [--local|--remote] init | version | status | preflight | install | node add | access API_HOST | bootstrap | initial-password | repo | projects | identity | sso | portal | storage {--init|--render|--check|--configure-firewall|--install} | coder {--check|--prepare|--deploy|--activate} | verify [dns|https|k3s|platform|coder|storage] | tls SERVICE...'
     echo 'init is local only. Local: use the source checkout and hosts.local.yaml. access is remote only.'
     echo 'Local Ansible: --check, --ask-become-pass (default), or --no-become-pass.'
     echo 'Optional: PLATFORM_INGRESS_IP for either mode. Remote also reads $PLATFORM_SITE/ingress-ip.txt.'
@@ -20,8 +20,8 @@ case ${1:-help} in
   storage)
     [[ $# == 2 ]] || exit 2
     case $2 in
-      --init|--render|--check|--install) ;;
-      *) echo "Use storage --init, --render, --check or --install" >&2; exit 2 ;;
+      --init|--render|--check|--configure-firewall|--install) ;;
+      *) echo "Use storage --init, --render, --check, --configure-firewall or --install" >&2; exit 2 ;;
     esac
     ssh=false ;;
   coder)
@@ -241,7 +241,7 @@ else
   esac
 fi
 "$runtime" run "${opts[@]}" --entrypoint /bin/bash "$image" /opt/platform/installer/run.sh "$@"
-if [[ $1 == storage && $2 == --init ]]; then
+if [[ $1 == storage && $2 == --init && -f $staging/nfs.yaml ]]; then
   (set -C; cat "$staging/nfs.yaml" > "$gitops/clusters/onprem/nfs.yaml")
 fi
 select_workspace_storage "$@"

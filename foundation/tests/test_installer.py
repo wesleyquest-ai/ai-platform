@@ -176,7 +176,7 @@ echo abc1234""")
     def test_storage_modes(self):
         settings = self.domain.parent / "storage.yaml"
         settings.write_text("storage:\n  workspace:\n    storageClass: local-path\n  database:\n    storageClass: local-path\n")
-        for step in ("--check", "--install"):
+        for step in ("--check", "--configure-firewall", "--install"):
             args = self.cli("storage", step)
             self.assertIn("kubeconfig,readonly", args)
             self.assertIn("SSH_AUTH_SOCK", args)

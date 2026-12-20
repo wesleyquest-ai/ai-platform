@@ -45,3 +45,18 @@ class LayoutTests(unittest.TestCase):
         with patch("subprocess.check_output", return_value=json.dumps({"filesystems": [info]})):
             with self.assertRaisesRegex(ValueError, "mounted disk"):
                 layout["discover"](Path("/data/platform"))
+
+
+class MountSourceTests(unittest.TestCase):
+    def test_source_and_loss(self):
+        root = Path("/mnt/nas/platform")
+        info = dict(target="/mnt/nas", fstype="nfs4", options="rw", source="nas.example:/pool")
+        with patch("subprocess.check_output", return_value=json.dumps({"filesystems": [info]})):
+            found = layout["discover"](root)
+            self.assertEqual(found["rootPath"], "/pool/platform")
+            layout["check_source"](found)
+        for change in [dict(source="other:/pool"), dict(target="/", fstype="ext4"),
+                       dict(fstype="cifs"), dict(options="ro"), dict(source="nas:/pool[/bind]")]:
+            with patch("subprocess.check_output", return_value=json.dumps({"filesystems": [dict(info, **change)]})):
+                with self.assertRaises(ValueError):
+                    layout["check_source"](found)

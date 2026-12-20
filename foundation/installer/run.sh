@@ -107,13 +107,22 @@ case "$command" in
         exec python3 clusters/onprem/scripts/storage.py init --nodes "${names[0]}" \
           --inventory "$inv" --foundation "$foundation_dir" --output "$output"
       fi
-      [[ $# == 1 && ( $1 == --check || $1 == --install ) ]] || exit 2
+      [[ $# == 1 && ( $1 == --check || $1 == --install || $1 == --configure-firewall ) ]] || exit 2
       scripts=clusters/onprem/scripts
+      if [[ $1 == --check && ! -e clusters/onprem/nfs.yaml ]]; then
+        exec python3 "$scripts/storage.py" local-check
+      fi
       config=$(python3 "$scripts/storage.py" check --nodes "${names[@]}")
       check=false
       if [[ $1 == --check ]]; then check=true; fi
       if [[ $mode == local ]]; then ask=--ask-become-pass; fi
-      (cd "$foundation_dir"; play ansible/playbooks/workspace-storage.yaml -e "$config")
+      action=${1#--}
+      if [[ $action == configure-firewall ]]; then
+        action=configure
+        echo "Managed NFS only: restrict inbound TCP 2049 on the selected server IPv4 to inventoried peers. Port 111 is unchanged."
+      fi
+      (cd "$foundation_dir"; play ansible/playbooks/workspace-storage.yaml -e "$config" -e "network_action=$action")
+      if [[ $action == configure ]]; then exit 0; fi
       if [[ $check == true ]]; then echo "PASS storage preflight"; exit 0; fi
       if python3 -c 'import json,sys; sys.exit(not json.loads(sys.argv[1])["platform_nfs"]["install_driver"])' "$config"; then
         work=$(mktemp -d)

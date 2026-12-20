@@ -1,6 +1,7 @@
 """Validate the managed export boundary before creating any directories."""
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -15,12 +16,34 @@ def ensure(ok, reason):
 def discover(root):
     existing = root
     ensure(root.is_absolute() and ".." not in root.parts, "Invalid storage root")
+    for parent in list(reversed(root.parents)) + [root]:
+        ensure(not parent.is_symlink(), "Refusing symbolic link: " + str(parent))
     while not existing.exists():
         ensure(existing != existing.parent, "Cannot inspect filesystem")
         existing = existing.parent
+    ensure(existing.is_dir(), "Expected directory")
     result = subprocess.check_output(
-        ["findmnt", "-J", "-T", str(existing), "-o", "TARGET,FSTYPE,OPTIONS,UUID"], universal_newlines=True)
+        ["findmnt", "-J", "-T", str(existing), "-o", "TARGET,FSTYPE,OPTIONS,UUID,SOURCE"], universal_newlines=True)
     mount = json.loads(result)["filesystems"][0]
+    ensure("rw" in mount["options"].split(","), "Read-only storage path")
+    target = Path(mount["target"])
+    ensure(target == root or target in root.parents, "Unrelated mount")
+    fstab = Path("/etc/fstab")
+    if fstab.exists():
+        for line in fstab.read_text().splitlines():
+            fields = line.split("#")[0].split()
+            if len(fields) >= 2 and fields[1].startswith("/"):
+                expected = Path(fields[1])
+                if expected == root or expected in root.parents:
+                    ensure(expected == target or expected in target.parents,
+                           "Expected mount missing: " + str(expected))
+    if mount["fstype"] in ("nfs", "nfs4"):
+        server, sep, export = mount["source"].partition(":")
+        ensure(sep and server and re.fullmatch(r"/|(/[a-zA-Z0-9_-]+)+/?", export),
+               "Ambiguous NFS source, enter the NAS server and share directly")
+        ensure(target != Path("/") and target != root, "Select a dedicated NAS subdirectory")
+        return dict(server=server.lower(), rootPath=str(Path(export) / root.relative_to(target)),
+                    sourceMount=dict(path=str(root), target=str(target), source=mount["source"]))
     ensure(mount["fstype"] in ("ext4", "xfs", "btrfs")
            and "rw" in mount["options"].split(","), "Check configured local mount and filesystem")
     fs = os.statvfs(str(existing))
@@ -33,16 +56,17 @@ def discover(root):
 
 def check_mount(root, cfg):
     info = discover(root)
-    ensure(all(info[k] == cfg[k] for k in ("mount", "filesystem", "uuid") if k in cfg),
+    ensure(all(info.get(k) == cfg[k] for k in ("mount", "filesystem", "uuid") if k in cfg),
            "Storage mount, filesystem or UUID changed")
     ensure(info["availableGi"] >= cfg["minFreeGi"], "Insufficient free space")
+    return info
 
 
 def layout(cfg, apply=False):
     root = Path(cfg["rootPath"])
     base = root / cfg["cluster"]
     ensure(root.is_absolute() and root != Path("/") and ".." not in root.parts, "Unsafe root")
-    check_mount(root, cfg)
+    info_mount = check_mount(root, cfg)
     directories = {}
     for path in list(reversed(root.parents)) + [root, base, base / "projects", base / "shared"]:
         directories[path] = (0, 0o755)
@@ -74,7 +98,8 @@ def layout(cfg, apply=False):
     updated = dict(saved, **cfg["uids"])
     missing = [p for p in directories if not p.exists()]
     if not apply:
-        print("Validated", base, "new directories", len(missing))
+        print("Validated", base, "new directories", len(missing),
+              "available GiB", info_mount["availableGi"], "minimum GiB", cfg["minFreeGi"])
         return
     for path in missing:
         uid, mode = directories[path]
@@ -88,8 +113,16 @@ def layout(cfg, apply=False):
     print("changed" if missing or updated != saved else "unchanged")
 
 
+def check_source(cfg):
+    info = discover(Path(cfg["sourceMount"]["path"]))
+    ensure(all(info.get(key) == cfg[key] for key in ("sourceMount", "server", "rootPath")),
+           "NAS mount missing or changed, refusing local fallback")
+
+
 if __name__ == "__main__":
-    if sys.argv[2] == "discover":
+    if sys.argv[2] == "source":
+        check_source(json.loads(sys.argv[1]))
+    elif sys.argv[2] == "discover":
         print(json.dumps(discover(Path(sys.argv[1]))))
     else:
         layout(json.loads(sys.argv[1]), sys.argv[2] == "apply")

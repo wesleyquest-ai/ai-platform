@@ -5,6 +5,23 @@
   become: true
   any_errors_fatal: true
   tasks:
+    - name: Require an explicit managed firewall action or a matching install mode
+      ansible.builtin.assert:
+        that:
+          - network_action in ['check', 'configure', 'install']
+          - (network_action == 'check') == ansible_check_mode
+          - network_action != 'configure' or platform_nfs.backend == 'managed-nfs'
+
+    - name: Recheck original NAS mount before using its server and export
+      ansible.builtin.script:
+        cmd: >-
+          ../roles/storage/files/nfs_layout.py
+          {{ platform_nfs | to_json | quote }} source
+        executable: python3
+      when: platform_nfs.sourceMount is defined
+      check_mode: false
+      changed_when: false
+
     - name: Check server identity and disk layout
       when: platform_nfs.backend == 'managed-nfs'
       block:
@@ -20,6 +37,48 @@
             executable: python3
           check_mode: false
           changed_when: false
+          register: storage_layout_check
+
+        - ansible.builtin.debug:
+            msg: "{{ storage_layout_check.stdout | trim }}"
+
+- name: Validate all client routes before changing any host
+  hosts: k3s_servers:k3s_agents
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  tasks:
+    - name: Confirm node source or reach external NAS
+      ansible.builtin.script:
+        cmd: >-
+          ../roles/storage/files/nfs_network.py {{ platform_nfs | to_json | quote }}
+          route {{ k3s_node_name | default(inventory_hostname) | quote }}
+        executable: python3
+      check_mode: false
+      changed_when: false
+      register: nfs_route
+    - ansible.builtin.debug:
+        msg: "{{ nfs_route.stdout | trim }}"
+
+- name: Review managed exports and firewall
+  hosts: k3s_servers
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Inspect network or apply the requested UFW policy
+      ansible.builtin.script:
+        cmd: >-
+          ../roles/storage/files/nfs_network.py {{ platform_nfs | to_json | quote }}
+          {{ network_action | quote }}
+        executable: python3
+      when: platform_nfs.backend == 'managed-nfs'
+      check_mode: false
+      register: nfs_policy
+      changed_when: "'Added ' in nfs_policy.stdout"
+    - ansible.builtin.debug:
+        msg: "{{ nfs_policy.stdout_lines }}"
+      when: platform_nfs.backend == 'managed-nfs'
 
 - name: Prepare NFS clients on all scheduling nodes
   hosts: k3s_servers:k3s_agents
@@ -28,6 +87,7 @@
   any_errors_fatal: true
   roles:
     - role: ../roles/storage
+      when: network_action != 'configure'
       storage_nfs_client: true
       storage_local_volume: {}
       storage_iscsi_client: false
@@ -38,6 +98,47 @@
   become: true
   any_errors_fatal: true
   tasks:
+    - name: Flag unresolved firewall checks
+      ansible.builtin.fail:
+        msg: "Storage preflight needs an explicit TCP 2049 policy. Review warnings above before installation."
+      when:
+        - network_action == 'check'
+        - platform_nfs.backend == 'managed-nfs'
+        - "'WARN installation blocked' in nfs_policy.stdout"
+
+    - name: Stop after the requested firewall action
+      ansible.builtin.meta: end_play
+      when: network_action == 'configure'
+
+    - name: Restrict the dedicated Ubuntu server before package autostart
+      when: platform_nfs.backend == 'managed-nfs' and network_action == 'install'
+      block:
+        - name: Create systemd drop-in directories
+          ansible.builtin.file:
+            path: "/etc/systemd/system/{{ item }}.service.d"
+            state: directory
+            mode: '0755'
+          loop: [nfs-server, nfs-mountd]
+
+        - name: Limit kernel NFS to the selected IPv4 and disable legacy mount protocols
+          ansible.builtin.copy:
+            dest: "/etc/systemd/system/{{ item.unit }}.service.d/90-ai-platform.conf"
+            mode: '0644'
+            content: |
+              # Managed by platform-installer
+              [Service]
+              ExecStart=
+              ExecStart={{ item.command }}
+          loop:
+            - unit: nfs-server
+              command: "/usr/sbin/rpc.nfsd -H {{ platform_nfs.server }} -N 2 -N 3 -N 4.0 -V 4.1 --no-udp"
+            - unit: nfs-mountd
+              command: "/usr/sbin/rpc.mountd -N 2 -N 3"
+
+        - name: Load NFS restrictions before package installation
+          ansible.builtin.systemd_service:
+            daemon_reload: true
+
     - name: Check or install server storage packages
       ansible.builtin.include_tasks: ../roles/storage/tasks/packages.yaml
       vars:
@@ -60,6 +161,19 @@
             path: /etc/exports.d
             state: directory
 
+        - name: Enable NFS
+          ansible.builtin.systemd_service:
+            name: nfs-kernel-server
+            enabled: true
+            state: started
+
+        - name: Verify live NFS versions and bind address
+          ansible.builtin.script:
+            cmd: >-
+              ../roles/storage/files/nfs_network.py {{ platform_nfs | to_json | quote }} verify
+            executable: python3
+          changed_when: false
+
         - name: Write the cluster export file
           ansible.builtin.template:
             src: ../roles/storage/templates/nfs.exports.j2
@@ -67,12 +181,6 @@
             mode: '0644'
             owner: root
             group: root
-
-        - name: Enable NFS
-          ansible.builtin.systemd_service:
-            name: nfs-kernel-server
-            enabled: true
-            state: started
 
         - name: Reconcile NFS exports
           ansible.builtin.command: exportfs -ra
