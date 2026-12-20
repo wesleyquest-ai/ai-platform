@@ -24,14 +24,19 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Build and check the editor
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the editor
         run: |
-          image="ghcr.io/${GITHUB_REPOSITORY,,}/workspace-python-cpu:$GITHUB_SHA"
+          image="ghcr.io/${GITHUB_REPOSITORY,,}/workspace-python-cpu"
           echo "IMAGE=$image" >> "$GITHUB_ENV"
-          docker build --platform linux/amd64 --tag "$image" \
+          docker buildx build --load --platform linux/amd64 --tag "$image:$GITHUB_SHA" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             foundation/images/workspace/python-cpu
+
+      - name: Check the editor
+        run: |
           docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
             --entrypoint sh "$image" -ec '
               test "$(id -u)" = 1000
@@ -48,9 +53,21 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Publish the tested image and report the immutable reference
+      - name: Publish from the same BuildKit cache
+        id: publish
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: foundation/images/workspace/python-cpu
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Report the immutable reference
+        env:
+          DIGEST: ${{ steps.publish.outputs.digest }}
         run: |
-          docker push "$IMAGE"
-          digest=$(docker buildx imagetools inspect "$IMAGE" --format '{{.Manifest.Digest}}')
-          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
-          printf 'Workspace image `%s@%s`\n' "${IMAGE%:*}" "$digest" >> "$GITHUB_STEP_SUMMARY"
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "$IMAGE@$DIGEST" | tee -a "$GITHUB_STEP_SUMMARY"
