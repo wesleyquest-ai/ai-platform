@@ -3,13 +3,13 @@ set -euo pipefail
 umask 077
 mode=remote
 here=$(cd "$(dirname "$0")" && pwd)
-api=3
+api=4
 case ${1:-} in
   --local|--remote) mode=${1#--}; shift ;;
 esac
 case ${1:-help} in
   help|-h|--help)
-    echo 'platform-installer [--local|--remote] init | version | status | preflight | install | node add | access API_HOST | bootstrap | initial-password | repo | projects | identity | sso | portal | storage {--init|--render|--check|--configure-firewall|--install} | coder {--check|--prepare|--deploy|--activate} | verify [dns|https|k3s|platform|coder|storage] | tls SERVICE...'
+    echo 'platform-installer [--local|--remote] init | version | status | preflight | install | node add | access API_HOST | bootstrap | initial-password | repo | projects | identity | sso | portal | storage {--init|--render|--check|--configure-firewall|--install} | coder {--check|--prepare|--deploy|--activate|--connect PROJECT IMAGE@sha256:DIGEST [PULL_SECRET]} | verify [dns|https|k3s|platform|coder|storage] | tls SERVICE...'
     echo 'init is local only. Local: use the source checkout and hosts.local.yaml. access is remote only.'
     echo 'Local Ansible: --check, --ask-become-pass (default), or --no-become-pass.'
     echo 'Optional: PLATFORM_INGRESS_IP for either mode. Remote also reads $PLATFORM_SITE/ingress-ip.txt.'
@@ -25,8 +25,14 @@ case ${1:-help} in
     esac
     ssh=false ;;
   coder)
-    [[ $# == 2 ]] || { echo 'Use coder --check, --prepare, --deploy or --activate.' >&2; exit 2; }
+    if [[ ${2:-} == --connect ]]; then
+      [[ $# == 4 || $# == 5 ]] && [[ $3 =~ ^project-[a-z0-9-]+$ && $4 =~ ^[a-z0-9][a-z0-9._:/-]*@sha256:[0-9a-f]{64}$ ]] ||
+        { echo 'Use coder --connect PROJECT IMAGE@sha256:DIGEST [PULL_SECRET]' >&2; exit 2; }
+    else
+      [[ $# == 2 ]] || exit 2
+    fi
     case $2 in
+      --connect) shift 2; set -- coder-connect "$@" ;;
       --check) set -- verify coder-preflight ;;
       --prepare) set -- coder-prepare ;;
       --deploy) set -- coder-deploy ;;
@@ -94,6 +100,17 @@ if [[ $ssh == false || $1 == install ]]; then
   done
   if [[ $1 == version ]]; then echo 'Compatibility PASS (installer API)'; exit 0; fi
 fi
+if [[ $1 == coder-connect ]]; then
+  # Use the server's pinned CLI without installing it or persisting credentials.
+  digest=$(awk '$1=="digest:" {print $2; exit}' "$PLATFORM_GITOPS/platform/workspace/coder/values-common.yaml")
+  [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'Missing Coder image digest' >&2; exit 1; }
+  coder_dir=$(mktemp -d)
+  trap 'rm -f -- "$coder_dir/coder"; rmdir "$coder_dir"' EXIT
+  "${RUNTIME:-docker}" run --rm --network none --entrypoint /bin/cat \
+    "ghcr.io/coder/coder@$digest" /opt/coder > "$coder_dir/coder"
+  chmod 700 "$coder_dir/coder"
+  export PLATFORM_CODER_CLI="$coder_dir/coder"
+fi
 select_workspace_storage() {
   [[ $1 == storage && ${2:-} == --install ]] || return 0
   python3 - "$cluster/storage.yaml" <<'PYTHON'
@@ -103,7 +120,7 @@ from pathlib import Path
 
 path = Path(sys.argv[1])
 old = path.read_text()
-new, count = re.subn(r"(?m)^(  workspace:\n    storageClass: )(local-path|nfs|nfs-workspace)$", r"\g<1>nfs-workspace", old)
+new, count = re.subn(r"(?m)^(  workspace:\n    storageClass: )(local-path|nfs-workspace)$", r"\g<1>nfs-workspace", old)
 if count != 1:
     sys.exit("Review storage.workspace.storageClass in storage.yaml before selecting nfs-workspace")
 if old != new:
@@ -155,7 +172,7 @@ uid=$(id -u)
 gid=$(id -g)
 if (( uid == 0 )); then echo 'Run as a non-root management user' >&2; exit 1; fi
 passwd=$(mktemp)
-trap 'unlink "$passwd"' EXIT
+trap 'unlink "$passwd"; if [[ -n ${coder_dir:-} && $1 == coder-connect ]]; then rm -f -- "$coder_dir/coder"; rmdir "$coder_dir"; fi' EXIT
 printf 'root:x:0:0:root:/root:/bin/bash\ninstaller:x:%s:%s::/tmp/home:/bin/bash\n' "$uid" "$gid" > "$passwd"
 opts=(--rm -i --read-only --cap-drop ALL --security-opt no-new-privileges
       --tmpfs /tmp:rw,nosuid,nodev,mode=1777 --user "$uid:$gid" --env HOME=/tmp/home
@@ -237,6 +254,7 @@ else
     verify) if [[ ${2:-platform} != k3s && ${2:-platform} != storage ]]; then
         opts+=(--mount "type=bind,src=$site/pki/ca/ca.crt,dst=/pki/ca/ca.crt,readonly")
       fi ;;
+    coder-connect) opts+=(--mount "type=bind,src=$PLATFORM_CODER_CLI,dst=/opt/coder,readonly" --env PLATFORM_CODER_CLI=/opt/coder) ;;
     sso|coder-deploy|coder-activate) opts+=(--mount "type=bind,src=$site/pki/ca/ca.crt,dst=/pki/ca/ca.crt,readonly") ;;
   esac
 fi

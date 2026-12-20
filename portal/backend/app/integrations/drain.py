@@ -1,6 +1,5 @@
 """Bounded drain passes. Only the GitOps controller can delete a Namespace."""
 
-import json
 import re
 
 from fastapi import HTTPException
@@ -86,10 +85,6 @@ def require_automation(api):
             raise HTTPException(409, f"Check automatic prune and empty-app protection for {parent}.")
 
 
-def dynamic(storage):
-    return storage.get("project-storage", {}).get("pv", "").startswith("pvc-")
-
-
 def validate_volumes(api, key, storage, released=False):
     namespace = development_namespace(key)
     classes = client.StorageV1Api(api.api_client)
@@ -118,8 +113,6 @@ def validate_volumes(api, key, storage, released=False):
                 raise HTTPException(409, "Check shared volume protection.")
             continue
         sc = "nfs-project" if name == "project-storage" else "nfs-workspace"
-        if name.startswith("ws-") and spec.storage_class_name == "nfs":
-            sc = "nfs"
         params = classes.read_storage_class(sc, _request_timeout=_TIMEOUT).parameters
         volume = "pvc-" + claim["uid"]
         expected = "#".join(
@@ -135,14 +128,13 @@ def validate_volumes(api, key, storage, released=False):
 
 
 def volumes_gone(api, storage):
-    if dynamic(storage):
-        for claim in storage.values():
-            try:
-                api.read_persistent_volume(claim["pv"], _request_timeout=_TIMEOUT)
-                return False
-            except ApiException as exc:
-                if exc.status != 404:
-                    raise
+    for claim in storage.values():
+        try:
+            api.read_persistent_volume(claim["pv"], _request_timeout=_TIMEOUT)
+            return False
+        except ApiException as exc:
+            if exc.status != 404:
+                raise
     return True
 
 
@@ -156,24 +148,18 @@ def storage_inventory(api, key, uid):
             continue
         labels = meta.labels or {}
         wid = labels.get("com.coder.workspace.id", "")
-        static = {"project-storage": key + "-storage", "shared-storage": key + "-shared"}
-        if meta.name in static and labels.get("platform.ai-platform.io/project") == key:
+        if meta.name in ("project-storage", "shared-storage"):
             shared = meta.name == "shared-storage"
             valid = (
-                (meta.annotations or {}).get("platform.ai-platform.io/cleanup") == "managed"
+                labels.get("platform.ai-platform.io/project") == key
+                and (meta.annotations or {}).get("platform.ai-platform.io/cleanup") == "managed"
                 and (meta.annotations or {}).get(OPTION) == "Prune=false,Delete=false"
                 and (claim.spec.storage_class_name or "") == ("" if shared else "nfs-project")
-                and claim.spec.volume_name == (static[meta.name] if shared else "pvc-" + str(meta.uid))
-            )
-        elif meta.name in static:
-            valid = (
-                (meta.annotations or {}).get("platform.ai-platform.io/nfs-namespace-uid") == uid
-                and claim.spec.volume_name == static[meta.name]
-                and not claim.spec.storage_class_name
+                and claim.spec.volume_name == (key + "-shared" if shared else "pvc-" + str(meta.uid))
             )
         else:
             valid = (
-                claim.spec.storage_class_name in ("nfs", "nfs-workspace")
+                claim.spec.storage_class_name == "nfs-workspace"
                 and labels.get("app.kubernetes.io/name") == "coder-workspace"
                 and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", wid)
                 and meta.name == "ws-" + wid
@@ -183,27 +169,6 @@ def storage_inventory(api, key, uid):
         else:
             blocked += 1
     return blocked, managed
-
-
-def cleanup_complete(api, key, uid, approved, current):
-    name = "project-storage-cleanup"
-    state = api.read_namespaced_config_map(name, "portal-dev", _request_timeout=_TIMEOUT)
-    request = json.dumps({"namespace": uid, "claims": approved}, sort_keys=True)
-    value = (state.data or {}).get(key)
-    if value == "done-" + uid:
-        return not current
-    if not value:
-        if current != approved:
-            raise HTTPException(409, "Storage changed before cleanup.")
-        api.patch_namespaced_config_map(
-            name,
-            "portal-dev",
-            {"metadata": {"resourceVersion": state.metadata.resource_version}, "data": {key: request}},
-            _request_timeout=_TIMEOUT,
-        )
-    elif value != request:
-        raise HTTPException(409, "Unexpected storage cleanup request.")
-    return False
 
 
 def require_no_services(api, key):
@@ -232,15 +197,8 @@ def preview(key, settings):
         if managed and not {"project-storage", "shared-storage"} <= managed.keys():
             claims += len(managed)
             managed = {}
-        if dynamic(managed):
+        if managed:
             validate_volumes(api, key, managed)
-        elif managed:
-            queue = api.read_namespaced_config_map(
-                "project-storage-cleanup", "portal-dev", _request_timeout=_TIMEOUT
-            )
-            policy = (queue.metadata.annotations or {}).get("platform.ai-platform.io/cleanup")
-            if policy != "approved-nfs" or (queue.data or {}).get(key):
-                raise HTTPException(409, "Check NFS cleanup policy and pending storage requests.")
         return {"uid": ns.metadata.uid, "claims": claims, "storage": managed, "workloads": counts}
 
 
@@ -253,18 +211,13 @@ def frozen(api, key):
     return False
 
 
-def drain_pass(api, key, *, stop, job=None):
+def drain_pass(api, key, *, stop, job=None, released=False):
     if not frozen(api, key):
         return False
     uid = (job or {}).get("namespace_uid")
     approved = (job or {}).get("storage_approval") or {}
     blocked, current = storage_inventory(api, key, uid)
-    purge = (job or {}).get("phase") == "purge"
-    if (
-        blocked
-        or any(approved.get(k) != v for k, v in current.items())
-        or ((not purge or dynamic(approved)) and current != approved)
-    ):
+    if blocked or current != approved:
         raise HTTPException(409, "Unexpected or changed persistent volume claims.")
     objects = inventory(api, key)
     for group, kind in resources(api):
@@ -287,26 +240,8 @@ def drain_pass(api, key, *, stop, job=None):
                     if exc.status != 404:
                         raise
         return False
-    if dynamic(approved):
-        validate_volumes(
-            api,
-            key,
-            approved,
-            released=purge
-            or (
-                job["phase"] == "release"
-                and (
-                    api.read_namespace(
-                        development_namespace(key), _request_timeout=_TIMEOUT
-                    ).metadata.annotations
-                    or {}
-                ).get(OPTION)
-                == "Prune=true"
-            ),
-        )
-        return True
-    if purge and approved:
-        return cleanup_complete(api, key, uid, approved, current)
+    if approved:
+        validate_volumes(api, key, approved, released=released)
     return True
 
 
@@ -339,4 +274,10 @@ def observe(settings, job):
             if blocked or current != (job.get("storage_approval") or {}):
                 raise HTTPException(409, "Resolve persistent volume claims first.")
             return True
-        return drain_pass(api, key, stop=phase == "drain", job=job)
+        return drain_pass(
+            api,
+            key,
+            stop=phase == "drain",
+            job=job,
+            released=(ns.metadata.annotations or {}).get(OPTION) == "Prune=true",
+        )

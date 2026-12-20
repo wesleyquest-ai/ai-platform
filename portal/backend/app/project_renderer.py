@@ -140,15 +140,17 @@ def storage_objects(key, profile):
         }
 
 
+def minimum_storage(profile):
+    """One 10Gi home plus both shares when NFS is enabled."""
+    if profile:
+        return 3, 10 + profile["projectGi"] + profile["sharedGi"]
+    return 1, 10
+
+
 def add_storage(outputs, project, profile):
     key = project["id"]
     targets = paths(key)
     objects = list(storage_objects(key, profile))
-    quota = project.get("storageQuota")
-    if quota and (
-        quota["claims"] < 3 or quota["requestsGi"] < 10 + profile["projectGi"] + profile["sharedGi"]
-    ):
-        raise ValueError("Storage quota must fit both shares and one 10Gi home")
     for part, kind, target in (
         ("volumes", "PersistentVolume", "namespace"),
         ("claims", "PersistentVolumeClaim", "policies"),
@@ -190,6 +192,10 @@ def manifests(project, templates, phase=None):
     outputs[targets["policies"]] += "  - patch: |-\n" + "".join(
         "      " + line + "\n" for line in yaml.safe_dump(patch).splitlines()
     )
+    quota = project.get("storageQuota")
+    claims, size = minimum_storage(templates.get("storage"))
+    if not phase and quota and (quota["claims"] < claims or quota["requestsGi"] < size):
+        raise ValueError(f"Set storageQuota claims >= {claims}, requestsGi >= {size}")
     if templates.get("storage"):
         add_storage(outputs, project, templates["storage"])
     return outputs

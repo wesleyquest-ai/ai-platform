@@ -96,6 +96,10 @@ case "$command" in
       export PLATFORM_CA=/pki/ca
       kubectl --request-timeout=15s get node "${names[0]}"
     fi
+    if [[ $command == coder-connect ]]; then
+      python3 clusters/onprem/scripts/render-delivery.py --check
+      exec python3 clusters/onprem/scripts/workspace/connect-project.py "$@"
+    fi
     if [[ $command == verify && ${1:-} == storage ]]; then
       [[ $# == 1 ]] || exit 2
       exec python3 clusters/onprem/scripts/storage.py verify

@@ -212,7 +212,7 @@ def test_automation_preflight(monkeypatch):
     drain.require_automation(Mock())
 
 
-def test_approved_nfs_cleanup(monkeypatch):
+def test_legacy_storage_blocks_deletion(monkeypatch):
     api = Mock()
     key = "project-a"
     uid = "namespace"
@@ -233,24 +233,8 @@ def test_approved_nfs_cleanup(monkeypatch):
         claims.append(SimpleNamespace(metadata=meta, spec=spec))
     monkeypatch.setattr(drain, "_pages", lambda *_: iter(claims))
     blocked, approved = drain.storage_inventory(api, key, uid)
-    assert not blocked and len(approved) == 3
-    assert drain.storage_inventory(api, key, "replacement")[0] == 2
-    claims[-1].metadata.labels = {}
-    assert drain.storage_inventory(api, key, uid)[0] == 1
-    queue = api.read_namespaced_config_map.return_value
-    queue.metadata.resource_version = "v1"
-    queue.data = {}
-    with pytest.raises(HTTPException):
-        drain.cleanup_complete(api, key, uid, approved, {})
-    assert not drain.cleanup_complete(api, key, uid, approved, approved)
-    body = api.patch_namespaced_config_map.call_args.args[2]
-    assert json.loads(body["data"][key]) == {"namespace": uid, "claims": approved}
-    queue.data = body["data"]
-    assert not drain.cleanup_complete(api, key, uid, approved, {})
-    queue.data = {key: "done-" + uid}
-    assert not drain.cleanup_complete(api, key, uid, approved, approved)
-    assert drain.cleanup_complete(api, key, uid, approved, {})
-    api.delete_namespaced_persistent_volume_claim.assert_not_called()
+    assert blocked == 3 and not approved
+    api.patch_namespaced_config_map.assert_not_called()
 
 
 def test_dynamic_project_volume_checks(monkeypatch):

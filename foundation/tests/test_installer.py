@@ -21,7 +21,7 @@ class InstallerTests(unittest.TestCase):
         self.env.pop("PLATFORM_CA_CERT", None)
         self.domain = self.root / "clusters/onprem/domain.txt"
         self.domain.parent.mkdir(parents=True)
-        (self.domain.parent / "installer-api").write_text("3")
+        (self.domain.parent / "installer-api").write_text("4")
         scripts = self.domain.parent / "scripts"
         scripts.mkdir()
         (scripts / "verification").mkdir()
@@ -172,6 +172,20 @@ echo abc1234""")
             self.assertEqual("dst=/pki/ca,readonly" in args, option == "prepare")
         with self.assertRaises(subprocess.CalledProcessError):
             self.cli("coder", "--prepare", "--deploy")
+
+    def test_connect(self):
+        values = self.root / "platform/workspace/coder/values-common.yaml"
+        values.parent.mkdir(parents=True)
+        digest = "sha256:" + "a" * 64
+        values.write_text("coder:\n  image:\n    digest: " + digest + "\n")
+        image = "registry.test/team/python@" + digest
+        args = self.cli("coder", "--connect", "project-team", image, "pull-secret")
+        self.assertIn("dst=/opt/coder,readonly", args)
+        self.assertIn("coder-connect\nproject-team\n" + image + "\npull-secret", args)
+        self.assertNotIn("SSH_AUTH_SOCK", args)
+        for key, ref in (("team", image), ("project-team", "cpu:latest")):
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.cli("coder", "--connect", key, ref)
 
     def test_storage_modes(self):
         settings = self.domain.parent / "storage.yaml"

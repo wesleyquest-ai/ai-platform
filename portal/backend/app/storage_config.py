@@ -8,7 +8,6 @@ import yaml
 CLUSTER_ID = "onprem"
 STORAGE = f"clusters/{CLUSTER_ID}/storage.yaml"
 NFS = f"clusters/{CLUSTER_ID}/nfs.yaml"
-NFS_HOMES = ("nfs", "nfs-workspace")
 
 
 def classes(text):
@@ -26,7 +25,7 @@ def classes(text):
         if not isinstance(entry, dict) or set(entry) != {"storageClass"}:
             raise ValueError(f"Expected storage.{role}.storageClass")
         name = entry["storageClass"]
-        if role == "workspace" and name in NFS_HOMES:
+        if role == "workspace" and name == "nfs-workspace":
             result[role] = name
             continue
         if (
@@ -175,7 +174,7 @@ def profile(cfg, cluster_id):
 
 def catalog_config(storage, nfs, projects):
     choices = classes(storage)
-    if choices["workspace"] not in NFS_HOMES:
+    if choices["workspace"] != "nfs-workspace":
         return choices, None
     return choices, nfs_config(nfs, projects)
 
