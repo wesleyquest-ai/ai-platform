@@ -41,10 +41,14 @@ jobs:
           docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
             --entrypoint sh "$IMAGE:$GITHUB_SHA" -ec '
               test "$(id -u)" = 1000
+              test "$(id -g)" = 1000
+              test "$(id -un):$(id -gn)" = workspace:workspace
+              test "$USER:$HOME:$PWD" = workspace:/home/workspace:/home/workspace
+              test "$(getent passwd 1000 | cut -d: -f6)" = "$HOME"
               python3 -c "import ssl, sqlite3, ctypes, venv"
               git --version
               code-server --auth none --bind-addr 127.0.0.1:8080 --disable-telemetry \
-                --disable-update-check /home/coder &
+                --disable-update-check /home/workspace &
               curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/healthz
             '
 

@@ -3,6 +3,7 @@ FROM codercom/code-server@sha256:bd4a3a022ff016954bf9ae6ea0bce6c7eef96a69da4d2fe
 COPY --from=python /usr/local/ /usr/local/
 USER root
 RUN ldconfig && python3 -c 'import ssl, sqlite3, ctypes, venv' && git --version && code-server --version
-ENV HOME=/home/coder
-WORKDIR /home/coder
+RUN groupmod -n workspace coder && usermod -l workspace -d /home/workspace -m coder
+ENV USER=workspace HOME=/home/workspace
+WORKDIR /home/workspace
 USER 1000:1000
