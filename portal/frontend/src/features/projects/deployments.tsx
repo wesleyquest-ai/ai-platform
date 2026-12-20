@@ -1,0 +1,99 @@
+import { useQuery } from "@tanstack/react-query"
+import { Link, useSearchParams } from "react-router"
+import { apiQuery } from "@/lib/api"
+import { ErrorState, LoadingState } from "@/components/common/feedback"
+import { PageHeading } from "@/components/common/page-heading"
+import { Refresh } from "@/components/common/refresh"
+import { Badge } from "@/components/ui/badge"
+import { Card } from "@/components/ui/card"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+
+type Release = {
+  project: string; service: string; application: string; environment: string; namespace: string
+  health: string; sync: string; revision: string | null; operation: string | null
+  ready: number | null; desired: number | null; images: string[]; conditions: string[]
+  history: {revision: string | null; deployed: string | null}[]
+}
+
+export const deploymentQuery = (project?: string) =>
+  apiQuery<Release[]>("/deployments" + (project ? "?project=" + encodeURIComponent(project) : ""))
+
+const control = "h-9 rounded-md border bg-background px-3 text-sm"
+const attention = (r: Release) => r.sync !== "Synced" || ["Failed","Error"].includes(r.operation ?? "") ||
+  !["Healthy","Progressing"].includes(r.health)
+
+export function Deployments({project}: {project?: string}) {
+  const query = useQuery({...deploymentQuery(project), refetchInterval: 30_000})
+  const [params, setParams] = useSearchParams()
+  function update(key: string, value: string) {
+    const next = new URLSearchParams(params)
+    if (value) next.set(key, value)
+    else next.delete(key)
+    if (key !== "release") next.delete("release")
+    setParams(next, {replace: key === "q"})
+  }
+  const rows = query.data ?? []
+  const search = params.get("q") ?? ""
+  const filter = params.get("status") ?? ""
+  const selected = project ?? params.get("project")
+  const scoped = rows.filter(r => (!selected || r.project === selected) &&
+    [r.project,r.service,...r.images].join(" ").toLowerCase().includes(search.toLowerCase()))
+  const groups = [
+    {label:"All", value:"", count:scoped.length},
+    {label:"Healthy", value:"Healthy", count:scoped.filter(r => r.health==="Healthy").length},
+    {label:"Progressing", value:"Progressing", count:scoped.filter(r => r.health==="Progressing").length},
+    {label:"Needs attention", value:"attention", count:scoped.filter(attention).length},
+  ]
+  const visible = scoped.filter(r => !filter || (filter==="attention" ? attention(r) : r.health===filter))
+  const detail = visible.find(r => r.application === params.get("release"))
+  return <>
+    {!project && <PageHeading title="Deployments" demo={false} description="GitOps sync and runtime health across your projects"
+      action={<Refresh busy={query.isFetching} updated={query.dataUpdatedAt} refresh={()=>void query.refetch()} />} />}
+    {query.isPending ? <LoadingState/> : query.isError ?
+      <ErrorState error={query.error} retry={()=>void query.refetch()}/> :
+      <Card className="min-w-0 gap-4 p-5 shadow-none">
+        <div className="flex flex-wrap gap-2">
+          {groups.map(g=><button key={g.value} aria-pressed={filter===g.value}
+            className="focus-ring rounded-md border px-3 py-2 text-sm hover:bg-muted aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+            onClick={()=>update("status",g.value)}>{g.label} · {g.count}</button>)}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <input className={control+" min-w-0 flex-1"} type="search" aria-label="Search deployments"
+            placeholder="Search services, projects or images" value={search} onChange={e=>update("q",e.target.value)}/>
+          {!project && <select className={control} aria-label="Project" value={selected ?? ""} onChange={e=>update("project",e.target.value)}>
+            <option value="">All projects</option>
+            {[...new Set(rows.map(r=>r.project))].sort().map(id=><option key={id}>{id}</option>)}
+          </select>}
+        </div>
+        {!visible.length ? <p role="status" className="py-10 text-center text-sm text-muted-foreground">
+          {rows.length ? "No deployments match these filters." : "No service deployments registered yet."}</p> :
+          <Table>
+            <TableHeader><TableRow>{["Service","Environment","Image","Sync","Health","Ready pods","Last deployment"].map(h=>
+              <TableHead key={h}>{h}</TableHead>)}</TableRow></TableHeader>
+            <TableBody>{visible.map(r=><TableRow key={r.application} data-state={detail===r?"selected":undefined}>
+              <TableCell><button className="focus-ring font-medium underline underline-offset-4" aria-expanded={detail===r}
+                onClick={()=>update("release",detail===r?"":r.application)}>{r.service}</button>
+                {!project && <Link className="block text-xs text-muted-foreground hover:underline"
+                  to={"/projects/"+r.project+"/development/deployments"}>{r.project}</Link>}</TableCell>
+              <TableCell>{r.environment}</TableCell>
+              <TableCell className="max-w-56 truncate" title={r.images.join(", ")}>{r.images[0]?.split("/").pop() ?? "—"}</TableCell>
+              <TableCell><Badge variant={r.sync==="Synced"?"secondary":"outline"}>{r.sync}</Badge></TableCell>
+              <TableCell className={r.health==="Healthy"?"text-emerald-700 dark:text-emerald-400":r.health==="Degraded"?"text-destructive":""}>
+                {r.health}{["Failed","Error"].includes(r.operation ?? "") && <div className="text-destructive">Sync {r.operation}</div>}</TableCell>
+              <TableCell>{r.ready==null?"—":r.ready+" / "+r.desired}</TableCell>
+              <TableCell>{r.history[0]?.deployed ? new Date(r.history[0].deployed).toLocaleString():"—"}</TableCell>
+            </TableRow>)}</TableBody>
+          </Table>}
+        {detail && <section className="space-y-2 border-t pt-4 text-sm [overflow-wrap:anywhere]">
+          <h2 className="font-semibold">{detail.application} · {detail.namespace}</h2>
+          <p>Compared Git revision · <code>{detail.revision ?? "—"}</code></p>
+          <p>Last operation · {detail.operation ?? "—"}</p>
+          {detail.conditions.map((c,i)=><p key={i} className="text-destructive">{c}</p>)}
+          {detail.images.map(image=><code key={image} className="block">{image}</code>)}
+          <h3 className="pt-2 font-medium">Recent Argo CD deployments</h3>
+          {!detail.history.length && <p>No history available.</p>}
+          {detail.history.map((h,i)=><p key={i}>{h.deployed ? new Date(h.deployed).toLocaleString():"—"} · <code>{h.revision}</code></p>)}
+        </section>}
+      </Card>}
+  </>
+}

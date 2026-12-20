@@ -9,7 +9,7 @@ from urllib3.exceptions import HTTPError
 
 from .. import demo, project_renderer
 from ..auth import Principal
-from ..integrations import kubernetes, prometheus
+from ..integrations import deployments, kubernetes, prometheus
 from ..schemas import (
     KubernetesProjectDetail,
     KubernetesProjects,
@@ -35,6 +35,24 @@ def router(ctx: Context) -> APIRouter:
     def require_project(user: Principal | None, project: str) -> None:
         if user is not None and not user.can_read(project):
             raise HTTPException(403, "You do not have access to this project.")
+
+    @api.get("/deployments")
+    def releases(user: Viewer, project: str | None = None):
+        if user is None:
+            raise HTTPException(401, "Sign in to view deployments.")
+        if project is not None:
+            require_project(user, project)
+        if settings.kubernetes_mode == "demo" or not settings.projects_file:
+            raise HTTPException(503, "Deployment tracking requires a live project catalog.")
+        allowed = {key for key in ctx.project_ids() if user.can_read(key)}
+        if project is not None:
+            if project not in allowed:
+                raise HTTPException(404, "Project not found")
+            allowed = {project}
+        try:
+            return deployments.read(settings, allowed)
+        except (ApiException, ConfigException, HTTPError, OSError) as exc:
+            raise HTTPException(503, "Deployment data unavailable. Check portal-reader access.") from exc
 
     @api.get("/projects")
     def projects(user: Viewer) -> Projects | KubernetesProjects:

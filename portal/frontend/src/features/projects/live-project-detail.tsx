@@ -1,3 +1,4 @@
+import { Deployments, deploymentQuery } from "./deployments"
 import { Inventory, Pods } from "./development-resources"
 import { UsageHistory } from "@/components/charts/usage-history"
 import { QuotaMeter,quantity } from "./quota-meter"
@@ -10,7 +11,7 @@ import { sessionQuery } from "../auth/api"
 import { Navigate, Link, useLocation, useNavigate } from "react-router"
 import { Refresh } from "@/components/common/refresh"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { overviewUsageQuery } from "../overview/api"
 import { metrics } from "../infrastructure/utilization"
 import { Button } from "@/components/ui/button"
@@ -25,7 +26,10 @@ export function LiveProjectDetail({ data, updated, busy, refresh }: {
   data: KubernetesProjectDetail; updated: number; busy: boolean; refresh: () => void
 }) {
   const navigate = useNavigate()
-  const tab = useLocation().pathname.split("/")[3] || "overview"
+  const client = useQueryClient()
+  const [, , , section, child] = useLocation().pathname.split("/")
+  const tab = section === "workloads" ? "development" : section || "overview"
+  const view = section === "workloads" ? "workloads" : child || "workspaces"
   const base = "/projects/" + encodeURIComponent(data.id)
   const summary = useQuery({ ...overviewUsageQuery, enabled: tab === "overview", refetchInterval: 30_000 })
   const session = useQuery(sessionQuery)
@@ -47,16 +51,16 @@ export function LiveProjectDetail({ data, updated, busy, refresh }: {
       demo={false} status={tab === "production" ? undefined : <StatusBadge status={data.status} />}
       action={<><Favorite id={data.id} info={info}/><Refresh updated={updated} busy={busy || summary.isFetching} refresh={() => {
         refresh()
+        if (view === "deployments") void client.invalidateQueries(deploymentQuery(data.id))
         if (tab === "overview") { void summary.refetch(); void prefs.refetch() }
       }} /></>} />
     <Tabs value={tab} className="min-w-0 gap-4"
       onValueChange={next => navigate(next === "overview" ? base : base + "/" + next)}>
       <TabsList variant="line" aria-label="Project environments" className="max-w-full justify-start overflow-x-auto [&_button]:flex-none">
         <TabsTrigger value="overview">Overview</TabsTrigger>
-        <TabsTrigger value="development">Workspaces</TabsTrigger>
-        <TabsTrigger value="workloads">Workloads</TabsTrigger>
-        <TabsTrigger value="storage">Storage</TabsTrigger>
+        <TabsTrigger value="development">Development</TabsTrigger>
         <TabsTrigger value="production">Production</TabsTrigger>
+        <TabsTrigger value="storage">Storage</TabsTrigger>
         {manager && <TabsTrigger value="members">Members</TabsTrigger>}
         {admin && <TabsTrigger value="settings">Settings</TabsTrigger>}
       </TabsList>
@@ -97,7 +101,7 @@ export function LiveProjectDetail({ data, updated, busy, refresh }: {
           <Link className="border-t pt-3 text-sm text-muted-foreground hover:underline" to={base+"/production"}>Production · Not provisioned</Link>
         </Card>
         <Card className="col-span-full min-w-0 gap-3 p-5 shadow-none">
-          <CardTitle><Link to={base + "/workloads"} className="inline-flex items-center gap-2 hover:underline">
+          <CardTitle><Link to={base + "/development/workloads"} className="inline-flex items-center gap-2 hover:underline">
             Pod placement <ArrowRight className="size-4" aria-hidden /></Link></CardTitle>
           <CardDescription>{data.pods.length} pods · {nodes.size} assigned nodes
             {pending > 0 && <span className="font-medium text-amber-700 dark:text-amber-400"> · {pending} pending</span>}
@@ -106,14 +110,6 @@ export function LiveProjectDetail({ data, updated, busy, refresh }: {
         </Card>
         <div className="col-span-full min-w-0"><UsageHistory id={data.id}/></div>
         {admin && <div className="@2xl/main:col-span-2"><RecentOperations project={data.id}/></div>}
-      </TabsContent>
-      <TabsContent value="workloads" className="grid min-w-0 gap-4">
-        <Card className="min-w-0 gap-3 p-4 shadow-none"><CardTitle>Development workloads</CardTitle>
-          <Inventory id={data.id} section="workloads" />
-        </Card>
-        <Card className="min-w-0 gap-3 p-4 shadow-none"><CardTitle>Pod placement</CardTitle>
-          <Pods data={data} />
-        </Card>
       </TabsContent>
       <TabsContent value="storage" className="min-w-0">
         <Card className="gap-3 p-4 shadow-none"><CardTitle>Persistent volume claims</CardTitle>
@@ -131,7 +127,23 @@ export function LiveProjectDetail({ data, updated, busy, refresh }: {
       <TabsContent value="production"><Production /></TabsContent>
       <TabsContent value="development" className="grid min-w-0 gap-4">
         <p className="text-sm text-muted-foreground">Development · Namespace {data.namespace}</p>
-        <Development data={data} restricted={!admin && user?.roles[data.id]==="viewer"} />
+        <Tabs value={view} onValueChange={next => navigate(base+"/development"+(next==="workspaces"?"":"/"+next))} className="min-w-0 gap-4">
+          <TabsList aria-label="Development views" className="max-w-full justify-start overflow-x-auto [&_button]:flex-none">
+            {["Workspaces","Deployments","Workloads","Resources"].map(label=>
+              <TabsTrigger key={label} value={label.toLowerCase()}>{label}</TabsTrigger>)}
+          </TabsList>
+          <TabsContent value="workspaces"><Development data={data} restricted={!admin && user?.roles[data.id]==="viewer"} /></TabsContent>
+          <TabsContent value="deployments" className="min-w-0"><Deployments project={data.id}/></TabsContent>
+          <TabsContent value="resources" className="grid min-w-0 gap-4"><ProjectUsage data={data} /></TabsContent>
+          <TabsContent value="workloads" className="grid min-w-0 gap-4">
+            <Card className="min-w-0 gap-3 p-4 shadow-none"><CardTitle>Development workloads</CardTitle>
+              <Inventory id={data.id} section="workloads" />
+            </Card>
+            <Card className="min-w-0 gap-3 p-4 shadow-none"><CardTitle>Pod placement</CardTitle>
+              <Pods data={data} />
+            </Card>
+          </TabsContent>
+        </Tabs>
       </TabsContent>
     </Tabs>
   </>
@@ -162,6 +174,6 @@ function Development({ data, restricted }: { data: KubernetesProjectDetail; rest
       {data.coder_url && <a className="inline-flex items-center gap-2 text-sm font-medium underline"
         href={data.coder_url} target="_blank" rel="noreferrer">Open Coder <ArrowRight className="size-4" /></a>}
     </Card>
-    <ProjectUsage data={data} />
+
   </>
 }

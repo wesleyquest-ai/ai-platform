@@ -1,0 +1,110 @@
+from contextlib import nullcontext
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+
+from app.api import projects
+from app.api.dependencies import Context
+from app.auth import Principal
+from app.integrations import deployments, drain
+
+
+def application():
+    return {
+        "metadata": {
+            "name": "project-a-api-dev",
+            "labels": {
+                "app.kubernetes.io/name": "api",
+                deployments.PREFIX + "project": "project-a",
+                deployments.PREFIX + "environment": "dev",
+            },
+        },
+        "spec": {
+            "project": "project-a-dev-apps",
+            "destination": {"namespace": "project-a-dev", "server": "https://kubernetes.default.svc"},
+            "source": {
+                "repoURL": "https://example.org/repo.git",
+                "path": "apps/project-a/api/overlays/development",
+            },
+        },
+        "status": {
+            "sync": {"status": "OutOfSync"},
+            "health": {"status": "Healthy"},
+            "history": [{"revision": str(i), "source": {"secret": "hidden"}} for i in range(12)],
+        },
+    }
+
+
+def test_scope_and_history():
+    app = application()
+    allowed = {"project-a"}
+    row = deployments.service(app, allowed, "https://example.org/repo")
+    assert row["sync"] == "OutOfSync" and row["health"] == "Healthy"
+    assert len(row["history"]) == 10 and row["history"][0]["revision"] == "11"
+    assert "hidden" not in str(row)
+    assert not deployments.service(app, {"project-b"}, None)
+    assert not deployments.service(app, allowed, "https://example.org/other")
+    for path, value in [
+        (("metadata", "labels", deployments.PREFIX + "environment"), "prod"),
+        (("spec", "destination", "namespace"), "project-b-dev"),
+        (("spec", "destination", "server"), "remote"),
+        (("spec", "project"), "project-a-dev-policies"),
+        (("spec", "source", "path"), "projects/project-a/policies"),
+        (("metadata", "name"), "project-b-api-dev"),
+    ]:
+        obj = app = application()
+        for key in path[:-1]:
+            obj = obj[key]
+        obj[path[-1]] = value
+        assert not deployments.service(app, allowed, None)
+
+
+def test_paging_and_counts(monkeypatch):
+    argo = Mock()
+    argo.list_namespaced_custom_object.side_effect = [
+        {"metadata": {"continue": "next"}, "items": []},
+        {"metadata": {}, "items": [application()]},
+    ]
+    monkeypatch.setattr(deployments.client, "CustomObjectsApi", lambda _: argo)
+    monkeypatch.setattr(deployments, "_core_api", lambda *_: nullcontext(Mock()))
+    dep = Mock()
+    dep.metadata.name = "api"
+    dep.metadata.labels = {"app.kubernetes.io/name": "api"}
+    dep.status.ready_replicas = 2
+    dep.spec.replicas = 3
+    monkeypatch.setattr(deployments, "_pages", lambda _, ns: [dep] if ns == "project-a-dev" else [])
+    settings = SimpleNamespace(gitops_web_url=None, kubernetes_mode="in-cluster", kubeconfig=None)
+    (row,) = deployments.read(settings, {"project-a"})
+    assert (row["ready"], row["desired"]) == (2, 3)
+    assert argo.list_namespaced_custom_object.call_args.kwargs["_continue"] == "next"
+    with pytest.raises(HTTPException):
+        drain.require_no_services(Mock(), "project-a")
+    argo.get_namespaced_custom_object.side_effect = drain.ApiException(status=404)
+    drain.require_no_services(Mock(), "project-b")
+    argo.get_namespaced_custom_object.side_effect = drain.ApiException(status=403)
+    with pytest.raises(drain.ApiException):
+        drain.require_no_services(Mock(), "project-b")
+
+
+def test_project_filter(monkeypatch):
+    user = Principal(id="u", name="U", admin=False, projects=["project-a"])
+    settings = SimpleNamespace(kubernetes_mode="in-cluster", projects_file="catalog")
+    ctx = Context(settings, SimpleNamespace(require_user=lambda: user))
+    monkeypatch.setattr(ctx, "project_ids", lambda: {"project-a", "project-b"})
+    reader = Mock(return_value=[])
+    monkeypatch.setattr(deployments, "read", reader)
+    api = FastAPI()
+    api.include_router(projects.router(ctx))
+    with TestClient(api) as http:
+        assert http.get("/deployments?project=project-b").status_code == 403
+        reader.assert_not_called()
+        assert http.get("/deployments").json() == []
+        reader.assert_called_once_with(settings, {"project-a"})
+        user.admin = True
+        assert http.get("/deployments").status_code == 200
+        reader.assert_called_with(settings, {"project-a", "project-b"})
+        reader.side_effect = OSError()
+        assert http.get("/deployments").status_code == 503

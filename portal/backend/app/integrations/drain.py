@@ -138,9 +138,24 @@ def cleanup_complete(api, key, uid, approved, current):
     return False
 
 
+def require_no_services(api, key):
+    # An AppProject stays in place until all its Applications have been removed.
+    scope = development_namespace(key) + "-apps"
+    try:
+        client.CustomObjectsApi(api.api_client).get_namespaced_custom_object(
+            "argoproj.io", "v1alpha1", "argocd", "appprojects", scope, _request_timeout=_TIMEOUT
+        )
+    except ApiException as exc:
+        if exc.status == 404:
+            return
+        raise
+    raise HTTPException(409, f"Remove service Applications and AppProject {scope} before deletion.")
+
+
 def preview(key, settings):
     with _core_api(settings.kubernetes_mode, settings.kubeconfig) as api:
         require_automation(api)
+        require_no_services(api, key)
         ns = api.read_namespace(development_namespace(key), _request_timeout=_TIMEOUT)
         if not guarded(api, ns, key):
             raise HTTPException(409, "Sync project deletion protections in Argo CD first.")
@@ -222,6 +237,7 @@ def observe(settings, job):
         if phase == "verify":
             return False
         require_automation(api)
+        require_no_services(api, key)
         if phase == "release":
             # A previous commit may have succeeded before the worker restarted.
             if not (guarded(api, ns, key) or guarded(api, ns, key, released=True)):

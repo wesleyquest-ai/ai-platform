@@ -1,5 +1,5 @@
 import {
-  Activity, Boxes, Database, FolderKanban, LayoutDashboard, Server, Settings2, Sparkles, Terminal,
+  Activity, Rocket, Boxes, Database, FolderKanban, LayoutDashboard, Server, Settings2, Sparkles, Terminal,
   type LucideIcon,
 } from "lucide-react"
 
@@ -15,6 +15,7 @@ export type NavigationItem = {
 export const navigation: NavigationItem[] = [
   { label: "Overview", href: "/", icon: LayoutDashboard, showInSidebar: true },
   { label: "Projects", href: "/projects", icon: FolderKanban, showInSidebar: true },
+  { label: "Deployments", href: "/deployments", icon: Rocket, showInSidebar: true },
   { label: "Infrastructure", href: "/infrastructure", icon: Server, showInSidebar: true },
   { label: "Activity", href: "/activity", icon: Activity, showInSidebar: true, adminOnly: true },
   { label: "Workspaces", href: "/workspaces", icon: Terminal },

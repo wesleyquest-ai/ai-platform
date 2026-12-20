@@ -1,3 +1,4 @@
+import { Deployments } from "@/features/projects/deployments"
 import { Activity } from "@/features/activity/activity"
 import { Link, createBrowserRouter } from "react-router"
 import { PageHeading } from "@/components/common/page-heading"
@@ -26,6 +27,7 @@ export const router = createBrowserRouter([{
   element: <AppLayout />,
   children: [
     { index: true, element: <Overview /> },
+    { path: "deployments", element: <Deployments /> },
     { path: "activity", element: <Activity /> },
     { path: "projects", children: [
       { index: true, element: <Projects /> },
@@ -33,6 +35,7 @@ export const router = createBrowserRouter([{
       { path: ":projectId/settings", element: <ProjectDetail /> },
       { path: ":projectId", element: <ProjectDetail /> },
       { path: ":projectId/development", element: <ProjectDetail /> },
+      ...["workloads","deployments","resources"].map(section => ({path: ":projectId/development/"+section, element: <ProjectDetail />})),
       { path: ":projectId/workloads", element: <ProjectDetail /> },
       { path: ":projectId/storage", element: <ProjectDetail /> },
       { path: ":projectId/production", element: <ProjectDetail /> },
