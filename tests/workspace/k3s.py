@@ -25,7 +25,7 @@ PROBE = """
 import socket, sys, os
 from pathlib import Path
 user, peer, server, mode = sys.argv[1:]
-home = Path('/home/coder/private')
+home = Path('/home/workspace/private')
 project = Path('/project')
 def require(ok, why):
     if not ok: raise RuntimeError(why)
@@ -165,7 +165,7 @@ def workspace(user, home, server, peer="", restart=False, node=None):
     volumes = [
         (key, {"persistentVolumeClaim": {"claimName": claim, "readOnly": ro}}, path, ro)
         for key, claim, path, ro in [
-            ("home", home, "/home/coder", False),
+            ("home", home, "/home/workspace", False),
             ("project", "project-storage", "/project", False),
             ("shared", "shared-storage", "/shared", True),
         ]

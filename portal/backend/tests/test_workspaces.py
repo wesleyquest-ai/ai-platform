@@ -41,6 +41,9 @@ def test_manifest():
     with pytest.raises(ValidationError):
         w.Options(**OPTS, pull_secret="other")
     assert not pod["automountServiceAccountToken"]
+    editor_container = pod["containers"][0]
+    assert editor_container["args"][-1] == "/home/workspace"
+    assert editor_container["volumeMounts"][0]["mountPath"] == "/home/workspace"
     assert pod["volumes"][0]["persistentVolumeClaim"]["claimName"] == home.metadata.name
     assert pod["volumes"][2]["persistentVolumeClaim"]["readOnly"]
     assert service["spec"]["selector"] == deploy["spec"]["selector"]["matchLabels"]

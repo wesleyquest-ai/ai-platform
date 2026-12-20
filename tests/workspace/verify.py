@@ -33,7 +33,7 @@ class App(BaseHTTPRequestHandler):
         self.send_response(500 if 'Authorization' in self.headers else 200)
         self.send_header('X-Workspace-Probe', 'reached')
         self.end_headers()
-        self.wfile.write(Path('/home/coder/private').read_bytes())
+        self.wfile.write(Path('/home/workspace/private').read_bytes())
 HTTPServer(('', 8000), App).serve_forever()
 """
 CLIENT = """
@@ -157,7 +157,7 @@ def main():
                 user,
                 [
                     "-v",
-                    volumes[user] + ":/home/coder",
+                    volumes[user] + ":/home/workspace",
                     "-v",
                     volumes["project"] + ":/project",
                     "-v",
@@ -177,7 +177,7 @@ def main():
                 "sh",
                 "-ec",
                 f"""
-                echo -n {user} >/home/coder/private
+                echo -n {user} >/home/workspace/private
                 echo {user} >/project/{user}
                 test "$(cat /shared/sample)" = public
                 if touch /shared/write 2>/dev/null; then exit 1; fi

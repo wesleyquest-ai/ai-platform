@@ -89,6 +89,7 @@ def claim_manifest(owner, options):
 
 
 def workloads(home, options, image, pull_secret=None):
+    home_path = "/home/workspace"
     meta = home.metadata
     labels = {APP: NAME, INSTANCE: meta.name, OWNER: meta.labels[OWNER]}
     metadata = {
@@ -108,7 +109,7 @@ def workloads(home, options, image, pull_secret=None):
     if options.gpu:
         resources["nvidia.com/gpu"] = str(options.gpu)
     mounts = [
-        ("home", meta.name, "/home/coder"),
+        ("home", meta.name, home_path),
         ("project", "project-storage", "/project"),
         ("shared", "shared-storage", "/shared"),
     ]
@@ -133,7 +134,7 @@ def workloads(home, options, image, pull_secret=None):
                     "0.0.0.0:8080",
                     "--disable-telemetry",
                     "--disable-update-check",
-                    "/home/coder",
+                    home_path,
                 ],
                 "readinessProbe": {"httpGet": {"path": "/healthz", "port": 8080}},
                 "resources": {"limits": resources, "requests": resources},
