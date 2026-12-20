@@ -8,10 +8,35 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from test_auth import API, ORIGIN, catalog_project, configured_app
+from urllib3 import HTTPResponse
 
 from app.auth import Principal
 from app.integrations import gitops, kubernetes, trace
 from app.services import operations
+
+
+def test_project_capacity_with_live_client_tracing(monkeypatch):
+    # Keep real Kubernetes request dispatch. Only replace config loading and network I/O.
+    def configure(*, client_configuration):
+        client_configuration.host = "https://cluster.test"
+        client_configuration.api_key["authorization"] = "Bearer secret"
+
+    def respond(self, method, url, **kwargs):
+        return HTTPResponse(
+            status=200,
+            headers={"Content-Type": "application/json"},
+            body=b'{"apiVersion":"v1","kind":"NodeList","metadata":{},"items":[]}',
+        )
+
+    monkeypatch.setattr(kubernetes.config, "load_incluster_config", configure)
+    monkeypatch.setattr("urllib3.PoolManager.request", respond)
+    with trace.capture() as calls:
+        assert kubernetes.list_nodes("in-cluster", None) == []
+    assert len(calls) == 1
+    assert calls[0]["path"] == "/api/v1/nodes"
+    assert calls[0]["method"] == "GET"
+    assert calls[0]["status"] == 200
+    assert "secret" not in str(calls)
 
 
 def test_capture_excludes_credentials():

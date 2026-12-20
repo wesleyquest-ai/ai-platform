@@ -39,7 +39,15 @@ async function submit(change: Change): Promise<{ operation_id?:string; commit: s
   })
   if (!response.ok) {
     const body = await response.json().catch(() => null)
-    throw new Error(typeof body?.detail === "string" ? body.detail : "Check the project ID and quota values.")
+    if (typeof body?.detail === "string") throw new Error(body.detail)
+    if (response.status === 422 && Array.isArray(body?.detail)) {
+      const issues = body.detail.map((issue: {loc?: unknown[]; msg?: string}) =>
+        [issue.loc?.slice(1).join("."), issue.msg].filter(Boolean).join(" · "))
+      if (issues.length) throw new Error(issues.join(" / "))
+    }
+    throw new Error(response.status >= 500
+      ? `Portal server error (HTTP ${response.status}). Check Activity and GitOps before retrying.`
+      : `Project request failed (HTTP ${response.status}).`)
   }
   return response.json()
 }

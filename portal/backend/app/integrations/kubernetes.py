@@ -120,7 +120,7 @@ def _core_api(mode: KubernetesMode, kubeconfig: str | None) -> Iterator[client.C
     # Respect client timeouts and return transient failures to the portal's retry control.
     configuration.retries = 0
     with client.ApiClient(configuration) as api_client:
-        instrument(api_client)
+        instrument(api_client.rest_client)
         yield client.CoreV1Api(api_client)
 
 
