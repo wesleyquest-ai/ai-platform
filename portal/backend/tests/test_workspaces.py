@@ -267,3 +267,68 @@ def test_role_reconciliation(monkeypatch):
             await store.pool.close()
 
     run(exercise)
+
+
+def test_two_project_members_only_control_their_own_workspace(portal, monkeypatch):
+    from starlette.websockets import WebSocketDisconnect
+
+    alice, _, auth = portal
+    bob = TestClient(alice.app, base_url=ORIGIN)
+    user = Principal(id="bob", admin=False, name="Bob")
+    bob.cookies.set(auth.session_cookie, run(auth.sessions.add, user), domain="portal.example.test")
+    core, apps = Mock(), Mock()
+    homes = {}
+    for member in ("alice", "bob"):
+        claim = w.claim_manifest(w.identity(auth.issuer, member), w.Options(**OPTS))
+        meta = SimpleNamespace(**claim["metadata"], uid=str(uuid4()), deletion_timestamp=None)
+        homes[meta.name] = SimpleNamespace(
+            metadata=meta, spec=SimpleNamespace(storage_class_name="nfs-workspace")
+        )
+
+    # Return both claims even when a selector was supplied to exercise the ownership check.
+    core.list_namespaced_persistent_volume_claim.return_value.items = list(homes.values())
+    apps.list_namespaced_deployment.return_value.items = []
+    core.read_namespaced_persistent_volume_claim.side_effect = lambda name, *_args, **_kw: homes[name]
+
+    def deployment(name, *_args, **_kw):
+        ref = SimpleNamespace(uid=homes[name].metadata.uid, kind="PersistentVolumeClaim")
+        return SimpleNamespace(
+            metadata=SimpleNamespace(uid=name, deletion_timestamp=None, owner_references=[ref]),
+            status=SimpleNamespace(ready_replicas=1),
+        )
+
+    apps.read_namespaced_deployment.side_effect = deployment
+    monkeypatch.setattr(w.client, "AppsV1Api", lambda _: apps)
+    for module in (workspaces, editor):
+        monkeypatch.setattr(
+            module,
+            "connect",
+            lambda ctx, project, owner: nullcontext(
+                w.Workspaces(core, project, owner, ctx.settings.workspace_images)
+            ),
+        )
+    headers = {"Origin": ORIGIN}
+    for client, other, name in zip((alice, bob), (bob, alice), homes, strict=True):
+        assert [row["id"] for row in client.get(BASE).json()["items"]] == [name]
+        url = f"{BASE}/{name}"
+        for action in ("access/open", "start", "stop", "restart", "delete"):
+            assert other.post(f"{url}/{action}", headers=headers).status_code == 404
+        ticket = client.post(url + "/access/open", headers=headers).json()
+        assert (
+            client.post(
+                ticket["url"], data={"ticket": ticket["ticket"]}, headers=headers, follow_redirects=False
+            ).status_code
+            == 303
+        )
+        origin = ticket["url"].removesuffix("/_launch")
+        assert other.get(origin + "/").status_code == 403
+        with (
+            pytest.raises(WebSocketDisconnect),
+            other.websocket_connect(
+                origin.replace("https://", "wss://") + "/socket", headers={"Origin": origin}
+            ),
+        ):
+            pytest.fail("Another member connected to a private editor")
+    core.delete_namespaced_persistent_volume_claim.assert_not_called()
+    apps.delete_namespaced_deployment.assert_not_called()
+    apps.patch_namespaced_deployment.assert_not_called()
