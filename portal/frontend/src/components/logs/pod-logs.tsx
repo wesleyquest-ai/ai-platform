@@ -34,7 +34,7 @@ export function PodLogs({ project, pod, production = false }: Props) {
   )
 }
 
-function LogView({ project, pod, production }: Props) {
+export function LogView({ project, pod, production }: Props) {
   const [container, setContainer] = useState("")
   const [source, setSource] = useState("current")
   const [live, setLive] = useState(true)

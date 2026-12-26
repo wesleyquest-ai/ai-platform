@@ -2,7 +2,8 @@ import { PodIssue } from "@/components/common/pod-issue"
 import { QueryFeedback } from "@/components/common/feedback"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { modeName } from "./service-exposure"
-import { PodLogs } from "@/components/logs/pod-logs"
+import { ServiceLogs, ServiceMetrics } from "./service-observability"
+import { DevelopmentDelivery } from "./development-delivery"
 import { CopyButton } from "@/components/operations/copy-button"
 import { sessionQuery } from "../auth/api"
 import { ServiceSettings } from "./service-settings"
@@ -13,6 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { deploymentDetailsQuery, refreshInterval, type Release } from "./api"
 
 type Detail = Release & {
+  traffic?: {requests:number;errors:number;end:number}|null
   access?: { url: string; port: number; workspace: boolean } | null
   managed?: boolean
   source_repository?: string
@@ -77,6 +79,7 @@ export function DeploymentSheet({ release, close }: { release: Release; close: (
   const row = query.data?.find(r => r.application === release.application)
   const manage = row?.managed && (user?.admin || role==="owner")
   const live = row?.rollout
+  const pods=live?.pods.map(p=>p.name)??[]
   const problems = live?.pods.filter(p => !p.is_ready && p.reason) ?? []
   return <Sheet open onOpenChange={open => { if (!open) close() }}>
     <SheetContent className="w-full gap-2 overflow-hidden p-4 sm:max-w-full sm:p-5 md:max-w-xl">
@@ -86,7 +89,7 @@ export function DeploymentSheet({ release, close }: { release: Release; close: (
       {query.data && (!row ? <p>This service is no longer listed. Refresh deployments to check the current state.</p> :
         <Tabs defaultValue="Overview" className="min-h-0 flex-1">
           <TabsList variant="line" aria-label="Deployment views" className="w-full shrink-0 flex-wrap justify-start border-b group-data-[orientation=horizontal]/tabs:h-auto">
-            {["Overview","Events","Resources","Access","Details",...(permitted?["Deploy"]:[]),...(manage?["Settings"]:[])].map(tab =>
+            {["Overview",...(permitted?["Logs"]:[]),"Metrics","Events","Resources","Access","Details",...(permitted?["Deploy"]:[]),...(manage?["Settings"]:[])].map(tab =>
               <TabsTrigger key={tab} value={tab} className="h-8 px-1 text-xs sm:text-sm">{tab}</TabsTrigger>)}
           </TabsList>
           <TabsContent value="Overview" className={content}>
@@ -103,6 +106,10 @@ export function DeploymentSheet({ release, close }: { release: Release; close: (
             {problems.map(p=><div key={p.name} className="rounded-lg border p-3"><strong>{p.name}</strong><PodIssue reason={p.reason} /></div>)}
             <p className="text-xs text-muted-foreground">Updated {date(new Date(query.dataUpdatedAt).toISOString())}</p>
           </TabsContent>
+          {permitted && <TabsContent value="Logs" className="flex min-h-0 flex-col gap-3 overflow-y-auto py-3 text-sm">
+            <ServiceLogs row={row} pods={pods}/>
+          </TabsContent>}
+          <TabsContent value="Metrics" className={content}><ServiceMetrics row={row} pods={pods}/></TabsContent>
           <TabsContent value="Events" className={content}>
             <p className="text-muted-foreground">Recent Kubernetes events for this Deployment and its resources. Newest first.</p>
             {!live?.events.length && <p>No recent events available.</p>}
@@ -119,13 +126,12 @@ export function DeploymentSheet({ release, close }: { release: Release; close: (
             {!live?.pods.length && <p>No matching Pods reported.</p>}
             {live?.pods.map(p=><div key={p.name} className="border-b pb-2">
               <code>{p.name}</code>
-              <PodLogs project={release.project} pod={p.name} production={release.environment==="prod"}/>
               <p>{p.phase} · {p.is_ready?"Ready":"Not ready"} · Restarts {p.restarts}</p>
               <PodIssue reason={p.reason} />
             </div>)}
           </TabsContent>
           <TabsContent value="Access" className={content}><ServiceAccess row={row}/></TabsContent>
-          {manage && <TabsContent value="Settings" className={content}><ServiceSettings row={row}/></TabsContent>}
+          {manage && <TabsContent value="Settings" className={content}>{row.environment==="dev" && <DevelopmentDelivery row={row}/>}<ServiceSettings row={row}/></TabsContent>}
           {permitted && <TabsContent value="Deploy" className={content}><ReleaseControls row={row}/></TabsContent>}
           <TabsContent value="Details" className={content}>
             {row.source_repository && <p>Source repository · <code>{row.source_repository}</code></p>}

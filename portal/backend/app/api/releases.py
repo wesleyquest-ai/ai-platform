@@ -198,13 +198,13 @@ async def sync(settings, app, scope, revision=None, *, expected_uid=None):
             raise HTTPException(409, "Argo CD application changed. Refresh before deploying.")
 
 
-async def guard(conn, auth, user, project):
+async def guard(conn, auth, user, project, *, automation=False):
     lock = await conn.execute(
         "SELECT pg_try_advisory_xact_lock(hashtextextended(%s,0)) AS held", (project,)
     )
     if not (await lock.fetchone())["held"]:
         raise HTTPException(409, BUSY)
-    if not user.admin:
+    if not user.admin and not automation:
         role = await conn.execute(
             "SELECT role FROM project_members WHERE issuer=%s AND subject=%s AND project=%s",
             (auth.issuer, user.id, project),
@@ -219,15 +219,41 @@ async def guard(conn, auth, user, project):
         raise HTTPException(409, "Project deletion in progress.")
 
 
-async def release(ctx, user, project, env, name, change=None, *, verify=None):
+def valid_name(project, env, name):
+    return re.fullmatch(r"[a-z](?:[a-z0-9-]*[a-z0-9])?", name) and len(f"{project}-{name}-{env}") <= 63
+
+
+async def release(ctx, user, project, env, name, change=None, *, verify=None, automation=None):
     authorize(ctx, user, project, env)
     s = ctx.settings
     auth = ctx.auth
-    if not re.fullmatch(r"[a-z](?:[a-z0-9-]*[a-z0-9])?", name) or len(f"{project}-{name}-{env}") > 63:
+    if not valid_name(project, env, name):
         raise HTTPException(400, "Invalid service.")
     async with auth.memberships.pool.connection() as conn, upstream():
         if change:
-            await guard(conn, auth, user, project)
+            if automation is None:
+                await guard(conn, auth, user, project)
+            else:
+                await guard(conn, auth, user, project, automation=True)
+                active = await (
+                    await conn.execute(
+                        """SELECT 1 FROM development_delivery
+                 WHERE issuer=%s AND project=%s AND service=%s AND generation=%s AND uid=%s
+                 AND repository=%s AND tag=%s AND observed=%s FOR UPDATE""",
+                        (
+                            auth.issuer,
+                            project,
+                            name,
+                            automation["generation"],
+                            change.uid,
+                            automation["repository"],
+                            change.tag,
+                            automation["observed"],
+                        ),
+                    )
+                ).fetchone()
+                if not active or env != "dev" or change.action != "deploy":
+                    raise HTTPException(409, "Automatic delivery changed.")
         app, uid, path, auto, row = await asyncio.to_thread(snapshot, s, project, env, name)
         if change and row["busy"]:
             raise HTTPException(409, BUSY)
@@ -248,6 +274,13 @@ async def release(ctx, user, project, env, name, change=None, *, verify=None):
             head, files = await writer.read([path, base])
             text = files[path]
             repo, current = overlay(text, f"{project}-{env}", name)
+            if automation is not None and (
+                not auto
+                or not row["managed"]
+                or row["health"] != "Healthy"
+                or repo != automation["repository"]
+            ):
+                raise HTTPException(409, "Automatic delivery target changed.")
             current_image = repo + "@" + current
             compared = {head: True}
             inputs = None
@@ -397,6 +430,10 @@ async def release(ctx, user, project, env, name, change=None, *, verify=None):
                 )
             elif submitted:
                 await conn.execute("UPDATE portal_releases SET submitted=true WHERE id=%s", (event_id,))
+            if env == "dev" and change.action == "rollback":
+                await conn.execute(
+                    "DELETE FROM development_delivery WHERE issuer=%s AND uid=%s", (auth.issuer, uid)
+                )
             return {"revision": revision, "submitted": submitted}
 
 

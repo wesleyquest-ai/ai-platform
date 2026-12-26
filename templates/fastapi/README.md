@@ -40,6 +40,15 @@ bash tests/check.sh my-api:check
 
 ## 변경 배포
 
-PR에서는 빌드와 테스트만 수행합니다. main 푸시 또는 main의 수동 실행은 검사를 통과한 이미지를 커밋 SHA 태그로 GHCR에 발행합니다. 새 이미지 배포는 Portal의 Deploy에서 선택합니다. CI는 GitOps를 직접 수정하지 않습니다.
+PR에서는 빌드와 테스트만 수행합니다. main 푸시 또는 main의 수동 실행은 검사를 통과한 이미지를 커밋 SHA 태그로 GHCR에 발행합니다. 이 템플릿은 발행 시점에 main의 최신 커밋이면 같은 이미지를 `dev` 태그로도 발행합니다. 개발 서비스의 Settings → Automatic development deployment에서 `dev`를 입력하고 Verify tag and enable을 누릅니다. 활성화 시점의 digest는 기준값으로만 저장합니다. 이후 태그가 변경되면 포털이 해당 digest를 개발에 자동 배포합니다. 현재 태그의 버전을 즉시 적용하려면 Deploy에서 직접 선택하세요. 운영 승격은 Promote로 진행합니다.
+
+기존 GitHub 앱은 이 템플릿의 공통 워크플로 참조와 publish 작업의 `development_tag: true`, `concurrency` 설정을 함께 확인합니다. 다른 CI는 검증된 기본 브랜치 이미지에 고정 커밋 태그와 이동하는 개발 태그를 함께 발행합니다. 예를 들어 아래는 테스트가 완료된 로컬 이미지를 사용하는 단계입니다.
+
+```bash
+docker tag "$TESTED_IMAGE" "$IMAGE_REPOSITORY:dev"
+docker push "$IMAGE_REPOSITORY:dev"
+```
+
+개발 태그 쓰기 권한은 신뢰하는 CI에만 부여하고 최신 기본 브랜치 커밋만 순서대로 발행합니다. CI는 GitOps를 직접 수정하지 않습니다.
 
 `.github/workflows/image.yaml`은 공통 워크플로 버전을 커밋 SHA로 고정합니다. 변경을 검토한 뒤 두 호출의 SHA를 함께 갱신합니다. [GitHub Actions 재사용 안내](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows)

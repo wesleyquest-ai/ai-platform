@@ -12,13 +12,15 @@ permissions:
 jobs:
   test:
     if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
-    uses: wesleyquest-ai/ai-platform/.github/workflows/service-image.yaml@eb57d69d77145a4b1b2563e8ac0edc1fcbb5ca20
+    uses: wesleyquest-ai/ai-platform/.github/workflows/service-image.yaml@d6c56ec450d71d9680334b1f82813219cf909891
 
   publish:
+    concurrency: service-development-image
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
       packages: write
-    uses: wesleyquest-ai/ai-platform/.github/workflows/service-image.yaml@eb57d69d77145a4b1b2563e8ac0edc1fcbb5ca20
+    uses: wesleyquest-ai/ai-platform/.github/workflows/service-image.yaml@d6c56ec450d71d9680334b1f82813219cf909891
     with:
       publish: true
+      development_tag: true

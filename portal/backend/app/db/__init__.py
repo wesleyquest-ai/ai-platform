@@ -97,6 +97,10 @@ class Memberships:
                    WHERE issuer=%s AND (config->'projects') ?| %s::text[]""",
                 (sorted(projects), self.issuer, sorted(projects)),
             )
+            await conn.execute(
+                "DELETE FROM development_delivery WHERE issuer=%s AND project=ANY(%s)",
+                (self.issuer, sorted(projects)),
+            )
             # Concurrent replicas only audit the rows they actually removed.
             await conn.execute(
                 """WITH removed AS (

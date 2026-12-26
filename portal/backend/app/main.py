@@ -12,6 +12,7 @@ from redis.exceptions import RedisError
 
 from .api import (
     administration,
+    delivery,
     editor,
     members,
     operations,
@@ -70,6 +71,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         service_operations,
         services,
         administration,
+        delivery,
         members,
         operations,
         preferences,
@@ -88,6 +90,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         deletions.worker(auth.memberships, settings),
                         changes.worker(auth.memberships, settings, promotions.first_sync),
                         service_registry.worker(ctx),
+                        delivery.worker(ctx),
                         *([workspace_service.worker(ctx)] if settings.workspace_enabled else []),
                     )
             elif auth.issuer and settings.projects_file:

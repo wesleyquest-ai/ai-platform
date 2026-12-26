@@ -4,7 +4,7 @@ import asyncio
 import logging
 import re
 from secrets import token_urlsafe
-from time import monotonic
+from time import monotonic, time
 from urllib.parse import parse_qs
 
 import aiohttp
@@ -12,6 +12,7 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import HTMLResponse, RedirectResponse
 from kubernetes import client
 from pydantic import TypeAdapter
+from redis.exceptions import RedisError
 from starlette.routing import Host
 
 from ..auth import AUTH_HEADERS, AUTH_PATH, SESSION_TTL, RedisStore
@@ -100,6 +101,43 @@ def headers(conn):
         "X-Forwarded-Proto": "https",
         "Accept-Encoding": "identity",
     }
+
+
+def bucket(uid, minute):
+    return f"portal:http:{uid}:{minute}"
+
+
+async def count_request(redis, uid, status):
+    if redis is None:
+        return
+    key = bucket(uid, int(time() // 60))
+    try:
+        async with asyncio.timeout(0.2), redis.pipeline(transaction=True) as pipe:
+            pipe.hincrby(key, "requests", 1)
+            if status >= 500:
+                pipe.hincrby(key, "errors", 1)
+            pipe.expire(key, 420)
+            await pipe.execute()
+    except (RedisError, TimeoutError):
+        pass  # Telemetry must not prevent forwarding.
+
+
+async def traffic(redis, uid):
+    if redis is None or not uid:
+        return None
+    minute = int(time() // 60)
+    try:
+        async with asyncio.timeout(1), redis.pipeline(transaction=False) as pipe:
+            for i in range(1, 6):
+                pipe.hmget(bucket(uid, minute - i), ["requests", "errors"])
+            rows = await pipe.execute()
+        return {
+            "requests": sum(int(n or 0) for n, _ in rows),
+            "errors": sum(int(n or 0) for _, n in rows),
+            "end": minute * 60,
+        }
+    except (RedisError, TimeoutError, ValueError):
+        return None
 
 
 def install(app, public, ctx):
@@ -221,9 +259,12 @@ def install(app, public, ctx):
                 )
             raise HTTPException(401, "Sign in through Portal.")
         try:
-            return await forward_http(request, address(request, route), headers(request), RESPONSES)
+            response = await forward_http(request, address(request, route), headers(request), RESPONSES)
         except (aiohttp.ClientError, TimeoutError) as exc:
+            await count_request(auth.redis, route["uid"], 502)
             raise HTTPException(502, "Service unavailable.") from exc
+        await count_request(auth.redis, route["uid"], response.status_code)
+        return response
 
     @gateway.websocket("/{path:path}")
     async def socket(ws: WebSocket):

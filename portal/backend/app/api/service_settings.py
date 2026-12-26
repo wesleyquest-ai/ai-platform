@@ -274,6 +274,10 @@ async def manage(ctx, user, project, env, name, edit=None):
               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                 (auth.issuer, app, uid, user.id, user.name, image, image, revision, edit.action, submitted),
             )
+            if env == "dev" and edit.action == "delete":
+                await conn.execute(
+                    "DELETE FROM development_delivery WHERE issuer=%s AND uid=%s", (auth.issuer, uid)
+                )
             result = {"revision": revision, "submitted": submitted}
             if entries != previous:
                 _, active = service_runtime.describe(name, entries)

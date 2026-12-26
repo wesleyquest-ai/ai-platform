@@ -201,7 +201,7 @@ def read(settings, allowed, application=None):
     )
     with _core_api(settings.kubernetes_mode, settings.kubeconfig) as api:
         rows = [
-            row
+            {**row, "_uid": app["metadata"].get("uid")} if application else row
             for app in applications(api)
             if (row := service(app, allowed, settings.gitops_web_url))
             and (application is None or row["application"] == application)
