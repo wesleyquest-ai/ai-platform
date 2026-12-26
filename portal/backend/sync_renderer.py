@@ -7,7 +7,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("gitops", type=Path, help="GitOps repository root")
 parser.add_argument("--check", action="store_true")
 args = parser.parse_args()
-for name in ("project_renderer.py", "storage_config.py"):
+for name in ("project_renderer.py", "storage_config.py", "service_renderer.py"):
     source = Path(__file__).parent / "app" / name
     target = args.gitops / "projects" / name
     if not target.with_name("render.py").is_file():

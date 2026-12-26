@@ -17,6 +17,7 @@ from .api import (
     preferences,
     projects,
     releases,
+    services,
     workspaces,
 )
 from .api import infrastructure as infrastructure_api
@@ -55,6 +56,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         infrastructure_api,
         projects,
         releases,
+        services,
         administration,
         members,
         operations,

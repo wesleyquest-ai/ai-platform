@@ -9,6 +9,7 @@ import { apiQuery } from "@/lib/api"
 import type { Release } from "./deployments"
 
 type Detail = Release & {
+  source_repository?: string
   started?: string
   finished?: string
   resources?: { kind: string; name: string; sync: string | null }[]
@@ -87,6 +88,7 @@ export function DeploymentSheet({ release, close }: { release: Release; close: (
           </TabsContent>
           {permitted && <TabsContent value="Deploy" className={content}><ReleaseControls row={row}/></TabsContent>}
           <TabsContent value="Details" className={content}>
+            {row.source_repository && <p>Source repository · <code>{row.source_repository}</code></p>}
             <p>Compared GitOps revision · <code>{row.revision ?? "—"}</code></p>
             <h3 className="font-medium">Container images</h3>
             {!row.images.length && <p>No image reported.</p>}

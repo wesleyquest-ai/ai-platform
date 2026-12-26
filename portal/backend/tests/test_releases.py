@@ -151,6 +151,9 @@ def test_registered_manual_only(monkeypatch):
     monkeypatch.setattr(deployments, "_core_api", lambda *_: nullcontext(None))
     monkeypatch.setattr(deployments, "applications", lambda _: [app])
     assert releases.snapshot(ctx.settings, PROJECT, "prod", "demo-api")[:4] == (APP, "uid", PATH, False)
+    app["metadata"]["annotations"] = {deployments.PREFIX + "registered-by": "portal"}
+    app["status"] = {"sync": {"status": "OutOfSync"}, "health": {"status": "Missing"}}
+    assert releases.snapshot(ctx.settings, PROJECT, "prod", "demo-api")[-1]["initial"]
     app["operation"] = {"sync": {"revision": HEAD}}
     assert releases.snapshot(ctx.settings, PROJECT, "prod", "demo-api")[-1]["busy"]
     del app["operation"]
@@ -195,6 +198,16 @@ def test_manual_deploy_rollback_and_retry(monkeypatch):
             async def submit(change=None):
                 return await releases.release(ctx, user, PROJECT, "prod", "demo-api", change)
 
+            state.update(initial=True, sync="OutOfSync", health="Missing")
+            first = releases.Change(
+                action="deploy", current=FIRST, target=FIRST, head=HEAD, uid="uid", confirmation=APP
+            )
+            assert (await submit())["initial"]
+            assert (await submit(first))["submitted"]
+            sync.assert_awaited_with(ctx.settings, APP, "project-lab-prod-apps", HEAD)
+            git.write.assert_not_called()
+            assert not (await submit())["initial"]
+            state.update(initial=False, sync="Synced", health="Healthy")
             change = releases.Change(action="deploy", current=FIRST, target=SECOND, head=HEAD, uid="uid")
             with pytest.raises(HTTPException) as exc:
                 await submit(change)
@@ -269,7 +282,12 @@ def test_manual_deploy_rollback_and_retry(monkeypatch):
             assert (await submit(retry))["submitted"]
             sync.assert_awaited_with(ctx.settings, APP, "project-lab-prod-apps", "c" * 40)
             assert git.write.await_count == 2
-            assert [r["action"] for r in (await submit())["history"]] == ["retry", "rollback", "deploy"]
+            assert [r["action"] for r in (await submit())["history"]] == [
+                "retry",
+                "rollback",
+                "deploy",
+                "deploy",
+            ]
         finally:
             await db.pool.close()
 

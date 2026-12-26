@@ -1,0 +1,103 @@
+import { useState } from "react"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useSearchParams } from "react-router"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Sheet,SheetContent,SheetDescription,SheetTitle } from "@/components/ui/sheet"
+import { ImagePicker,type ImageChoice } from "./image-picker"
+
+type Props = {project:string; production:boolean; env:string}
+export function RegisterService(props:Props) {
+  const [open,setOpen]=useState(false)
+  return <>
+    <Button className="ml-auto" onClick={()=>setOpen(true)}>Register service</Button>
+    {open && <Registration {...props} close={()=>setOpen(false)}/>}
+  </>
+}
+
+function Registration({project,production,env,close}:Props & {close:()=>void}) {
+  const client=useQueryClient()
+  const [,setParams]=useSearchParams()
+  const [target,setTarget]=useState(env==="prod" && production?"prod":"dev")
+  const [name,setName]=useState("")
+  const [repository,setRepository]=useState("")
+  const [source,setSource]=useState("")
+  const [image,setImage]=useState<ImageChoice>({digest:""})
+  const [settings,setSettings]=useState({port:"8000",cpu:"100",memory:"128",replicas:target==="prod"?"2":"1"})
+  const [review,setReview]=useState(false)
+  const [confirmed,setConfirmed]=useState(false)
+  const prod=target==="prod"
+  const app=project+"-"+name+"-"+target
+  const resources=[
+    ["port","Container port",1024,65535],
+    ["cpu","CPU per pod (m)",1,100000],
+    ["memory","Memory per pod (MiB)",16,1048576],
+    ["replicas","Replicas",1,100],
+  ] as const
+  const save=useMutation({
+    retry:false,
+    mutationFn:async()=>{
+      const response=await fetch("/api/v1/projects/"+project+"/services/"+target,{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({name,repository,source:source||null,...image,
+          ...Object.fromEntries(resources.map(([k])=>[k,Number(settings[k])])),
+          confirmation:prod?app:""}),
+      })
+      const data=await response.json()
+      if(!response.ok)throw new Error(typeof data.detail==="string"?data.detail:"Check the service details and repository URL.")
+      return data as {revision:string;application:string}
+    },
+    onSuccess:()=>void client.invalidateQueries({predicate:q=>String(q.queryKey[0]).startsWith("/deployments")}),
+  })
+  return <Sheet open onOpenChange={open=>{if(!open && !save.isPending)close()}}>
+    <SheetContent className="w-full gap-5 overflow-y-auto p-6 text-sm sm:max-w-xl [overflow-wrap:anywhere]" showCloseButton={!save.isPending}>
+      <SheetTitle>{save.data?"Service registered":review?"Review registration":"Register service"}</SheetTitle>
+      <SheetDescription>{project} · {prod?"Production":"Development"}</SheetDescription>
+      {save.data?<div className="space-y-4">
+        <p>{save.data.application} · GitOps {save.data.revision.slice(0,8)}</p>
+        <p>Argo CD will pick up the registration. {prod?"Once the service appears, open Deploy and review the first deployment.":"Development deploys automatically."}</p>
+        <Button onClick={()=>{setParams({env:target});close()}}>View deployments</Button>
+      </div>:review?<div className="space-y-4">
+        <h3 className="font-semibold">{app}</h3>
+        <p>{repository}{image.tag?" · "+image.tag:""}</p>
+        <code className="block">{image.digest}</code>
+        {source && <p>{source}</p>}
+        <p>ClusterIP · TCP {settings.port} · {settings.replicas} pod(s)</p>
+        <p>{settings.cpu}m CPU · {settings.memory} MiB per pod</p>
+        {prod?<label className="flex items-start gap-2 rounded-md border border-amber-500 p-3">
+          <input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} className="mt-1"/>
+          Register in production · {app}. The first deployment requires a separate action.
+        </label>:<p>Registration starts an automatic deployment in development.</p>}
+        {save.error && <p className="text-destructive" role="alert">{save.error.message}</p>}
+        <div className="flex gap-2">
+          <Button variant="outline" disabled={save.isPending} onClick={()=>{setReview(false);save.reset()}}>Back</Button>
+          <Button disabled={save.isPending || save.isError || (prod&&!confirmed)} onClick={()=>save.mutate()}>
+            {save.isPending?"Registering…":prod?"Register service":"Register and deploy"}
+          </Button>
+        </div>
+      </div>:<form className="space-y-4" onSubmit={e=>{e.preventDefault();setConfirmed(false);setReview(true)}}>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label>Service name<Input required maxLength={Math.min(48,63-project.length-target.length-2)}
+            pattern="[a-z]([a-z0-9\-]*[a-z0-9])?" placeholder="demo-api" value={name} onChange={e=>setName(e.target.value)}/></label>
+          <label>Environment<select className="block h-9 w-full rounded-md border bg-background px-3" value={target}
+            onChange={e=>{setTarget(e.target.value);setSettings({...settings,replicas:e.target.value==="prod"?"2":"1"});setImage({digest:""})}}>
+            <option value="dev">Development</option>
+            {production && <option value="prod">Production</option>}
+          </select></label>
+        </div>
+        <label className="block">Image repository<Input required placeholder="registry.example.org/team/api" value={repository}
+          onChange={e=>{setRepository(e.target.value.trim());setImage({digest:""})}}/></label>
+        <ImagePicker key={target+":"+repository} project={project} env={target} repository={repository} value={image} select={setImage}/>
+        <label className="block">Git repository · optional<Input type="url" pattern="https://.+" value={source}
+          onChange={e=>setSource(e.target.value)} placeholder="https://git.example.org/team/app"/></label>
+        <div className="grid grid-cols-2 gap-3">
+          {resources.map(([k,label,min,max])=><label key={k}>{label}
+            <Input type="number" min={min} max={max} required value={settings[k]} onChange={e=>setSettings({...settings,[k]:e.target.value})}/>
+          </label>)}
+        </div>
+        <p className="text-xs text-muted-foreground">CPU and memory requests equal limits. The image must run as UID 10001 with a read-only root filesystem. Internal TCP service only.</p>
+        <div className="sticky bottom-0 bg-background py-2"><Button type="submit" disabled={!/^sha256:[0-9a-f]{64}$/.test(image.digest) || app.length>63}>Review registration</Button></div>
+      </form>}
+    </SheetContent>
+  </Sheet>
+}

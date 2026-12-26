@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge"
 import { Card } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 
+import { RegisterService } from "./register-service"
 import { DeploymentSheet, refreshInterval } from "./deployment-sheet"
 
 export type Release = {
@@ -29,7 +30,7 @@ function imageVersion(image: string) {
   return name.replace(/@sha256:([a-f0-9]{12})[a-f0-9]{52}$/, "@$1")
 }
 
-export function Deployments({project}: {project?: string}) {
+export function Deployments({project,canRegister,production}: {project?: string; canRegister?: boolean; production?: boolean}) {
   const query = useQuery({...deploymentQuery(project), refetchInterval: refreshInterval})
   const [params, setParams] = useSearchParams()
   function update(key: string, value: string) {
@@ -65,6 +66,7 @@ export function Deployments({project}: {project?: string}) {
           {groups.map(g=><button key={g.value} aria-pressed={filter===g.value}
             className="focus-ring rounded-md border px-3 py-2 text-sm hover:bg-muted aria-pressed:bg-primary aria-pressed:text-primary-foreground"
             onClick={()=>update("status",g.value)}>{g.label} · {g.count}</button>)}
+          {project && canRegister && <RegisterService project={project} production={!!production} env={environment}/>}
         </div>
         <div className="flex flex-wrap gap-2">
           <input className={control+" min-w-0 flex-1"} type="search" aria-label="Search deployments"

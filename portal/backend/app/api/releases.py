@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from urllib3.exceptions import HTTPError
 
 from ..catalog import ProjectId
-from ..integrations import deployments, gitops
+from ..integrations import deployments, gitops, registry
 from .dependencies import Context
 
 DIGEST = r"sha256:[a-f0-9]{64}"
@@ -31,6 +31,7 @@ class Change(BaseModel):
     target: str = Field(pattern=f"^{DIGEST}$")
     action: Literal["deploy", "rollback", "retry"]
     confirmation: str = ""
+    tag: str | None = Field(None, pattern=f"^{registry.TAG}$")
 
 
 def authorize(ctx, user, project, env):
@@ -73,6 +74,14 @@ def snapshot(settings, project, env, name):
                 raise HTTPException(409, "Disable automatic production sync first.")
             if app["metadata"].get("deletionTimestamp"):
                 raise HTTPException(409, "Application deletion in progress.")
+            row["initial"] = (
+                env == "prod"
+                and row["sync"] == "OutOfSync"
+                and row["health"] == "Missing"
+                and not row["history"]
+                and (app["metadata"].get("annotations") or {}).get(deployments.PREFIX + "registered-by")
+                == "portal"
+            )
             row["busy"] = bool(app.get("operation")) or row["operation"] in ("Running", "Terminating")
             return (
                 appname,
@@ -116,7 +125,11 @@ def local_layout(text, base):
             and base_doc.get("kind") == "Kustomization"
             and set(base_doc) <= common
             and base_doc.get("resources") == ["deployment.yaml", "service.yaml"]
-            and set(overlay_doc) <= common | {"namespace", "images", "replicas"}
+            and set(overlay_doc) <= common | {"namespace", "images", "replicas", "patches"}
+            and all(
+                isinstance(p, dict) and set(p) == {"patch"} and isinstance(p["patch"], str)
+                for p in overlay_doc.get("patches") or []
+            )
             and overlay_doc.get("resources") == ["../../base"]
         )
     except yaml.YAMLError:
@@ -183,6 +196,27 @@ async def sync(settings, app, scope, revision=None, *, expected_uid=None):
             raise HTTPException(409, "Argo CD application changed. Refresh before deploying.")
 
 
+async def guard(conn, auth, user, project):
+    lock = await conn.execute(
+        "SELECT pg_try_advisory_xact_lock(hashtextextended(%s,0)) AS held", (project,)
+    )
+    if not (await lock.fetchone())["held"]:
+        raise HTTPException(409, BUSY)
+    if not user.admin:
+        role = await conn.execute(
+            "SELECT role FROM project_members WHERE issuer=%s AND subject=%s AND project=%s",
+            (auth.issuer, user.id, project),
+        )
+        if (await role.fetchone() or {}).get("role") != user.roles.get(project):
+            raise HTTPException(403, "Project membership changed.")
+    deleting = await conn.execute(
+        "SELECT 1 FROM project_deletions WHERE issuer=%s AND project=%s AND phase<>'done'",
+        (auth.issuer, project),
+    )
+    if await deleting.fetchone():
+        raise HTTPException(409, "Project deletion in progress.")
+
+
 async def release(ctx, user, project, env, name, change=None):
     authorize(ctx, user, project, env)
     s = ctx.settings
@@ -191,24 +225,7 @@ async def release(ctx, user, project, env, name, change=None):
         raise HTTPException(400, "Invalid service.")
     async with auth.memberships.pool.connection() as conn, upstream():
         if change:
-            lock = await conn.execute(
-                "SELECT pg_try_advisory_xact_lock(hashtextextended(%s,0)) AS held", (project,)
-            )
-            if not (await lock.fetchone())["held"]:
-                raise HTTPException(409, BUSY)
-            if not user.admin:
-                role = await conn.execute(
-                    "SELECT role FROM project_members WHERE issuer=%s AND subject=%s AND project=%s",
-                    (auth.issuer, user.id, project),
-                )
-                if (await role.fetchone() or {}).get("role") != user.roles.get(project):
-                    raise HTTPException(403, "Project membership changed.")
-            deleting = await conn.execute(
-                "SELECT 1 FROM project_deletions WHERE issuer=%s AND project=%s AND phase<>'done'",
-                (auth.issuer, project),
-            )
-            if await deleting.fetchone():
-                raise HTTPException(409, "Project deletion in progress.")
+            await guard(conn, auth, user, project)
         app, uid, path, auto, row = await asyncio.to_thread(snapshot, s, project, env, name)
         if change and row["busy"]:
             raise HTTPException(409, BUSY)
@@ -259,6 +276,7 @@ async def release(ctx, user, project, env, name, change=None):
                 return compared[revision]
 
             last = records[0] if records else None
+            initial = not records and row.get("initial", False)
             retry = bool(
                 not auto
                 and last
@@ -275,6 +293,7 @@ async def release(ctx, user, project, env, name, change=None):
                     repository=repo,
                     current=current,
                     history=records,
+                    initial=initial,
                     busy=row["busy"],
                     retry=retry,
                     configured=auto or bool(s.argocd_url and s.argocd_token),
@@ -284,7 +303,12 @@ async def release(ctx, user, project, env, name, change=None):
             if env == "prod" and change.confirmation != app:
                 raise HTTPException(400, "Confirm the production application name.")
             target = repo + "@" + change.target
-            if change.action == "retry":
+            if initial and change.action == "deploy" and target == current_image:
+                if row["revision"] != head and not await matches(row["revision"]):
+                    raise gitops.conflict()
+                await sync(s, app, scope, expected_uid=uid)
+                revision = head
+            elif change.action == "retry":
                 if not retry or target != current_image:
                     raise HTTPException(409, "Inspect the recorded revision in Argo CD before syncing.")
                 revision = last["revision"]
@@ -312,6 +336,8 @@ async def release(ctx, user, project, env, name, change=None):
                         raise HTTPException(
                             503, "Check Argo CD access. No image change submitted."
                         ) from exc
+                if change.tag:
+                    await registry.verify(s, f"{project}-{env}", repo, change.tag, change.target)
                 receipt = await writer.write(
                     head,
                     {path: text.replace(current, change.target)},
@@ -319,6 +345,7 @@ async def release(ctx, user, project, env, name, change=None):
                     f"Portal actor: {user.id}\nFrom: {current_image}\nTo: {target}",
                 )
                 revision = receipt["commit"]
+            if change.action != "retry":
                 result = await conn.execute(
                     """INSERT INTO portal_releases
                     (issuer,application,application_uid,actor,username,previous_image,target_image,revision,action)

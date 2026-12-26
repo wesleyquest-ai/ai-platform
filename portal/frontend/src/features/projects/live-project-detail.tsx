@@ -30,7 +30,7 @@ export function LiveProjectDetail({ data, updated, busy, refresh }: {
   const tab = section || "overview"
   const [params,setParams] = useSearchParams()
   const prod = params.get("env")==="prod"
-  const production=useQuery({...productionQuery(data.id),enabled:tab==="overview" || (["resources","deployments"].includes(tab) && prod),refetchInterval:30000})
+  const production=useQuery({...productionQuery(data.id),enabled:tab==="overview" || tab==="deployments" || (tab==="resources" && prod),refetchInterval:30000})
   const base = "/projects/" + encodeURIComponent(data.id)
   const session = useQuery(sessionQuery)
   const user=session.data?.user
@@ -103,7 +103,7 @@ export function LiveProjectDetail({ data, updated, busy, refresh }: {
       {canWork && <TabsContent value="workspaces"><Development data={data}/></TabsContent>}
       <TabsContent value="deployments" className="grid min-w-0 gap-4">
         {prod && production.data?.configured===false && <EnvironmentCard id={data.id} production data={null} admin={!!admin}/>}
-        <Deployments project={data.id}/>
+        <Deployments project={data.id} canRegister={!!manager} production={!!production.data?.configured}/>
       </TabsContent>
       <TabsContent value="resources" className="grid min-w-0 gap-4">
         <div className="flex flex-wrap items-center gap-3">
