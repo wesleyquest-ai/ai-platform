@@ -6,7 +6,7 @@ import re
 import yaml
 
 # Bump only when the generated manifest contract changes incompatibly.
-FORMAT_VERSION = "8"
+FORMAT_VERSION = "9"
 FORMAT_PATH = "projects/renderer-version"
 TEMPLATES = ("application", "namespace", "policies")
 INDEX = "projects/kustomization.yaml"
@@ -207,8 +207,9 @@ def add_storage(outputs, project, profile, bases):
         )
     scope, app = yaml.safe_load_all(outputs[targets["application"]])
     if "../../base/workspace-pull" in bases:
-        scope["spec"]["namespaceResourceWhitelist"].append({"group": "", "kind": "Secret"})
-        app["spec"]["ignoreDifferences"] = [
+        if {"group": "", "kind": "Secret"} not in scope["spec"]["namespaceResourceWhitelist"]:
+            scope["spec"]["namespaceResourceWhitelist"].append({"group": "", "kind": "Secret"})
+        app["spec"].setdefault("ignoreDifferences", []).append(
             {
                 "group": "",
                 "kind": "Secret",
@@ -216,7 +217,7 @@ def add_storage(outputs, project, profile, bases):
                 "namespace": development_namespace(key),
                 "jsonPointers": ["/data"],
             }
-        ]
+        )
         app["spec"]["syncPolicy"]["syncOptions"] = ["RespectIgnoreDifferences=true"]
     scope["spec"]["namespaceResourceWhitelist"].append({"group": "", "kind": "PersistentVolumeClaim"})
     outputs[targets["application"]] = yaml.safe_dump_all([scope, app], sort_keys=False)

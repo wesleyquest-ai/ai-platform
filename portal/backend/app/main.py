@@ -31,6 +31,7 @@ from .db import Memberships
 from .schemas import Health
 from .services import deletions
 from .services import operations as changes
+from .services import registry as service_registry
 from .services import workspaces as workspace_service
 
 logger = logging.getLogger(__name__)
@@ -81,6 +82,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     cleanup = asyncio.gather(
                         deletions.worker(auth.memberships, settings),
                         changes.worker(auth.memberships, settings, promotions.first_sync),
+                        service_registry.worker(ctx),
                         *([workspace_service.worker(ctx)] if settings.workspace_enabled else []),
                     )
             elif auth.issuer and settings.projects_file:
