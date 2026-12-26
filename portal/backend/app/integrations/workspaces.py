@@ -48,10 +48,21 @@ def valid_home(meta):
     )
 
 
-def check_policies(policies):
-    # Policies are additive. Require the pilot pair and reject unexpected broad grants.
+def check_policies(policies, expected_egress=None):
+    # Policies are additive. Verify the site grant separately from the baseline deny policy.
     rules = {p["metadata"]["name"]: p["spec"] for p in policies}
     ws = rules.get(NAME, {})
+    network = rules.pop("workspace-egress", None)
+    if network is not None:
+        if (
+            network.get("podSelector") != {"matchLabels": {APP: NAME}}
+            or network.get("policyTypes") != ["Egress"]
+            or network.get("ingress")
+            or (network.get("egress") or []) != (expected_egress or [])
+        ):
+            raise HTTPException(409, "Review workspace egress policy before starting.")
+    elif expected_egress:
+        raise HTTPException(409, "Wait for the workspace egress policy.")
     local = rules.get("allow-same-namespace-ingress", {})
     excluded = {"matchExpressions": [{"key": APP, "operator": "NotIn", "values": [NAME]}]}
     portal = {
@@ -187,13 +198,14 @@ def owned(resource, home):
 
 
 class Workspaces:
-    def __init__(self, api, project, owner, images, pull_secret=None):
+    def __init__(self, api, project, owner, images, pull_secret=None, egress=None):
         self.core = api
         self.apps = client.AppsV1Api(api.api_client)
         self.ns = development_namespace(project)
         self.owner = owner
         self.images = images
         self.pull_secret = pull_secret
+        self.egress = egress
 
     def require(self, name):
         home = optional(self.core.read_namespaced_persistent_volume_claim, name, self.ns)
@@ -247,7 +259,7 @@ class Workspaces:
         policies = client.NetworkingV1Api(self.core.api_client).list_namespaced_network_policy(
             self.ns, _request_timeout=_TIMEOUT
         )
-        check_policies(self.core.api_client.sanitize_for_serialization(policies.items))
+        check_policies(self.core.api_client.sanitize_for_serialization(policies.items), self.egress)
 
     def ensure_pull_secret(self):
         if not self.pull_secret:

@@ -22,7 +22,9 @@ def connect(ctx, project, owner):
     s = ctx.settings
     try:
         with _core_api(s.kubernetes_mode, s.kubeconfig) as api:
-            yield Workspaces(api, project, owner, s.workspace_images, s.workspace_pull_secret)
+            yield Workspaces(
+                api, project, owner, s.workspace_images, s.workspace_pull_secret, s.workspace_egress
+            )
     except ApiException as exc:
         if exc.status in (409, 422):
             raise HTTPException(409, "Resource conflict. Refresh the workspace list.") from exc

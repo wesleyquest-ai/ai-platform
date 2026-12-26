@@ -377,3 +377,43 @@ def test_site_pull_secret(tmp_path, monkeypatch):
     path.write_text('{"auths":{"example.test":{"auth":"YTpj"}}}')
     ws.ensure_pull_secret()
     assert api.patch_namespaced_secret.call_count == 2
+
+
+def test_workspace_egress_must_match_site():
+    selector = {"matchLabels": {w.APP: w.NAME}}
+    portal = {
+        "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "portal-dev"}},
+        "podSelector": {"matchLabels": {w.APP: "portal-backend"}},
+    }
+    baseline = [
+        {
+            "metadata": {"name": w.NAME},
+            "spec": {
+                "podSelector": selector,
+                "policyTypes": ["Ingress", "Egress"],
+                "ingress": [{"from": [portal], "ports": [{"port": 8080, "protocol": "TCP"}]}],
+            },
+        },
+        {
+            "metadata": {"name": "allow-same-namespace-ingress"},
+            "spec": {
+                "podSelector": {
+                    "matchExpressions": [{"key": w.APP, "operator": "NotIn", "values": [w.NAME]}]
+                }
+            },
+        },
+    ]
+    grant = [{"to": [{"ipBlock": {"cidr": "10.1.2.3/32"}}], "ports": [{"protocol": "TCP", "port": 443}]}]
+    policy = {
+        "metadata": {"name": "workspace-egress"},
+        "spec": {"podSelector": selector, "policyTypes": ["Egress"], "egress": grant},
+    }
+    w.check_policies(baseline)
+    w.check_policies([*baseline, policy], grant)
+    with pytest.raises(HTTPException):
+        w.check_policies(baseline, grant)
+    with pytest.raises(HTTPException):
+        w.check_policies([*baseline, policy])
+    policy["spec"]["egress"] = [{}]
+    with pytest.raises(HTTPException):
+        w.check_policies([*baseline, policy], grant)

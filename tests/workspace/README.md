@@ -64,3 +64,9 @@ uv run --no-project --python 3.12 --with pyyaml --with kubernetes-validate pytho
 워크스페이스 응답 표시나 개인 파일 내용이 없는 HTTP 500만 통과한다. 연결 실패와 시간 초과는 검사 실패다.
 실패하면 실제 응답 코드 또는 예외 이름과 게이트웨이 로그를 확인한다.
 로컬 HTTP 회귀 검사는 `python3 tests/workspace/test_client.py`로 실행한다.
+
+## 개발 이미지와 외부 연결
+
+인터넷 허용 환경에서 IDE 터미널로 저장소의 `bash tests/workspace/development.sh`를 실행한다. 새 이미지는 Portal에서 Stop 후 Start로 적용한다. 샘플 공개 저장소를 HTTPS로 복제하고 임시 로컬 Git 저장소로 push한다. 별도 가상환경에 FastAPI와 Uvicorn을 설치하고 임의의 루프백 포트에서 응답을 검사한다. 종료 시 임시 디렉터리와 서버를 정리한다.
+
+비공개 원격 저장소 쓰기는 이 검사에 포함하지 않는다. 개인별 HTTPS 인증으로 쓰기 가능한 개발 저장소에서 `git push --dry-run origin HEAD:refs/heads/workspace-check`를 실행하면 실제 브랜치 생성 없이 연결을 확인할 수 있다. 실제 쓰기 권한과 브랜치 규칙은 팀의 정상 변경 절차로 확인한다. 토큰을 URL이나 공유 폴더, 평문 Git 설정에 넣지 않는다.

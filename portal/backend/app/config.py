@@ -12,6 +12,7 @@ class Settings(BaseSettings, OIDCSettings):
     model_config = SettingsConfigDict(env_file=".env", env_prefix="PORTAL_")
     service_urls: dict[str, HttpUrl] = {}
     workspace_pull_secret: Literal["workspace-pull"] | None = None
+    workspace_egress: list[dict] = []
     workspace_enabled: bool = False
     workspace_images: dict[str, str] = {}
     workspace_domain: str | None = Field(None, pattern=r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
