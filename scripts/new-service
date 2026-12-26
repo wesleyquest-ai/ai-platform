@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Create a standalone service from the committed FastAPI template.
+set -euo pipefail
+if [[ $# != 1 || -z $1 || $1 == -* ]]; then
+  echo "Usage: ./scripts/new-service ../my-api" >&2
+  exit 2
+fi
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+git -C "$root" cat-file -e HEAD:templates/fastapi
+mkdir -p -- "$1"
+dest=$(cd "$1" && pwd -P)
+if [[ $dest == "$root"/* || -n $(find "$dest" -mindepth 1 -maxdepth 1 ! -name .git -print -quit) ]]; then
+  echo "Choose an empty directory outside ai-platform. Existing files are kept." >&2
+  exit 1
+fi
+if [[ -e $dest/.git || -L $dest/.git ]]; then
+  if [[ ! -d $dest/.git || -L $dest/.git ]] ||
+     [[ $(git -C "$dest" rev-parse --show-toplevel) != "$dest" ]] ||
+     git -C "$dest" rev-parse --verify -q HEAD >/dev/null ||
+     [[ -n $(git -C "$dest" ls-files) ]]; then
+    echo "Expected an empty Git repository without commits or staged files." >&2
+    exit 1
+  fi
+else
+  git -C "$dest" init -q
+fi
+git -C "$dest" symbolic-ref HEAD refs/heads/main
+git -C "$root" archive HEAD:templates/fastapi | tar -x -C "$dest"
+echo "FastAPI service ready in $dest. Review README.md before your first push."

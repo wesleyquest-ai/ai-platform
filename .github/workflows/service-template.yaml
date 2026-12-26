@@ -1,0 +1,33 @@
+name: Check service template
+
+on:
+  pull_request:
+    paths:
+      - scripts/new-service
+      - templates/fastapi/**
+      - tests/service/**
+      - .github/workflows/service-*.yaml
+  push:
+    branches: [main]
+    paths:
+      - scripts/new-service
+      - templates/fastapi/**
+      - tests/service/**
+      - .github/workflows/service-*.yaml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash tests/service/check.sh
+  image:
+    uses: ./.github/workflows/service-image.yaml
+    with:
+      directory: templates/fastapi

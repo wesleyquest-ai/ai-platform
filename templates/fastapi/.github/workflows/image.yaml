@@ -1,0 +1,24 @@
+name: Service CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
+    uses: wesleyquest-ai/ai-platform/.github/workflows/service-image.yaml@eb57d69d77145a4b1b2563e8ac0edc1fcbb5ca20
+
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: write
+    uses: wesleyquest-ai/ai-platform/.github/workflows/service-image.yaml@eb57d69d77145a4b1b2563e8ac0edc1fcbb5ca20
+    with:
+      publish: true

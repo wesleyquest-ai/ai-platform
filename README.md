@@ -11,6 +11,17 @@
 
 이 저장소의 최상위 폴더에서 `./platform-installer --help`로 명령을 확인합니다. 기본값은 현재 서버에서 실행하는 Local입니다.
 
+## 새 FastAPI 서비스 시작
+
+GitHub에 빈 앱 저장소를 만든 뒤 아래 명령으로 별도 로컬 저장소를 준비합니다. 이미 빈 저장소를 클론했다면 그 디렉터리를 지정합니다.
+
+```bash
+./scripts/new-service ../my-api
+cd ../my-api
+```
+
+[로컬 실행부터 첫 배포까지](templates/fastapi/README.md) · GitHub Actions와 GHCR을 사용하는 Linux amd64 서비스용입니다. GitOps 저장소에는 앱 소스가 들어가지 않습니다.
+
 ## 저장소 구성
 
 - `ai-platform`에는 [Foundation](foundation/README.md)과 [Portal](portal/README.md) 소스 및 테스트가 있습니다. DataOps, MLOps, LLMOps는 계획 단계입니다.
