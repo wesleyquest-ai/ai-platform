@@ -181,10 +181,21 @@ def require_no_services(api, key):
     raise HTTPException(409, f"Remove service Applications and AppProject {scope} before deletion.")
 
 
+def require_no_production(api, key):
+    try:
+        api.read_namespace(key + "-prod", _request_timeout=_TIMEOUT)
+    except ApiException as exc:
+        if exc.status == 404:
+            return
+        raise
+    raise HTTPException(409, "Production namespace exists. Review it before proceeding.")
+
+
 def preview(key, settings):
     with _core_api(settings.kubernetes_mode, settings.kubeconfig) as api:
         require_automation(api)
         require_no_services(api, key)
+        require_no_production(api, key)
         ns = api.read_namespace(development_namespace(key), _request_timeout=_TIMEOUT)
         if not guarded(api, ns, key):
             raise HTTPException(409, "Sync project deletion protections in Argo CD first.")
@@ -259,6 +270,7 @@ def observe(settings, job):
             return False
         require_automation(api)
         require_no_services(api, key)
+        require_no_production(api, key)
         if phase == "release":
             # A previous commit may have succeeded before the worker restarted.
             if not (guarded(api, ns, key) or guarded(api, ns, key, released=True)):

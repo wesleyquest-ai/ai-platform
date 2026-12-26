@@ -273,3 +273,15 @@ def test_dynamic_project_volume_checks(monkeypatch):
     assert not drain.volumes_gone(api, claims)
     api.read_persistent_volume.side_effect = drain.ApiException(status=404)
     assert drain.volumes_gone(api, claims)
+
+
+def test_production_namespace_must_be_absent():
+    api = Mock()
+    with pytest.raises(HTTPException, match="Production namespace"):
+        drain.require_no_production(api, "project-lab")
+    assert api.read_namespace.call_args.args == ("project-lab-prod",)
+    api.read_namespace.side_effect = ApiException(status=403)
+    with pytest.raises(ApiException):
+        drain.require_no_production(api, "project-lab")
+    api.read_namespace.side_effect = ApiException(status=404)
+    drain.require_no_production(api, "project-lab")

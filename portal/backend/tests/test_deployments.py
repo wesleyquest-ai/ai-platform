@@ -108,3 +108,54 @@ def test_project_filter(monkeypatch):
         reader.assert_called_with(settings, {"project-a", "project-b"})
         reader.side_effect = OSError()
         assert http.get("/deployments").status_code == 503
+
+
+def test_production_service_requires_matching_destination():
+    app = application()
+    app["metadata"]["name"] = "project-a-api-prod"
+    app["metadata"]["labels"][deployments.PREFIX + "environment"] = "prod"
+    spec = app["spec"]
+    spec["project"] = "project-a-prod-apps"
+    spec["source"]["path"] = "apps/project-a/api/overlays/production"
+    assert deployments.service(app, {"project-a"}, None) is None
+    spec["destination"]["namespace"] = "project-a-prod"
+    assert deployments.service(app, {"project-a"}, None)["environment"] == "prod"
+    assert deployments.service(app, {"project-b"}, None) is None
+
+
+def test_production_read_and_admin_boundaries(monkeypatch):
+    from app import catalog
+    from app.api import administration
+
+    principal = Principal(id="u", name="User", admin=False, projects=["project-a"])
+    ctx = Context(
+        SimpleNamespace(kubernetes_mode="in-cluster", projects_file="catalog", kubeconfig=None),
+        SimpleNamespace(require_user=lambda: principal),
+    )
+    dev = dict(
+        cpuRequestMillis=1000, cpuLimitMillis=1000, memoryRequestMiB=2048, memoryLimitMiB=2048, pods=5
+    )
+    target = catalog.Definition(id="project-a", name="Lab", development=dev)
+    monkeypatch.setattr(ctx, "definitions", lambda: {"project-a": target})
+    reader = Mock(return_value=SimpleNamespace(quotas=[]))
+    monkeypatch.setattr(projects.kubernetes, "read_project", reader)
+    monkeypatch.setattr(projects.kubernetes, "quota_status", Mock(return_value="Active"))
+    api = FastAPI()
+    api.include_router(projects.router(ctx))
+    api.include_router(administration.router(ctx))
+    with TestClient(api) as http:
+        assert http.get("/projects/project-b/production").status_code == 403
+        assert http.get("/projects/project-a/production").json() == {"configured": False}
+        reader.assert_not_called()
+        target.production = catalog.Production(**dev, storageQuota={"requestsGi": 30, "claims": 10})
+        assert http.get("/projects/project-a/production").json()["state"] == "Active"
+        reader.assert_called_once_with("project-a-prod", "in-cluster", None)
+        assert (
+            http.post(
+                "/admin/projects",
+                json={"action": "update", "id": "project-a", "project": target.model_dump()},
+            ).status_code
+            == 403
+        )
+        principal.admin = True
+        assert http.get("/admin/projects/project-a/delete-check").status_code == 409

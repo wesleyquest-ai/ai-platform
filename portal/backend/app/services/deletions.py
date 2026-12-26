@@ -37,6 +37,8 @@ async def event(conn, issuer, key, actor, phase, detail=None, revision=None, cal
 async def enqueue(store, key, actor, confirm, settings, projects):
     if confirm.confirmation != key or confirm.previous.id != key:
         raise HTTPException(422, "Type the exact project ID.")
+    if confirm.previous.production:
+        raise HTTPException(409, "Decommission production before deleting this project.")
     if projects.get(key) != confirm.previous:
         raise gitops.conflict()
     if not settings.gitops_repository or not settings.gitops_write_token:

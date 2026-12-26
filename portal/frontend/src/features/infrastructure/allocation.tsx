@@ -63,11 +63,13 @@ export function CapacityPreview({rows,draft,previous}: {
 
 function QuotaBudget({projects}: {projects: Definition[]}) {
   return <Card className="gap-3 overflow-hidden py-4 shadow-none">
-    <CardTitle className="px-4">Development quotas · Project catalog</CardTitle>
+    <CardTitle className="px-4">Environment quotas · Project catalog</CardTitle>
     <Table aria-label="Project quota budgets">
       <TableHeader><TableRow>{["Project","CPU requests","CPU limits","Memory requests","Memory limits","Pods"].map(h =>
         <TableHead key={h}>{h}</TableHead>)}</TableRow></TableHeader>
-      <TableBody>{projects.map(({id,development:q}) => <TableRow key={id}>
+      <TableBody>{projects.flatMap(({id,development,production}) => [
+        {id:id+"-dev", q:development}, ...(production ? [{id:id+"-prod",q:production}] : [])
+      ]).map(({id,q}) => <TableRow key={id}>
         <TableCell>{id}</TableCell><TableCell>{metrics[0].format(q.cpuRequestMillis/1000)}</TableCell>
         <TableCell>{metrics[0].format(q.cpuLimitMillis/1000)}</TableCell>
         <TableCell>{metrics[1].format(q.memoryRequestMiB*2**20)}</TableCell>

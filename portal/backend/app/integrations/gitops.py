@@ -120,14 +120,32 @@ def render(
         raise conflict()
     index = yaml.safe_load(files[INDEX])
     entries = index["resources"]
-    expected = [f"{name}/namespace" for name in current]
+    expected = renderer.namespace_entries(adapter.dump_python(current))
+    prod_paths = renderer.production_paths(key)
+    if not (change.previous and change.previous.production) and any(
+        files.get(path) is not None for path in prod_paths.values()
+    ):
+        raise conflict()
+    if project.production:
+        scope_prod, app_prod, services = yaml.safe_load_all(generated[prod_paths["application"]])
+        dest = {**destination, "namespace": key + "-prod"}
+        if (
+            any(
+                p["spec"]["sourceRepos"] != [repo_url] or p["spec"]["destinations"] != [dest]
+                for p in (scope_prod, services)
+            )
+            or app_prod["spec"]["source"]
+            != {"repoURL": repo_url, "targetRevision": "main", "path": f"projects/{key}/production"}
+            or app_prod["spec"]["destination"] != dest
+            or app_prod["spec"]["project"] != key + "-prod-policies"
+        ):
+            raise conflict()
     if files[INDEX] != renderer.index(expected):
         raise conflict()
     updates = generated
     if change.action == "create":
         if any(files[p] is not None for p in (*generated, active)):
             raise conflict()
-        updates[INDEX] = renderer.index([*entries, f"{key}/namespace"])
     else:
         previous = generated if deleting else renderer.manifests(current[key].model_dump(), templates)
         if Definition.model_validate(yaml.safe_load(files[active])) != current[key]:
@@ -149,6 +167,7 @@ def render(
         updates[renderer.DELETED] = renderer.catalog(sorted([*deleted, key]))
     else:
         current[key] = project
+        updates[INDEX] = renderer.index(renderer.namespace_entries(adapter.dump_python(current)))
         updates[active] = yaml.safe_dump(project.model_dump(), sort_keys=False, allow_unicode=True)
     try:
         updates[CATALOG] = renderer.catalog(adapter.dump_python(current))
@@ -286,12 +305,11 @@ async def commit(
                 renderer.WORKSPACE_CONFIG,
                 *renderer.paths(key).values(),
                 *renderer.storage_paths(key).values(),
+                *renderer.production_paths(key).values(),
                 *(f"projects/templates/{name}.yaml" for name in TEMPLATES),
             ]
         )
-        changing_quota = change.project and (
-            not change.previous or change.previous.development != change.project.development
-        )
+        changing_quota = change.changes_capacity
         if changing_quota:
             paths.append(LIMIT_RANGE)
     if changing_quota:
@@ -321,6 +339,12 @@ async def commit(
                         container_defaults(files[LIMIT_RANGE]),
                         "LimitRange defaults",
                     )
+                    if change.project.production:
+                        check_minimum(
+                            change.project.production,
+                            container_defaults(files[LIMIT_RANGE]),
+                            "Production LimitRange defaults",
+                        )
                 if (
                     step == "purge"
                     and change.action == "purge"
@@ -333,6 +357,7 @@ async def commit(
                             f"projects/definitions/{key}.yaml",
                             *renderer.paths(key).values(),
                             *renderer.storage_paths(key).values(),
+                            *renderer.production_paths(key).values(),
                         ]
                     )
                 ):

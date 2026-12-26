@@ -4,7 +4,7 @@ import re
 
 from kubernetes import client
 
-from ..project_renderer import development_namespace
+from .. import catalog
 from .kubernetes import _TIMEOUT, _core_api, _pages
 
 PREFIX = "platform.ai-platform.io/"
@@ -35,19 +35,21 @@ def service(app, allowed, repository):
     labels = meta.get("labels") or {}
     key = labels.get(PREFIX + "project")
     name = labels.get("app.kubernetes.io/name", "")
-    if key not in allowed or labels.get(PREFIX + "environment") != "dev":
+    env = labels.get(PREFIX + "environment")
+    if key not in allowed or env not in ("dev", "prod"):
         return None
     if not re.fullmatch(r"[a-z](?:[a-z0-9-]*[a-z0-9])?", name):
         return None
-    ns = development_namespace(key)
+    ns = f"{key}-{env}"
+    overlay = "production" if env == "prod" else "development"
     spec = app["spec"]
     source = spec.get("source") or {}
     if (
-        meta["name"] != f"{key}-{name}-dev"
+        meta["name"] != f"{key}-{name}-{env}"
         or spec.get("project") != ns + "-apps"
         or spec.get("destination") != {"server": "https://kubernetes.default.svc", "namespace": ns}
         or spec.get("sources")
-        or source.get("path") != f"apps/{key}/{name}/overlays/development"
+        or source.get("path") != f"apps/{key}/{name}/overlays/{overlay}"
         or (
             repository and source.get("repoURL", "").removesuffix(".git") != repository.removesuffix(".git")
         )
@@ -58,7 +60,7 @@ def service(app, allowed, repository):
     operation = status.get("operationState") or {}
     return {
         "project": key,
-        "environment": "dev",
+        "environment": env,
         "service": name,
         "namespace": ns,
         "application": meta["name"],
@@ -80,8 +82,18 @@ def service(app, allowed, repository):
 def read(settings, allowed):
     if not allowed:
         return []
+    production = (
+        {k for k, v in catalog.read(settings.projects_file).items() if v.production and k in allowed}
+        if getattr(settings, "projects_file", None)
+        else set()
+    )
     with _core_api(settings.kubernetes_mode, settings.kubeconfig) as api:
-        rows = [row for app in applications(api) if (row := service(app, allowed, settings.gitops_web_url))]
+        rows = [
+            row
+            for app in applications(api)
+            if (row := service(app, allowed, settings.gitops_web_url))
+            and (row["environment"] == "dev" or row["project"] in production)
+        ]
         apps = client.AppsV1Api(api.api_client)
         index = {(row["namespace"], row["service"]): row for row in rows}
         for ns in sorted({row["namespace"] for row in rows}):

@@ -7,8 +7,7 @@ from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
 from .. import catalog
-from ..integrations import gitops, kubernetes, trace
-from ..project_renderer import development_namespace
+from ..integrations import kubernetes, trace
 
 
 async def holds(store):
@@ -91,13 +90,7 @@ async def tick(store, settings):
             try:
                 if catalog.read(settings.projects_file).get(target.id) != target:
                     return
-                state = await asyncio.to_thread(
-                    kubernetes.quota_status,
-                    development_namespace(target.id),
-                    settings.kubernetes_mode,
-                    settings.kubeconfig,
-                    gitops.hard_limits(target),
-                )
+                state = await asyncio.to_thread(kubernetes.project_quota_status, target, settings)
             except Exception as exc:
                 logging.getLogger(__name__).warning("Verification deferred (%s)", type(exc).__name__)
                 return

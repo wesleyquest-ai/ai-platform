@@ -200,6 +200,22 @@ def read_project(namespace: str, mode: KubernetesMode, kubeconfig: str | None) -
     )
 
 
+def project_quota_status(target, settings):
+    from ..project_renderer import hard_limits
+
+    for environment, suffix in (("development", "dev"), ("production", "prod")):
+        if getattr(target, environment):
+            state = quota_status(
+                f"{target.id}-{suffix}",
+                settings.kubernetes_mode,
+                settings.kubeconfig,
+                hard_limits(target.model_dump(), environment),
+            )
+            if state != "Active":
+                return state
+    return "Active"
+
+
 def quota_status(
     namespace: str, mode: KubernetesMode, kubeconfig: str | None, expected: dict[str, str]
 ) -> str:

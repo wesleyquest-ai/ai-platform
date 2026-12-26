@@ -36,8 +36,8 @@ export function budget(data: InfrastructureSnapshot | null, reserve: Reserve | u
       : (node.capacity?.memory_bytes??NaN)/2**20),0)
     const physical=Number.isFinite(raw)&&raw>=capacity?Math.floor(raw):null
     const pool = capacity - reserve[field]
-    const assigned = projects.reduce((sum, p) => sum + p.development[request], 0)
-    const limits = projects.reduce((sum, p) => sum + p.development[limit], 0)
+    const assigned = projects.reduce((sum, p) => sum + p.development[request] + (p.production?.[request] ?? 0), 0)
+    const limits = projects.reduce((sum, p) => sum + p.development[limit] + (p.production?.[limit] ?? 0), 0)
     return { ...resource, physical, capacity, pool, assigned, limits, available: pool - assigned }
   })
 }

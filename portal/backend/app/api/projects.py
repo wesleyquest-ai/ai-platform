@@ -136,6 +136,30 @@ def router(ctx: Context) -> APIRouter:
 
     LiveProject = Annotated[str, Depends(readable_project)]
 
+    @api.get("/projects/{project_id}/production")
+    def production(project_id: str, user: Viewer):
+        if not user:
+            raise HTTPException(401, "Sign in to view production.")
+        require_project(user, project_id)
+        target = ctx.definitions().get(project_id)
+        if not target:
+            raise HTTPException(404, "Project not found")
+        if not target.production:
+            return {"configured": False}
+        ns = project_id + "-prod"
+        result = {"configured": True, "namespace": ns, "quota": target.production}
+        try:
+            detail = kubernetes.read_project(ns, settings.kubernetes_mode, settings.kubeconfig)
+            state = kubernetes.quota_status(
+                ns,
+                settings.kubernetes_mode,
+                settings.kubeconfig,
+                project_renderer.hard_limits(target.model_dump(), "production"),
+            )
+            return {**result, "state": state, "quotas": detail.quotas}
+        except (ApiException, ConfigException, HTTPError, OSError, ValueError, ArithmeticError):
+            return {**result, "state": "Unavailable"}
+
     @api.get("/projects/{project_id}/usage")
     async def project_usage(project_id: LiveProject) -> ProjectUsage:
         return await prometheus.read_usage(settings.prometheus_url, project_id)
@@ -162,8 +186,16 @@ def router(ctx: Context) -> APIRouter:
 
     @api.get("/projects/{project_id}/inventory/{section}")
     def inventory(
-        project_id: LiveProject, section: Literal["events", "storage", "workloads"]
+        project_id: LiveProject,
+        section: Literal["events", "storage", "workloads"],
+        environment: Literal["dev", "prod"] = "dev",
     ) -> list[dict[str, str]]:
+        if environment == "prod":
+            key = project_id.removesuffix("-dev")
+            target = ctx.definitions().get(key)
+            if not settings.projects_file or not target or not target.production or section != "storage":
+                raise HTTPException(404, "Production storage unavailable")
+            project_id = key + "-prod"
         try:
             return kubernetes.read_inventory(
                 project_id, settings.kubernetes_mode, settings.kubeconfig, section

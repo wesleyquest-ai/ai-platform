@@ -63,3 +63,16 @@ def test_partial_recovery_above_budget():
         with pytest.raises(HTTPException) as error:
             validate(snapshot, projects, zero, draft)
         assert error.value.status_code == 422
+
+
+def test_production_uses_shared_capacity():
+    dev = project(1000, 2048)
+    both = Definition(
+        **dev.model_dump(),
+        production={**dev.development.model_dump(), "storageQuota": {"requestsGi": 30, "claims": 10}},
+    )
+    capacity = SimpleNamespace(nodes=[node("a", 1, 2048)])
+    with pytest.raises(HTTPException, match="Insufficient"):
+        validate(capacity, {dev.id: dev}, zero, both)
+    capacity.nodes.append(node("b", 1, 2048))
+    validate(capacity, {dev.id: dev}, zero, both)

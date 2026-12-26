@@ -36,6 +36,15 @@ async def read_capacity(settings: Settings) -> InfrastructureSnapshot:
         raise HTTPException(503, "Cannot verify Kubernetes nodes. Check list nodes permission.") from exc
 
 
+def project_namespaces(settings, ids):
+    if not settings.projects_file:
+        return ids
+    definitions = catalog.read(settings.projects_file)
+    return {development_namespace(key) for key in ids} | {
+        key + "-prod" for key in ids if key in definitions and definitions[key].production
+    }
+
+
 async def read_infrastructure(
     settings: Settings, ids: set[str], *, detailed: bool = False
 ) -> InfrastructureSnapshot | InfrastructureDisabled:
@@ -49,7 +58,7 @@ async def read_infrastructure(
     try:
         return await infrastructure.read_snapshot(
             settings.prometheus_url,
-            {development_namespace(key) for key in ids} if settings.projects_file else ids,
+            project_namespaces(settings, ids),
             settings.infrastructure_platform_namespaces,
             detailed=detailed,
             inventory_nodes=capacity.nodes if capacity else None,
@@ -67,7 +76,7 @@ async def allocated(settings: Settings, namespace: str, keys) -> dict[str, int]:
     try:
         used = await asyncio.to_thread(
             kubernetes.quota_used,
-            development_namespace(namespace),
+            namespace,
             settings.kubernetes_mode,
             settings.kubeconfig,
         )
@@ -88,13 +97,31 @@ async def allocated(settings: Settings, namespace: str, keys) -> dict[str, int]:
 
 
 async def check_reduction(previous: catalog.Definition, project: catalog.Definition, settings: Settings):
-    target = project.storageQuota
-    old = previous.storageQuota
+    await check_environment(
+        previous.development,
+        project.development,
+        previous.storageQuota,
+        project.storageQuota,
+        development_namespace(project.id),
+        settings,
+    )
+    if previous.production and project.production:
+        await check_environment(
+            previous.production,
+            project.production,
+            previous.production.storageQuota,
+            project.production.storageQuota,
+            project.id + "-prod",
+            settings,
+        )
+
+
+async def check_environment(before, after, old, target, ns, settings):
     if target and (not old or target.requestsGi < old.requestsGi):
         try:
             count, size = await asyncio.to_thread(
                 kubernetes.pvc_requests,
-                development_namespace(project.id),
+                ns,
                 settings.kubernetes_mode,
                 settings.kubeconfig,
             )
@@ -114,11 +141,7 @@ async def check_reduction(previous: catalog.Definition, project: catalog.Definit
             raise HTTPException(422, f"Already using {count} PVCs. Set a custom PVC count through GitOps.")
         if size > target.requestsGi * 2**30:
             raise HTTPException(422, f"Existing PVCs require at least {ceil(size / 2**30)} GiB.")
-    reduced = [
-        key
-        for key, (field, _) in FIELDS.items()
-        if getattr(previous.development, field) > getattr(project.development, field)
-    ]
+    reduced = [key for key, (field, _) in FIELDS.items() if getattr(before, field) > getattr(after, field)]
     if reduced:
-        minimum = await allocated(settings, project.id, reduced)
-        check_minimum(project.development, minimum, "current Kubernetes quota usage")
+        minimum = await allocated(settings, ns, reduced)
+        check_minimum(after, minimum, "current Kubernetes quota usage")

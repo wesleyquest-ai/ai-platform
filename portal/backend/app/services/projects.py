@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 from fastapi import HTTPException
@@ -5,8 +6,18 @@ from fastapi import HTTPException
 from .. import catalog, pool
 from ..auth import Principal
 from ..config import Settings
-from ..integrations import gitops
+from ..integrations import drain, gitops, kubernetes
 from .allocation import check_reduction, read_capacity
+
+
+def ensure_production_available(key, settings):
+    try:
+        with kubernetes._core_api(settings.kubernetes_mode, settings.kubeconfig) as api:
+            drain.require_no_production(api, key)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(503, "Cannot check production namespace ownership.") from exc
 
 
 async def manage_project(
@@ -19,10 +30,14 @@ async def manage_project(
     if not settings.gitops_repository or not settings.gitops_write_token:
         raise HTTPException(503, "GitOps writes are disabled.")
     change.validate_against(projects)
-    reserved = None
-    if change.project and (
-        not change.previous or change.previous.development != change.project.development
+    if (
+        change.project
+        and change.project.production
+        and not (change.previous and change.previous.production)
     ):
+        await asyncio.to_thread(ensure_production_available, change.id, settings)
+    reserved = None
+    if change.changes_capacity:
         snapshot = await read_capacity(settings)
         reserved = pool.read(settings.projects_file)
         pool.validate(snapshot, {**(holds or {}), **projects}, reserved, change.project)

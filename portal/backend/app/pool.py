@@ -29,6 +29,14 @@ def read(path: Path) -> Reserve:
         raise HTTPException(503, "Project pool configuration unavailable. Check portal-projects.") from exc
 
 
+def totals(project):
+    return {
+        field: getattr(project.development, field)
+        + (getattr(project.production, field) if project.production else 0)
+        for field in type(project.development).model_fields
+    }
+
+
 def validate(
     snapshot: InfrastructureSnapshot | InfrastructureDisabled,
     projects: dict[str, Definition],
@@ -58,8 +66,8 @@ def validate(
     ):
         return
     if replacement and replacement.id in projects:
-        old = projects[replacement.id].development.model_dump()
-        if all(value <= old[key] for key, value in replacement.development.model_dump().items()):
+        old = totals(projects[replacement.id])
+        if all(value <= old[key] for key, value in totals(replacement).items()):
             return
     # Sum integer budgets, excluding the edited project exactly once.
     cpu_left = floor(round(cpu * 1000, 7)) - reserved.cpuMillis
@@ -67,12 +75,13 @@ def validate(
     for project in projects.values():
         if replacement and project.id == replacement.id:
             continue
-        cpu_left -= project.development.cpuRequestMillis
-        memory_left -= project.development.memoryRequestMiB
+        assigned = totals(project)
+        cpu_left -= assigned["cpuRequestMillis"]
+        memory_left -= assigned["memoryRequestMiB"]
     exceeded = []
-    if (replacement.development.cpuRequestMillis if replacement else 0) > cpu_left:
+    if (totals(replacement)["cpuRequestMillis"] if replacement else 0) > cpu_left:
         exceeded.append("CPU")
-    if (replacement.development.memoryRequestMiB if replacement else 0) > memory_left:
+    if (totals(replacement)["memoryRequestMiB"] if replacement else 0) > memory_left:
         exceeded.append("memory")
     if exceeded:
         raise HTTPException(

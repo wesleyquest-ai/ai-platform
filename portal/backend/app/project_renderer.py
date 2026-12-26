@@ -6,7 +6,7 @@ import re
 import yaml
 
 # Bump only when the generated manifest contract changes incompatibly.
-FORMAT_VERSION = "7"
+FORMAT_VERSION = "8"
 FORMAT_PATH = "projects/renderer-version"
 TEMPLATES = ("application", "namespace", "policies")
 INDEX = "projects/kustomization.yaml"
@@ -46,8 +46,25 @@ def paths(key):
     }
 
 
-def hard_limits(project):
-    config = project["development"]
+def production_paths(key):
+    return {
+        "namespace": f"projects/{key}/production-namespace/kustomization.yaml",
+        "policies": f"projects/{key}/production/kustomization.yaml",
+        "application": f"clusters/onprem/project-policies/{key}-prod-policies.yaml",
+    }
+
+
+def namespace_entries(active):
+    entries = []
+    for key, project in active.items():
+        entries.append(key + "/namespace")
+        if project.get("production"):
+            entries.append(key + "/production-namespace")
+    return entries
+
+
+def hard_limits(project, environment="development"):
+    config = project[environment]
 
     def cpu(n):
         return str(n // 1000) if n % 1000 == 0 else f"{n}m"
@@ -62,8 +79,8 @@ def hard_limits(project):
         "limits.memory": memory(config["memoryLimitMiB"]),
         "pods": str(config["pods"]),
     }
-    if "storageQuota" in project:
-        storage = project["storageQuota"]
+    storage = (config if environment == "production" else project).get("storageQuota")
+    if storage:
         limits["requests.storage"] = f"{storage['requestsGi']}Gi"
         limits["persistentvolumeclaims"] = str(storage["claims"])
     return limits
@@ -205,6 +222,61 @@ def add_storage(outputs, project, profile, bases):
     outputs[targets["application"]] = yaml.safe_dump_all([scope, app], sort_keys=False)
 
 
+def production_manifests(project, templates):
+    key = project["id"]
+    ns = key + "-prod"
+    paths = production_paths(key)
+    namespace = templates["namespace"].replace("__NAMESPACE__", ns).replace("__ID__", key)
+    namespace = namespace.replace("value: development", "value: production")
+    namespace += "commonAnnotations:\n  argocd.argoproj.io/sync-options: Prune=false\n"
+    policies = {
+        "apiVersion": "kustomize.config.k8s.io/v1beta1",
+        "kind": "Kustomization",
+        "namespace": ns,
+        "resources": ["../../base/production", "../../base/portal-reader"],
+    }
+    quota = {
+        "apiVersion": "v1",
+        "kind": "ResourceQuota",
+        "metadata": {"name": "project-capacity"},
+        "spec": {"hard": hard_limits(project, "production")},
+    }
+    policy_yaml = yaml.safe_dump(policies, sort_keys=False) + "patches:\n  - patch: |-\n"
+    policy_yaml += "".join("      " + line + "\n" for line in yaml.safe_dump(quota).splitlines())
+    registration = (
+        templates["application"]
+        .replace("__NAMESPACE__", ns)
+        .replace("__ID__", key)
+        .replace("__PRUNE__", "Prune=false")
+    )
+    scope, app = yaml.safe_load_all(registration)
+    app["spec"]["source"]["path"] = f"projects/{key}/production"
+    scope["spec"]["namespaceResourceWhitelist"] = [
+        item for item in scope["spec"]["namespaceResourceWhitelist"] if item["kind"] != "ServiceAccount"
+    ]
+    services = {
+        "apiVersion": scope["apiVersion"],
+        "kind": "AppProject",
+        "metadata": {
+            "name": ns + "-apps",
+            "namespace": "argocd",
+            "annotations": {"argocd.argoproj.io/sync-options": "Prune=false"},
+        },
+        "spec": {
+            **scope["spec"],
+            "namespaceResourceWhitelist": [
+                {"group": "apps", "kind": "Deployment"},
+                {"group": "", "kind": "Service"},
+            ],
+        },
+    }
+    return {
+        paths["namespace"]: namespace,
+        paths["policies"]: policy_yaml,
+        paths["application"]: yaml.safe_dump_all([scope, app, services], sort_keys=False),
+    }
+
+
 def manifests(project, templates, phase=None):
     key = project["id"]
     patch = {
@@ -239,6 +311,10 @@ def manifests(project, templates, phase=None):
         raise ValueError(f"Set storageQuota claims >= {claims}, requestsGi >= {size}")
     if templates.get("storage"):
         add_storage(outputs, project, templates["storage"], templates.get("workspace", []))
+    if project.get("production"):
+        if phase:
+            raise ValueError("Production must be decommissioned before deletion")
+        outputs.update(production_manifests(project, templates))
     return outputs
 
 

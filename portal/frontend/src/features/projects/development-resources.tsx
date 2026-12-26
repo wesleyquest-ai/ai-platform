@@ -15,9 +15,9 @@ const columns = {
   events: ["time","type","object","reason"],
 }
 
-export function Inventory({id, section}: {id:string; section:keyof typeof columns}) {
-  const query = useQuery({...apiQuery<Record<string,string>[]>(`/projects/${id}/inventory/${section}`),
-    queryKey:["development", id, section], refetchInterval:30000})
+export function Inventory({id, section, production=false}: {id:string; production?:boolean; section:keyof typeof columns}) {
+  const query = useQuery({...apiQuery<Record<string,string>[]>(`/projects/${id}/inventory/${section}${production?"?environment=prod":""}`),
+    queryKey:[production?"production":"development", id, section], refetchInterval:30000})
   if (query.isPending) return <LoadingState />
   if (query.isError) return <ErrorState error={query.error} retry={() => void query.refetch()} />
   if (!query.data.length) return <EmptyState message={`No ${section} found.`} />

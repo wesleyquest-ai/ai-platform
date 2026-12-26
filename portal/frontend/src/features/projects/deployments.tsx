@@ -22,7 +22,7 @@ const control = "h-9 rounded-md border bg-background px-3 text-sm"
 const attention = (r: Release) => r.sync !== "Synced" || ["Failed","Error"].includes(r.operation ?? "") ||
   !["Healthy","Progressing"].includes(r.health)
 
-export function Deployments({project}: {project?: string}) {
+export function Deployments({project,environment}: {project?: string;environment?:"dev"|"prod"}) {
   const query = useQuery({...deploymentQuery(project), refetchInterval: 30_000})
   const [params, setParams] = useSearchParams()
   function update(key: string, value: string) {
@@ -32,12 +32,12 @@ export function Deployments({project}: {project?: string}) {
     if (key !== "release") next.delete("release")
     setParams(next, {replace: key === "q"})
   }
-  const rows = query.data ?? []
+  const rows = (query.data ?? []).filter(row=>!environment || row.environment===environment)
   const search = params.get("q") ?? ""
   const filter = params.get("status") ?? ""
   const selected = project ?? params.get("project")
   const scoped = rows.filter(r => (!selected || r.project === selected) &&
-    [r.project,r.service,...r.images].join(" ").toLowerCase().includes(search.toLowerCase()))
+    [r.project,r.service,r.environment,...r.images].join(" ").toLowerCase().includes(search.toLowerCase()))
   const groups = [
     {label:"All", value:"", count:scoped.length},
     {label:"Healthy", value:"Healthy", count:scoped.filter(r => r.health==="Healthy").length},
@@ -74,7 +74,7 @@ export function Deployments({project}: {project?: string}) {
               <TableCell><button className="focus-ring font-medium underline underline-offset-4" aria-expanded={detail===r}
                 onClick={()=>update("release",detail===r?"":r.application)}>{r.service}</button>
                 {!project && <Link className="block text-xs text-muted-foreground hover:underline"
-                  to={"/projects/"+r.project+"/development/deployments"}>{r.project}</Link>}</TableCell>
+                  to={"/projects/"+r.project+(r.environment==="prod"?"/production":"/development/deployments")}>{r.project}</Link>}</TableCell>
               <TableCell>{r.environment}</TableCell>
               <TableCell className="max-w-56 truncate" title={r.images.join(", ")}>{r.images[0]?.split("/").pop() ?? "—"}</TableCell>
               <TableCell><Badge variant={r.sync==="Synced"?"secondary":"outline"}>{r.sync}</Badge></TableCell>

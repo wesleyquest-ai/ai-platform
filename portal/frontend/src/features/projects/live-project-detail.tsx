@@ -1,3 +1,4 @@
+import { Production, productionQuery } from "./production"
 import { Workspaces } from "./workspaces"
 import { Deployments, deploymentQuery } from "./deployments"
 import { Inventory, Pods } from "./development-resources"
@@ -51,7 +52,8 @@ export function LiveProjectDetail({ data, updated, busy, refresh }: {
       demo={false} status={tab === "production" ? undefined : <StatusBadge status={data.status} />}
       action={<><Favorite id={data.id} info={info}/><Refresh updated={updated} busy={busy || summary.isFetching} refresh={() => {
         refresh()
-        if (view === "deployments") void client.invalidateQueries(deploymentQuery(data.id))
+        void client.invalidateQueries(productionQuery(data.id))
+        if (view === "deployments" || tab === "production") void client.invalidateQueries(deploymentQuery(data.id))
         if (tab === "overview") { void summary.refetch(); void prefs.refetch() }
       }} /></>} />
     <Tabs value={tab} className="min-w-0 gap-4"
@@ -98,8 +100,8 @@ export function LiveProjectDetail({ data, updated, busy, refresh }: {
             <QuotaMeter label="Pod quota" resource="pods" used={quantity(pods.used)} hard={quantity(pods.hard)}/>
             <p className="text-sm">{pods.used??"—"} / {pods.hard}</p></div>}
           </div>
-          <Link className="border-t pt-3 text-sm text-muted-foreground hover:underline" to={base+"/production"}>Production · Not provisioned</Link>
         </Card>
+        <Production id={data.id} admin={!!admin} view="overview"/>
         <Card className="col-span-full min-w-0 gap-3 p-5 shadow-none">
           <CardTitle><Link to={base + "/development/workloads"} className="inline-flex items-center gap-2 hover:underline">
             Pod placement <ArrowRight className="size-4" aria-hidden /></Link></CardTitle>
@@ -111,7 +113,7 @@ export function LiveProjectDetail({ data, updated, busy, refresh }: {
         <div className="col-span-full min-w-0"><UsageHistory id={data.id}/></div>
         {admin && <div className="@2xl/main:col-span-2"><RecentOperations project={data.id}/></div>}
       </TabsContent>
-      <TabsContent value="storage" className="min-w-0">
+      <TabsContent value="storage" className="grid min-w-0 gap-4">
         <Card className="gap-3 p-4 shadow-none"><CardTitle>Persistent volume claims</CardTitle>
           <CardDescription>Development · Volume capacity does not measure disk usage.</CardDescription>
           {entries?.filter(e => ["requests.storage","persistentvolumeclaims"].includes(e.resource)).map(e => {
@@ -123,8 +125,9 @@ export function LiveProjectDetail({ data, updated, busy, refresh }: {
           })}
           <Inventory id={data.id} section="storage" />
         </Card>
+        <Production id={data.id} admin={!!admin} view="storage"/>
       </TabsContent>
-      <TabsContent value="production"><Production /></TabsContent>
+      <TabsContent value="production"><Production key={data.id} id={data.id} admin={!!admin} view="production"/></TabsContent>
       <TabsContent value="development" className="grid min-w-0 gap-4">
         <p className="text-sm text-muted-foreground">Development · Namespace {data.namespace}</p>
         <Tabs value={view} onValueChange={next => navigate(base+"/development"+(next==="workspaces"?"":"/"+next))} className="min-w-0 gap-4">
@@ -133,7 +136,7 @@ export function LiveProjectDetail({ data, updated, busy, refresh }: {
               <TabsTrigger key={label} value={label.toLowerCase()}>{label}</TabsTrigger>)}
           </TabsList>
           <TabsContent value="workspaces"><Development data={data} restricted={!admin && user?.roles[data.id]==="viewer"} /></TabsContent>
-          <TabsContent value="deployments" className="min-w-0"><Deployments project={data.id}/></TabsContent>
+          <TabsContent value="deployments" className="min-w-0"><Deployments project={data.id} environment="dev"/></TabsContent>
           <TabsContent value="resources" className="grid min-w-0 gap-4"><ProjectUsage data={data} /></TabsContent>
           <TabsContent value="workloads" className="grid min-w-0 gap-4">
             <Card className="min-w-0 gap-3 p-4 shadow-none"><CardTitle>Development workloads</CardTitle>
@@ -147,14 +150,6 @@ export function LiveProjectDetail({ data, updated, busy, refresh }: {
       </TabsContent>
     </Tabs>
   </>
-}
-
-function Production() {
-  return <Card className="gap-3 p-5 shadow-none">
-    <CardTitle>Production</CardTitle>
-    <CardDescription>Not provisioned</CardDescription>
-    <p className="text-sm text-muted-foreground">No production namespace is registered for this project.</p>
-  </Card>
 }
 
 function Development({ data, restricted }: { data: KubernetesProjectDetail; restricted:boolean }) {

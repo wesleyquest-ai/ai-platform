@@ -33,7 +33,12 @@ class StorageQuota(BaseModel):
 DEFAULT_STORAGE = StorageQuota(claims=10, requestsGi=100)
 
 
+class Production(Development):
+    storageQuota: StorageQuota
+
+
 class Definition(BaseModel):
+    production: Production | None = Field(default=None, exclude_if=lambda v: v is None)
     storageQuota: StorageQuota | None = Field(default=None, exclude_if=lambda v: v is None)
     model_config = ConfigDict(extra="forbid", strict=True)
     id: ProjectId
@@ -41,11 +46,11 @@ class Definition(BaseModel):
     development: Development
     description: str = Field(default="", max_length=300, exclude_if=lambda v: not v)
 
-    @field_validator("storageQuota", mode="before")
+    @field_validator("storageQuota", "production", mode="before")
     @classmethod
     def require_storage_object(cls, value):
         if value is None:
-            raise ValueError("Omit storageQuota when unset.")
+            raise ValueError("Omit optional resource objects when unset.")
         return value
 
     @field_validator("description")
@@ -71,10 +76,34 @@ class Change(BaseModel):
     previous: Definition | None = None
     project: Definition | None = None
 
+    @property
+    def changes_capacity(self):
+        return self.project and (
+            not self.previous
+            or self.previous.development != self.project.development
+            or self.previous.production != self.project.production
+        )
+
     def validate_against(self, projects: dict[str, Definition]):
         current = projects.get(self.id)
         if current != self.previous or ((current is None) != (self.action == "create")):
             raise HTTPException(409, "The project changed or already exists. Refresh and try again.")
+        if (
+            current
+            and current.production
+            and (not self.project or not self.project.production or self.action == "purge")
+        ):
+            raise HTTPException(
+                409, "Decommission production before deleting the project or removing the environment."
+            )
+        if self.project and self.project.production:
+            claims = (
+                current.production.storageQuota.claims
+                if current and current.production
+                else DEFAULT_STORAGE.claims
+            )
+            if self.project.production.storageQuota.claims != claims:
+                raise HTTPException(422, "Manage custom production PVC counts through GitOps.")
         if self.action == "purge":
             if self.confirmation != self.id:
                 raise HTTPException(422, "Type the exact project ID to confirm deletion.")

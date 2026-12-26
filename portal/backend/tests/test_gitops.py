@@ -48,6 +48,8 @@ resources:
 patches:
 """,
         "projects/templates/application.yaml": """
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
 metadata: {name: __NAMESPACE__-policies}
 spec:
   namespaceResourceWhitelist: []
@@ -443,3 +445,51 @@ async def test_github_connect_timeout(monkeypatch, failure):
         assert "private details" not in error.value.detail
         assert ("No commit submitted" in error.value.detail) == (failure == "read")
     assert calls == (["GET"] * 2 if failure == "read" else ["GET"] * 6 + ["POST"])
+
+
+@pytest.mark.parametrize("existing", [True, False])
+def test_production_render_and_protection(existing):
+    from collections import defaultdict
+
+    files = defaultdict(lambda: None, fixture_files())
+    key = "project-lab"
+    dev = dict(
+        cpuRequestMillis=1000, cpuLimitMillis=1000, memoryRequestMiB=2048, memoryLimitMiB=2048, pods=5
+    )
+    bare = catalog.Definition(id=key, name="Lab", development=dev)
+    full = catalog.Definition(
+        **bare.model_dump(), production={**dev, "storageQuota": {"requestsGi": 30, "claims": 10}}
+    )
+
+    def save(previous, project):
+        change = catalog.Change(
+            action="update" if previous else "create", id=key, previous=previous, project=project
+        )
+        updates = gitops.render(change, {key: previous} if previous else {}, files, "example/gitops")
+        files.update(updates)
+        return updates
+
+    if existing:
+        save(None, bare)
+    changes = save(bare if existing else None, full)
+    if existing:
+        assert not set(gitops.renderer.paths(key).values()).intersection(changes)
+    assert yaml.safe_load(files[gitops.INDEX])["resources"] == [
+        "project-lab/namespace",
+        "project-lab/production-namespace",
+    ]
+    paths = gitops.renderer.production_paths(key)
+    assert set(paths.values()) <= changes.keys()
+    updated = full.model_copy(deep=True)
+    updated.production.pods = 6
+    assert set(save(full, updated)) == {
+        paths["policies"],
+        gitops.CATALOG,
+        "projects/definitions/project-lab.yaml",
+    }
+    with pytest.raises(HTTPException, match="Decommission"):
+        save(updated, bare)
+    with pytest.raises(HTTPException, match="Decommission"):
+        catalog.Change(action="purge", id=key, previous=updated, confirmation=key).validate_against(
+            {key: updated}
+        )
