@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { runningRefreshMs } from "@/components/operations/api"
 import { apiQuery } from "@/lib/api"
 import { ErrorState, LoadingState } from "@/components/common/feedback"
 import { Button } from "@/components/ui/button"
@@ -12,6 +13,7 @@ type Plan = {
   current: string
   repository: string
   configured: boolean
+  busy: boolean
   retry: boolean
   history: {
     id: number
@@ -28,7 +30,10 @@ type Action = "deploy" | "rollback" | "retry"
 
 export function ReleaseControls({ row }: { row: Release }) {
   const path = "/projects/" + row.project + "/releases/" + row.environment + "/" + row.service
-  const query = useQuery({ ...apiQuery<Plan>(path), staleTime: 0, retry: false, refetchOnWindowFocus: false })
+  const query = useQuery({
+    ...apiQuery<Plan>(path), staleTime: 0, retry: false, refetchOnWindowFocus: false,
+    refetchInterval: q => q.state.data?.busy && !q.state.error ? runningRefreshMs : false,
+  })
   const client = useQueryClient()
   const [digest, setDigest] = useState("")
   const [review, setReview] = useState<{ plan: Plan; target: string; action: Action }>()
@@ -93,7 +98,8 @@ export function ReleaseControls({ row }: { row: Release }) {
         <div className="flex items-center justify-between"><h3 className="font-medium">GitOps image</h3>
           <Button size="sm" variant="outline" disabled={query.isFetching} onClick={()=>void query.refetch()}>Refresh</Button></div>
         <code className="block">{plan.repository}@{plan.current}</code>
-        {!plan.configured ? <p role="status">Manual sync is not configured. Contact a platform administrator.</p> :
+        {plan.busy ? <p role="status">Sync in progress. View Overview or Events for details.</p> :
+          !plan.configured ? <p role="status">Manual sync is not configured. Contact a platform administrator.</p> :
           plan.retry ? <Button onClick={()=>select(plan.current,"retry")}>Review sync retry</Button> :
           <div className="space-y-2">
             <label>New image digest
@@ -112,7 +118,7 @@ export function ReleaseControls({ row }: { row: Release }) {
             <p>{h.submitted?"Submitted":"Sync unconfirmed"} · GitOps <code title={h.revision}>{h.revision.slice(0,8)}</code></p>
             <code className="block text-xs">From {h.previous_image}</code>
             <code className="block text-xs">To {h.target_image}</code>
-            {plan.configured && !plan.retry && h.previous_image===plan.repository+"@"+previous && previous!==plan.current &&
+            {!plan.busy && plan.configured && !plan.retry && h.previous_image===plan.repository+"@"+previous && previous!==plan.current &&
               <Button variant="outline" size="sm" onClick={()=>select(previous,"rollback")}>Review rollback</Button>}
           </div>
         })}

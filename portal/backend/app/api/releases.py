@@ -71,12 +71,9 @@ def snapshot(settings, project, env, name):
             auto = automated is not None and automated.get("enabled", True)
             if env == "prod" and auto:
                 raise HTTPException(409, "Disable automatic production sync first.")
-            if (
-                app.get("operation")
-                or app["metadata"].get("deletionTimestamp")
-                or row["operation"] in ("Running", "Terminating")
-            ):
-                raise HTTPException(409, BUSY)
+            if app["metadata"].get("deletionTimestamp"):
+                raise HTTPException(409, "Application deletion in progress.")
+            row["busy"] = bool(app.get("operation")) or row["operation"] in ("Running", "Terminating")
             return (
                 appname,
                 app["metadata"]["uid"],
@@ -182,6 +179,8 @@ async def release(ctx, user, project, env, name, change=None):
             if await deleting.fetchone():
                 raise HTTPException(409, "Project deletion in progress.")
         app, uid, path, auto, row = await asyncio.to_thread(snapshot, s, project, env, name)
+        if change and row["busy"]:
+            raise HTTPException(409, BUSY)
         scope = f"{project}-{env}-apps"
         history = await conn.execute(
             """SELECT id,username,requested_at,previous_image,target_image,revision,action,submitted
@@ -214,7 +213,8 @@ async def release(ctx, user, project, env, name, change=None):
                     repository=repo,
                     current=current,
                     history=records,
-                    retry=retry,
+                    busy=row["busy"],
+                    retry=retry and not row["busy"],
                     configured=auto or bool(s.argocd_url and s.argocd_token),
                 )
             if change.head != head or change.uid != uid or change.current != current:

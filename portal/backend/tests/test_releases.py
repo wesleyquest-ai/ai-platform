@@ -123,6 +123,14 @@ def test_registered_manual_only(monkeypatch):
     monkeypatch.setattr(deployments, "_core_api", lambda *_: nullcontext(None))
     monkeypatch.setattr(deployments, "applications", lambda _: [app])
     assert releases.snapshot(ctx.settings, PROJECT, "prod", "demo-api")[:4] == (APP, "uid", PATH, False)
+    app["operation"] = {"sync": {"revision": HEAD}}
+    assert releases.snapshot(ctx.settings, PROJECT, "prod", "demo-api")[-1]["busy"]
+    del app["operation"]
+    for phase in ("Running", "Terminating", "Succeeded"):
+        app["status"] = {"operationState": {"phase": phase}}
+        assert releases.snapshot(ctx.settings, PROJECT, "prod", "demo-api")[-1]["busy"] == (
+            phase != "Succeeded"
+        )
     app["spec"]["syncPolicy"] = {"automated": {}}
     with pytest.raises(HTTPException):
         releases.snapshot(ctx.settings, PROJECT, "prod", "demo-api")
@@ -133,7 +141,7 @@ def test_manual_deploy_rollback_and_retry(monkeypatch):
     ctx, user = context()
     ctx.auth.issuer = str(uuid4())
     db = ctx.auth.memberships = Memberships(os.environ["TEST_DATABASE_URL"], ctx.auth.issuer)
-    state = dict(sync="Synced", operation="Succeeded", health="Healthy", revision=HEAD)
+    state = dict(busy=False, sync="Synced", operation="Succeeded", health="Healthy", revision=HEAD)
     monkeypatch.setattr(releases, "snapshot", lambda *_: (APP, "uid", PATH, False, state))
     git = Mock()
     git.read = AsyncMock(return_value=(HEAD, {PATH: FILE}))
@@ -178,11 +186,21 @@ def test_manual_deploy_rollback_and_retry(monkeypatch):
                 await submit(change)
             assert exc.value.status_code == 409
             state["revision"] = "b" * 40
-            history = (await submit())["history"]
+            state["busy"] = True
+            plan = await submit()
+            assert plan["busy"] and not plan["retry"]
+            history = plan["history"]
             assert history[0]["username"] == user.name and history[0]["previous_image"].endswith(FIRST)
             rollback = releases.Change(
                 action="rollback", current=SECOND, target=FIRST, head="b" * 40, uid="uid", confirmation=APP
             )
+            for action in ("deploy", "retry", "rollback"):
+                with pytest.raises(HTTPException) as exc:
+                    await submit(rollback.model_copy(update={"action": action}))
+                assert exc.value.status_code == 409 and exc.value.detail == releases.BUSY
+            assert git.write.await_count == 1
+            state["busy"] = False
+            assert not (await submit())["busy"]
             git.write.return_value = {"commit": "c" * 40}
             sync.side_effect = [None, httpx.ConnectTimeout("timeout")]
             assert not (await submit(rollback))["submitted"]
