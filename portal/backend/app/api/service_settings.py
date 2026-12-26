@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..catalog import ProjectId
 from ..integrations import deployments, gitops
 from ..integrations.kubernetes import _TIMEOUT, _core_api
+from ..services.service_operations import track
 from . import releases
 from .dependencies import Context
 from .services import MANAGED, Environment, Resources, Service, capacity, current_quota, manifests
@@ -220,6 +221,18 @@ def router(ctx: Context):
     ):
         if not ctx.auth.origin or request.headers.get("origin") != ctx.auth.origin:
             raise HTTPException(403, "Invalid request origin.")
-        return await manage(ctx, user, project, env, name, edit)
+        releases.authorize(ctx, user, project, env)
+        if not user.admin and user.roles.get(project) != "owner":
+            raise HTTPException(403, "Project owner required.")
+        return await track(
+            ctx,
+            user,
+            project,
+            env,
+            name,
+            edit.action,
+            dict(uid=edit.uid, **(edit.resources.model_dump() if edit.resources else {})),
+            lambda: manage(ctx, user, project, env, name, edit),
+        )
 
     return api

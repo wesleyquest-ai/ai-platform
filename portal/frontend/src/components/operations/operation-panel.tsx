@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Clock3 } from "lucide-react"
 import { Logs } from "./operation-logs"
 import { Steps } from "./operation-timeline"
@@ -9,22 +9,32 @@ import { Button } from "@/components/ui/button"
 import { ErrorState, LoadingState } from "@/components/common/feedback"
 import { StatusBadge } from "@/components/common/status-badge"
 import { runningRefreshMs, elapsed, timeline } from "./api"
-export function OperationPanel({ id }: { id: string }) {
+export function OperationPanel({ id, service = false }: { id: string; service?: boolean }) {
   const [tab, setTab] = useState("overview")
-  return <OperationContent key={id} id={id} tab={tab} onTabChange={setTab} />
+  return <OperationContent service={service} key={id} id={id} tab={tab} onTabChange={setTab} />
 }
 
 function OperationContent({
+  service,
   id,
   tab,
   onTabChange,
 }: {
+  service: boolean
   id: string
   tab: string
   onTabChange: (value: string) => void
 }) {
-  const query = useQuery(timeline(id))
+  const query = useQuery(timeline(id, service))
   const client = useQueryClient()
+  const status = query.data?.op.status
+  useEffect(() => {
+    if (service && status && status !== "Running") {
+      void client.invalidateQueries({
+        predicate: (q) => /^\/(deployments|service-operations\?)/.test(String(q.queryKey[0])),
+      })
+    }
+  }, [client, service, status])
   const retry = useMutation({
     mutationFn: async (project: string) => {
       const res = await fetch("/api/v1/admin/deletions/" + encodeURIComponent(project) + "/retry", {
@@ -42,8 +52,13 @@ function OperationContent({
     <div className="flex h-full min-h-0 flex-col gap-3 text-sm">
       <header className="space-y-3">
         <div className="pr-9">
-          <h2 className="text-lg font-semibold tracking-tight first-letter:uppercase">{op.kind} project</h2>
-          <p className="break-all text-muted-foreground">{op.project}</p>
+          <h2 className="text-lg font-semibold tracking-tight first-letter:uppercase">
+            {service ? op.action + " service · " + op.service : op.kind + " project"}
+          </h2>
+          <p className="break-all text-muted-foreground">
+            {op.project}
+            {service ? "-" + op.environment : ""}
+          </p>
         </div>
         <div className="flex items-center justify-between">
           <StatusBadge status={op.status} />
@@ -80,6 +95,7 @@ function OperationContent({
               CPU and memory requests remain assigned until cleanup is verified.
             </p>
           )}
+          {service && op.status === "Succeeded" && <p>{events.at(-1)?.detail}</p>}
           <Steps op={op} events={events} now={query.dataUpdatedAt} />
           {op.failure && (
             <div role="alert" className="space-y-2 text-destructive">
@@ -100,7 +116,18 @@ function OperationContent({
           <Logs op={op} events={events} />
         </TabsContent>
         <TabsContent className="min-h-0 overflow-y-auto overscroll-contain py-4" value="resources">
-          <Resources op={op} />
+          {service ? (
+            <div className="space-y-3">
+              {Object.entries(op.resources ?? {}).map(([name, value]) => (
+                <p key={name}>
+                  <strong>{name}</strong> · {value}
+                </p>
+              ))}
+              {!Object.keys(op.resources ?? {}).length && <p>No cluster observations yet.</p>}
+            </div>
+          ) : (
+            <Resources op={op} />
+          )}
         </TabsContent>
         <TabsContent
           value="details"
@@ -108,6 +135,19 @@ function OperationContent({
         >
           <p>Operation ID · {op.id}</p>
           <p>Requester ID · {op.actor}</p>
+          {service && (
+            <>
+              <p>GitOps commit · {op.revision ?? "Pending"}</p>
+              {Object.entries(op.target ?? {})
+                .filter(([k]) => k !== "uid")
+                .map(([k, v]) => (
+                  <p key={k} className="first-letter:uppercase">
+                    {k} · {v}
+                    {k === "cpu" ? "m" : k === "memory" ? " MiB" : ""}
+                  </p>
+                ))}
+            </>
+          )}
           {events.map(
             (e) =>
               e.revision &&
@@ -123,14 +163,18 @@ function OperationContent({
                 </a>
               ),
           )}
-          <h3 className="font-semibold">Recorded API calls</h3>
-          {!events.some((e) => e.calls.length) && <p>No calls recorded.</p>}
-          {events.map((e) =>
-            e.calls.map((c, i) => (
-              <div className="rounded-md bg-muted p-2 font-mono text-xs" key={e.id + "-" + i}>
-                {c.method} {c.path} · {c.status || "No response"} · {c.ms} ms
-              </div>
-            )),
+          {!service && (
+            <>
+              <h3 className="font-semibold">Recorded API calls</h3>
+              {!events.some((e) => e.calls.length) && <p>No calls recorded.</p>}
+              {events.map((e) =>
+                e.calls.map((c, i) => (
+                  <div className="rounded-md bg-muted p-2 font-mono text-xs" key={e.id + "-" + i}>
+                    {c.method} {c.path} · {c.status || "No response"} · {c.ms} ms
+                  </div>
+                )),
+              )}
+            </>
           )}
         </TabsContent>
       </Tabs>

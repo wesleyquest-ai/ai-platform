@@ -6,7 +6,12 @@ export const runningRefreshMs = 5_000
 export type Operation = {
   id: string
   project: string
-  kind: "create" | "update" | "delete"
+  kind: "create" | "update" | "delete" | "service"
+  service?: string
+  environment?: string
+  action?: string
+  target?: Record<string, string | number>
+  resources?: Record<string, string>
   status: "Running" | "Succeeded" | "Failed"
   phase: string
   started_at: string
@@ -42,10 +47,11 @@ export const operations = (params = "latest=true") =>
         : 30000,
   })
 
-export const timeline = (id: string) =>
+export const timeline = (id: string, service = false) =>
   queryOptions({
-    queryKey: ["operations", id],
+    queryKey: [service ? "service-operation" : "operations", id],
     queryFn: async ({ client, queryKey, signal }): Promise<Timeline> => {
+      if (service) return readApi<Timeline>("/service-operations/" + encodeURIComponent(id), signal)
       const path = "/admin/operations/" + encodeURIComponent(id)
       const op = await readApi<Operation>(path, signal)
       const events = [...(client.getQueryData<Timeline>(queryKey)?.events ?? [])]

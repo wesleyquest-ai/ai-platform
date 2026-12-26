@@ -1,3 +1,4 @@
+import { useServiceProgress } from "./service-operations"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { runningRefreshMs } from "@/components/operations/api"
@@ -35,6 +36,7 @@ export function ReleaseControls({ row }: { row: Release }) {
     ...apiQuery<Plan>(path), staleTime: 0, retry: false, refetchOnWindowFocus: false,
     refetchInterval: q => q.state.data?.busy && !q.state.error ? runningRefreshMs : false,
   })
+  const progress=useServiceProgress()
   const client = useQueryClient()
   const [image,setImage]=useState<ImageChoice>({digest:""})
   const {digest}=image
@@ -56,9 +58,10 @@ export function ReleaseControls({ row }: { row: Release }) {
       })
       const result = await response.json()
       if (!response.ok) throw new Error(typeof result.detail === "string" ? result.detail : "Check GitOps before retrying.")
-      return result as { revision: string; submitted: boolean }
+      return result as {operation_id:string;revision:string; submitted: boolean }
     },
-    onSuccess: () => {
+    onSuccess:(result)=>{
+      progress(result)
       setReview(undefined)
       setImage({digest:""})
       void client.invalidateQueries({ predicate: q => String(q.queryKey[0]).startsWith("/deployments") })

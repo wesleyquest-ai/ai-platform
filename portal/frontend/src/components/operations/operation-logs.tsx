@@ -27,6 +27,14 @@ function linesFor(e: Entry, op: Operation): Line[] {
   const time = new Date(e.occurred_at).toLocaleTimeString("en-GB")
   const lines: Line[] = []
   if (e.revision) lines.push({ time, level: "GIT", message: e.revision })
+  if (op.kind === "service") {
+    lines.push({
+      time,
+      level: e.phase === "done" ? "OK" : e.detail === op.failure ? "ERROR" : "INFO",
+      message: e.detail ?? e.phase,
+    })
+    return lines
+  }
   const failure = e.phase !== "requested" && e.detail
   const level = failure
     ? "ERROR"

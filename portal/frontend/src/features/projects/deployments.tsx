@@ -1,3 +1,4 @@
+import { ServiceOperations } from "./service-operations"
 import { useQuery } from "@tanstack/react-query"
 import { Link, useSearchParams } from "react-router"
 import { apiQuery } from "@/lib/api"
@@ -59,6 +60,7 @@ export function Deployments({project,canRegister,production}: {project?: string;
   return <>
     {!project && <PageHeading title="Deployments" demo={false} description="GitOps sync and runtime health across your projects"
       action={<Refresh busy={query.isFetching} updated={query.dataUpdatedAt} refresh={()=>void query.refetch()} />} />}
+    <ServiceOperations key={selected} project={selected ?? undefined}/>
     {query.isPending ? <LoadingState/> : query.isError ?
       <ErrorState error={query.error} retry={()=>void query.refetch()}/> :
       <Card className="min-w-0 gap-4 p-5 shadow-none">

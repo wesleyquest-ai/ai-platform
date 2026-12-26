@@ -8,6 +8,7 @@ from psycopg.types.json import Jsonb
 
 from .. import catalog
 from ..integrations import kubernetes, trace
+from . import service_operations
 
 
 async def holds(store):
@@ -102,6 +103,7 @@ async def worker(store, settings):
     while True:
         try:
             await tick(store, settings)
+            await service_operations.tick(store, settings)
         except Exception as exc:
             logging.getLogger(__name__).warning("Change worker deferred (%s)", type(exc).__name__)
         await asyncio.sleep(5)

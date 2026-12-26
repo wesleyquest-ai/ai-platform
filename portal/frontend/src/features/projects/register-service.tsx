@@ -1,3 +1,4 @@
+import { useServiceProgress } from "./service-operations"
 import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useSearchParams } from "react-router"
@@ -16,6 +17,7 @@ export function RegisterService(props:Props) {
 }
 
 function Registration({project,production,env,close}:Props & {close:()=>void}) {
+  const progress=useServiceProgress()
   const client=useQueryClient()
   const [,setParams]=useSearchParams()
   const [target,setTarget]=useState(env==="prod" && production?"prod":"dev")
@@ -45,9 +47,9 @@ function Registration({project,production,env,close}:Props & {close:()=>void}) {
       })
       const data=await response.json()
       if(!response.ok)throw new Error(typeof data.detail==="string"?data.detail:"Check the service details and repository URL.")
-      return data as {revision:string;application:string}
+      return data as {operation_id:string;revision:string;application:string}
     },
-    onSuccess:()=>void client.invalidateQueries({predicate:q=>String(q.queryKey[0]).startsWith("/deployments")}),
+    onSuccess:(result)=>{progress(result);if(result.operation_id)close();void client.invalidateQueries({predicate:q=>String(q.queryKey[0]).startsWith("/deployments")})},
   })
   return <Sheet open onOpenChange={open=>{if(!open && !save.isPending)close()}}>
     <SheetContent className="w-full gap-5 overflow-y-auto p-6 text-sm sm:max-w-xl [overflow-wrap:anywhere]" showCloseButton={!save.isPending}>

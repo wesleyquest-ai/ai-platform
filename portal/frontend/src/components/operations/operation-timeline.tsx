@@ -19,11 +19,30 @@ const labels: Record<string, string> = {
   verify: "Verify cluster cleanup",
 }
 export function Steps({ op, events, now }: { op: Operation; events: Entry[]; now: number }) {
-  const steps = op.kind === "delete" ? ["freeze", "drain", "release", "purge", "verify"] : ["commit", "sync"]
+  const registration = op.action === "register" && op.environment === "prod"
+  const serviceLabels: Record<string, string> = {
+    access: "Check access and target",
+    confirm: op.action === "delete" ? "Confirm cleanup" : "Confirm service health",
+    commit: "Check request and GitOps revision",
+    compare: registration ? "Verify Argo CD registration" : "Synchronize Argo CD",
+    rollout: op.action === "delete" ? "Verify resource removal" : "Verify rollout and pod readiness",
+  }
+  const steps =
+    op.kind === "service"
+      ? registration
+        ? ["access", "commit", "compare"]
+        : ["access", "commit", "compare", "rollout", "confirm"]
+      : op.kind === "delete"
+        ? ["freeze", "drain", "release", "purge", "verify"]
+        : ["commit", "sync"]
   const current = op.phase === "done" ? steps.length : steps.indexOf(op.phase)
   const times = [
     op.started_at,
-    ...steps.slice(1).map((step) => events.find((e) => e.phase === step && !e.detail)?.occurred_at),
+    ...steps
+      .slice(1)
+      .map(
+        (step) => events.find((e) => e.phase === step && (op.kind === "service" || !e.detail))?.occurred_at,
+      ),
   ]
   return (
     <section aria-label="Progress">
@@ -72,9 +91,11 @@ export function Steps({ op, events, now }: { op: Operation; events: Entry[]; now
                 <span className="sr-only">
                   {i < current ? "Completed" : i > current ? "Pending" : op.status}{" "}
                 </span>
-                {labels[step]}
+                {op.kind === "service" ? serviceLabels[step] : labels[step]}
                 {i === current && !op.failure && (
-                  <span className="block text-xs text-muted-foreground">{notes[step]}</span>
+                  <span className="block text-xs text-muted-foreground">
+                    {op.kind === "service" ? events.at(-1)?.detail : notes[step]}
+                  </span>
                 )}
               </span>
               {start && (

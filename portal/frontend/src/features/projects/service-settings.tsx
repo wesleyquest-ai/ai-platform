@@ -1,3 +1,4 @@
+import { useServiceProgress } from "./service-operations"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { apiQuery } from "@/lib/api"
@@ -25,6 +26,7 @@ export function ServiceSettings({row}:{row:Release}) {
 }
 
 function Editor({row,plan,path,refresh}:{row:Release;plan:Plan;path:string;refresh:()=>void}) {
+  const progress=useServiceProgress()
   const client=useQueryClient()
   const [draft,setDraft]=useState(plan.resources)
   const [action,setAction]=useState<Action>()
@@ -41,9 +43,10 @@ function Editor({row,plan,path,refresh}:{row:Release;plan:Plan;path:string;refre
       })
       const result=await response.json()
       if(!response.ok)throw new Error(typeof result.detail==="string"?result.detail:"Check GitOps before retrying.")
-      return result as {revision:string;submitted:boolean}
+      return result as {operation_id:string;revision:string;submitted:boolean}
     },
-    onSuccess:()=>{
+    onSuccess:(result)=>{
+      progress(result)
       void client.invalidateQueries({predicate:q=>String(q.queryKey[0]).startsWith("/deployments")})
       void client.invalidateQueries({queryKey:["/projects/"+row.project+"/releases/"+row.environment+"/"+row.service]})
     },

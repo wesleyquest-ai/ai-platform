@@ -14,6 +14,7 @@ from ..catalog import ProjectId, adapter
 from ..integrations import deployments, gitops, registry
 from ..integrations.kubernetes import _TIMEOUT, _core_api, _pages
 from ..service_renderer import registration
+from ..services.service_operations import track
 from . import releases
 from .dependencies import Context
 
@@ -275,6 +276,18 @@ def router(ctx: Context):
     async def create(project: ProjectId, env: Environment, user: Viewer, request: Request, spec: Service):
         if not ctx.auth.origin or request.headers.get("origin") != ctx.auth.origin:
             raise HTTPException(403, "Invalid request origin.")
-        return await register(ctx, user, project, env, spec)
+        releases.authorize(ctx, user, project, env)
+        if not user.admin and user.roles.get(project) != "owner":
+            raise HTTPException(403, "Project owner required.")
+        return await track(
+            ctx,
+            user,
+            project,
+            env,
+            spec.name,
+            "register",
+            spec.model_dump(include={"digest", "cpu", "memory", "replicas", "port", "repository"}),
+            lambda: register(ctx, user, project, env, spec),
+        )
 
     return api

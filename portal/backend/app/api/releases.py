@@ -16,6 +16,7 @@ from urllib3.exceptions import HTTPError
 
 from ..catalog import ProjectId
 from ..integrations import deployments, gitops, registry
+from ..services.service_operations import track
 from .dependencies import Context
 
 DIGEST = r"sha256:[a-f0-9]{64}"
@@ -412,6 +413,16 @@ def router(ctx: Context):
     ):
         if not ctx.auth.origin or request.headers.get("origin") != ctx.auth.origin:
             raise HTTPException(403, "Invalid request origin.")
-        return await release(ctx, user, project, env, name, change)
+        authorize(ctx, user, project, env)
+        return await track(
+            ctx,
+            user,
+            project,
+            env,
+            name,
+            change.action,
+            dict(uid=change.uid, digest=change.target, previous=change.current),
+            lambda: release(ctx, user, project, env, name, change),
+        )
 
     return api
