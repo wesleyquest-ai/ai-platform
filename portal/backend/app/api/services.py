@@ -10,7 +10,7 @@ from kubernetes.client.exceptions import ApiException
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
 from ..catalog import ProjectId, adapter
-from ..integrations import deployments, gitops, registry
+from ..integrations import deployments, gitops, registry, service_runtime
 from ..integrations.kubernetes import _TIMEOUT, _core_api, _pages
 from ..integrations.workspaces import SERVICE_ACCESS
 from ..service_renderer import registration
@@ -37,6 +37,7 @@ Exposure = Literal["internal", "authenticated", "public"]
 
 
 class Service(Resources):
+    runtime: service_runtime.Runtime = Field(default_factory=service_runtime.Runtime, exclude=True)
     exposure: Exposure = "internal"
     model_config = ConfigDict(extra="forbid")
     name: str = Field(pattern=r"^[a-z](?:[a-z0-9-]*[a-z0-9])?$", max_length=48)
@@ -102,7 +103,7 @@ def check_cluster(settings, ns, app, spec):
         return bool(scope)
 
 
-def manifests(project, env, spec, repo, *, workspace_access=True, rolling=True):
+def manifests(project, env, spec, repo, *, workspace_access=True, rolling=True, entries=None):
     namespace = f"{project}-{env}"
     environment = "production" if env == "prod" else "development"
     docs = registration(project, [spec.name], repo + ".git", environment)
@@ -162,6 +163,8 @@ def manifests(project, env, spec, repo, *, workspace_access=True, rolling=True):
         "metadata": meta,
         "spec": {"template": {"spec": {"containers": [{"name": "app", "resources": resources}]}}},
     }
+    if entries:
+        patch["spec"]["template"]["spec"]["containers"][0]["env"] = entries
     if env == "dev" and workspace_access:
         patch["spec"]["template"]["metadata"] = {"labels": {SERVICE_ACCESS: "http"}}
     if spec.exposure != "internal":
@@ -220,7 +223,8 @@ async def register(ctx, user, project, env, spec, *, verify=None):
         raise HTTPException(503, "Configure production sync first.")
     async with releases.upstream(), ctx.auth.memberships.pool.connection() as conn:
         await releases.guard(conn, ctx.auth, user, project)
-        updates = manifests(project, env, spec, s.gitops_web_url)
+        entries, additions = service_runtime.prepare(spec.name, spec.runtime, [])
+        updates = manifests(project, env, spec, s.gitops_web_url, entries=entries)
         async with gitops.writer(
             s.gitops_repository,
             s.gitops_write_token,
@@ -268,12 +272,10 @@ async def register(ctx, user, project, env, spec, *, verify=None):
             scope = await asyncio.to_thread(check_cluster, s, ns, app, spec)
             if env == "dev" and scope and f"{MANAGED}/{ns}-apps.yaml" in updates:
                 raise HTTPException(409, "Existing development scope is managed separately.")
-            if spec.tag:
-                await registry.verify(s, ns, spec.repository, spec.tag, spec.digest)
-            else:
-                await asyncio.to_thread(registry.credentials, s, ns, spec.repository)
+            await registry.verify(s, ns, spec.repository, spec.tag, spec.digest)
             if verify:
                 await verify(head)
+            await asyncio.to_thread(service_runtime.store, s, ns, entries, additions)
             receipt = await writer.write(head, updates, f"register {app}", f"Portal actor: {user.id}")
             return {"application": app, "revision": receipt["commit"]}
 

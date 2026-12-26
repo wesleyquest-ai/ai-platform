@@ -10,7 +10,7 @@ from kubernetes import client
 from kubernetes.utils.quantity import parse_quantity
 from psycopg.types.json import Jsonb
 
-from ..integrations import deployments
+from ..integrations import deployments, service_runtime
 from ..integrations.kubernetes import _TIMEOUT, _core_api, _pages
 
 logger = logging.getLogger(__name__)
@@ -55,6 +55,10 @@ async def track(ctx, user, project, env, name, action, target, submit):
             await record(conn, oid, "commit", reason, failed=True)
         raise
     async with store.pool.connection() as conn:
+        if runtime := result.pop("_runtime", None):
+            await conn.execute(
+                "UPDATE service_operations SET target=target || %s WHERE id=%s", (Jsonb(runtime), oid)
+            )
         message = "Checking Argo CD"
         if not result.get("submitted", True):
             message = "Sync request unconfirmed. Check Argo CD before retrying."
@@ -77,6 +81,10 @@ def matches(deployment, target):
     if "cpu" not in target:
         return True
     app = next((c for c in containers if c.name == "app"), None)
+    if "runtime_digest" in target and (
+        not app or service_runtime.deployed(app) != target["runtime_digest"]
+    ):
+        return False
     if target.get("readiness_path"):
         if not app or not app.readiness_probe or not app.readiness_probe.http_get:
             return False
@@ -233,6 +241,14 @@ async def tick(store, settings, first_sync=None):
                 await first_sync(conn, settings, job)
                 return
             resources, result = await asyncio.to_thread(observe, settings, job)
+            if result is True and phase == "confirm" and job["target"].get("retired_keys"):
+                await asyncio.to_thread(
+                    service_runtime.retire,
+                    settings,
+                    job["project"] + "-" + job["environment"],
+                    job["service"],
+                    job["target"]["retired_keys"],
+                )
         except HTTPException as exc:
             await record(conn, oid, phase, str(exc.detail), failed=True)
             return

@@ -74,7 +74,16 @@ def test_first_promotion_and_digest_only_update(monkeypatch):
     url = ctx.settings.gitops_web_url
     ctx.settings.apps_domain = "apps.example.test"
     development = SPEC.model_copy(update={"exposure": "public"})
-    files = services.manifests(PROJECT, "dev", development, url) | {gitops.CATALOG: json.dumps(catalog)}
+    entries, _ = services.service_runtime.prepare(
+        "demo",
+        services.service_runtime.Runtime(
+            variables={"APP_ENV": "development"}, secrets={"API_KEY": "development-only"}
+        ),
+        [],
+    )
+    files = services.manifests(PROJECT, "dev", development, url, entries=entries) | {
+        gitops.CATALOG: json.dumps(catalog)
+    }
     head = "a" * 40
     commits = []
     git = Mock()
@@ -97,7 +106,7 @@ def test_first_promotion_and_digest_only_update(monkeypatch):
 
     monkeypatch.setattr(gitops, "writer", writer)
     monkeypatch.setattr(services, "check_cluster", lambda *_: True)
-    monkeypatch.setattr(services.registry, "credentials", Mock())
+    monkeypatch.setattr(services.registry, "verify", AsyncMock())
     check = Mock()
     monkeypatch.setattr(releases, "production_capacity", check)
     sync = AsyncMock()
@@ -167,6 +176,10 @@ def test_first_promotion_and_digest_only_update(monkeypatch):
             result = await submit(request)
             path = promotions.paths(PROJECT, "demo", "prod")[0]
             assert len(commits[0]) == 2 and path in commits[0]
+            services.registry.verify.assert_awaited_with(
+                ctx.settings, PROJECT + "-prod", SPEC.repository, None, SPEC.digest
+            )
+            assert "API_KEY" not in files[path] and "APP_ENV" not in files[path]
             assert "/ready" in files[path]
             sync.assert_not_awaited()
             async with db.pool.connection() as conn:

@@ -1,3 +1,4 @@
+import { RuntimeFields, runtimeRows, payload, invalid } from "@/components/common/runtime-fields"
 import { ServiceExposure, modeName } from "./service-exposure"
 import { bounds, scale, toApi } from "@/lib/resource-units"
 import { useState } from "react"
@@ -64,6 +65,7 @@ function Review({ row, close }: { row: Release; close: () => void }) {
     refetchOnWindowFocus: false,
   })
   const progress = useServiceProgress()
+  const [rows,setRows]=useState(()=>runtimeRows())
   const save = useMutation({
     retry: false,
     mutationFn: async ({ data, resources }: { data: Plan; resources: Resources }) => {
@@ -77,7 +79,8 @@ function Review({ row, close }: { row: Release; close: () => void }) {
           digest,
           production_uid,
           confirmation: application,
-          resources: production_uid ? null : resources,
+          runtime: production_uid ? undefined : payload(rows),
+        resources: production_uid ? null : resources,
         }),
       })
       const result = await response.json()
@@ -112,6 +115,7 @@ function Review({ row, close }: { row: Release; close: () => void }) {
         ) : (
           plan.data && (
             <ReviewForm
+              rows={rows} setRows={setRows}
               key={plan.data.head}
               data={plan.data}
               pending={save.isPending}
@@ -127,12 +131,15 @@ function Review({ row, close }: { row: Release; close: () => void }) {
 }
 
 function ReviewForm({
+  rows,setRows,
   data,
   pending,
   submit,
   error,
   close,
 }: {
+  rows: ReturnType<typeof runtimeRows>
+  setRows: (rows:ReturnType<typeof runtimeRows>)=>void
   data: Plan
   pending: boolean
   submit: (r: Resources) => void
@@ -148,7 +155,7 @@ function ReviewForm({
       className="space-y-5"
       onSubmit={(e) => {
         e.preventDefault()
-        if (confirmed && !pending && !same && !error) submit(resources)
+        if (!invalid(rows) && confirmed && !pending && !same && !error) submit(resources)
       }}
     >
       <div className="space-y-2">
@@ -169,6 +176,10 @@ function ReviewForm({
             <h3 className="font-semibold">
               {first ? "First production rollout" : "Production settings stay unchanged"}
             </h3>
+            {first && <>
+              <p>Set production values here. Development variables and secrets are excluded.</p>
+              <RuntimeFields rows={rows} change={value=>{setConfirmed(false);setRows(value)}}/>
+            </>}
             {first ? <ServiceExposure value={resources.exposure??"internal"} onChange={exposure=>{
               setConfirmed(false)
               setResources({...resources,exposure})
@@ -236,7 +247,7 @@ function ReviewForm({
           {same ? "Close" : "Cancel"}
         </Button>
         {!same && (
-          <Button disabled={!confirmed || pending || !!error}>
+          <Button disabled={!!invalid(rows)||!confirmed || pending || !!error}>
             {pending ? "Submitting…" : "Promote to production"}
           </Button>
         )}

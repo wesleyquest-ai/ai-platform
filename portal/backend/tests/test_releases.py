@@ -169,6 +169,7 @@ def test_registered_manual_only(monkeypatch):
 
 @pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="requires dedicated test PostgreSQL")
 def test_manual_deploy_rollback_and_retry(monkeypatch):
+    monkeypatch.setattr(releases.registry, "verify", AsyncMock())
     ctx, user = context()
     ctx.auth.issuer = str(uuid4())
     db = ctx.auth.memberships = Memberships(os.environ["TEST_DATABASE_URL"], ctx.auth.issuer)

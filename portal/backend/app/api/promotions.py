@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..auth import Principal
 from ..catalog import ProjectId
-from ..integrations import gitops
+from ..integrations import gitops, registry, service_runtime
 from ..services import service_operations as operations
 from . import releases, services
 from .dependencies import Context
@@ -22,6 +22,7 @@ class Production(services.Resources):
 
 
 class Promotion(BaseModel):
+    runtime: service_runtime.Runtime | None = None
     model_config = ConfigDict(extra="forbid")
     head: str = Field(pattern=f"^{releases.SHA}$")
     uid: str = Field(min_length=1, max_length=128)
@@ -135,7 +136,7 @@ async def plan(ctx, user, project, name, request=None):
 
         target = dict(repository=source.repository, digest=source.digest)
         if existing:
-            if request.resources:
+            if request.resources or request.runtime:
                 raise HTTPException(409, "Use Settings to change production resources.")
             target.update(
                 uid=prod_uid,
@@ -156,7 +157,13 @@ async def plan(ctx, user, project, name, request=None):
         else:
             if not request.resources:
                 raise HTTPException(422, "Review initial production settings.")
-            spec = source.model_copy(update={**request.resources.model_dump(), "confirmation": app})
+            spec = source.model_copy(
+                update={
+                    **request.resources.model_dump(),
+                    "confirmation": app,
+                    "runtime": request.runtime or service_runtime.Runtime(),
+                }
+            )
             target.update(first=True, admin=user.admin, **request.resources.model_dump())
 
             async def submit():
@@ -214,6 +221,7 @@ async def first_sync(conn, settings, job):
     resources = Production(**{k: target[k] for k in ("cpu", "memory", "replicas", "readiness_path")})
     await asyncio.to_thread(releases.production_capacity, settings, ns, name, resources)
     scope = ns + "-apps"
+    await registry.verify(settings, ns, target["repository"], None, target["digest"])
     await releases.sync(settings, app, scope, expected_uid=uid)
     image = target["repository"] + "@" + target["digest"]
     await releases.sync(settings, app, scope, job["revision"])

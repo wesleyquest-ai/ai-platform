@@ -82,6 +82,16 @@ async def connection(settings, ns, repo):
             else:
                 result.raise_for_status()
             yield client
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in (401, 403):
+                raise HTTPException(
+                    403, "Registry access denied. Check this environment’s pull credentials."
+                ) from None
+            if exc.response.status_code == 404:
+                raise HTTPException(404, "Image not found or inaccessible in this repository.") from None
+            raise HTTPException(
+                502, "Registry unavailable. Check the repository and read permission."
+            ) from None
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
             raise HTTPException(
                 502, "Registry unavailable. Check the repository and read permission."
@@ -89,7 +99,7 @@ async def connection(settings, ns, repo):
 
 
 async def digest(client, tag):
-    if not re.fullmatch(TAG, tag):
+    if not re.fullmatch(TAG, tag) and not re.fullmatch(r"sha256:[0-9a-f]{64}", tag):
         raise HTTPException(422, "Invalid image tag.")
     result = await client.head("manifests/" + tag, headers={"Accept": ACCEPT})
     result.raise_for_status()
@@ -101,7 +111,9 @@ async def digest(client, tag):
 
 async def verify(settings, ns, repo, tag, target):
     async with connection(settings, ns, repo) as client:
-        if await digest(client, tag) != target:
+        if await digest(client, tag or target) != target:
+            if not tag:
+                raise HTTPException(409, "Registry returned a different image digest.")
             raise HTTPException(409, "Image tag changed. Refresh versions and review again.")
 
 

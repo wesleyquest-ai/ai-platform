@@ -11,7 +11,7 @@ from kubernetes import client
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..catalog import ProjectId
-from ..integrations import deployments, gitops
+from ..integrations import deployments, gitops, registry, service_runtime
 from ..integrations.kubernetes import _TIMEOUT, _core_api
 from ..integrations.workspaces import SERVICE_ACCESS
 from ..services.service_operations import track
@@ -23,6 +23,7 @@ from .services import MANAGED, Environment, Exposure, ReadinessPath, Resources, 
 
 class Edit(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    runtime: service_runtime.Runtime | None = None
     action: Literal["configure", "delete"]
     uid: str = Field(min_length=1, max_length=128)
     head: str = Field(pattern=f"^{releases.SHA}$")
@@ -78,6 +79,11 @@ def inspect_live(settings, app, uid, project, env, name):
         return prune, current_quota(api, ns)
 
 
+def environment(text):
+    patch = yaml.safe_load(yaml.safe_load(text)["patches"][0]["patch"])
+    return patch["spec"]["template"]["spec"]["containers"][0].get("env", [])
+
+
 def original(files, project, env, name, path, url):
     try:
         app = yaml.safe_load(files[f"{MANAGED}/{project}-{name}-{env}.yaml"])
@@ -87,6 +93,8 @@ def original(files, project, env, name, path, url):
         amounts = container["resources"]["requests"]
         port = yaml.safe_load(files[f"apps/{project}/{name}/base/service.yaml"])["spec"]["ports"][0]["port"]
         labels = patch["spec"]["template"].get("metadata", {}).get("labels", {})
+        entries = container.get("env", [])
+        service_runtime.describe(name, entries)
         spec = Service(
             exposure=labels.get(deployments.ACCESS, "internal"),
             name=name,
@@ -107,6 +115,7 @@ def original(files, project, env, name, path, url):
             url,
             workspace_access=SERVICE_ACCESS in labels,
             rolling="strategy" in patch["spec"],
+            entries=entries,
         )
         if any(files.get(key) != value for key, value in expected.items()):
             raise ValueError
@@ -175,11 +184,17 @@ async def manage(ctx, user, project, env, name, edit=None):
             if f"projects/deleting/{project}.json" in tree:
                 raise gitops.conflict()
             prune, quota = await asyncio.to_thread(inspect_live, s, app, uid, project, env, name)
-            standard = files[path] == manifests(project, env, original_spec, s.gitops_web_url)[path]
+            previous = environment(files[path])
+            runtime, refs = service_runtime.describe(name, previous)
+            standard = (
+                files[path]
+                == manifests(project, env, original_spec, s.gitops_web_url, entries=previous)[path]
+            )
             if not edit:
                 return dict(
                     readiness_path=original_spec.readiness_path if env == "prod" and standard else None,
                     exposure=original_spec.exposure,
+                    runtime=runtime.model_dump(),
                     head=head,
                     uid=uid,
                     prune=prune,
@@ -196,8 +211,11 @@ async def manage(ctx, user, project, env, name, edit=None):
             if edit.action == "delete":
                 if not prune or edit.resources:
                     raise HTTPException(409, "Verify onprem-services sync and deletion settings.")
+                entries = []
                 updates = removal(tree, project, env, name, path)
             else:
+                entries, additions = service_runtime.prepare(name, edit.runtime or runtime, previous)
+                runtime_changed = entries != previous
                 repair = (
                     env == "prod"
                     and edit.readiness_path
@@ -207,7 +225,11 @@ async def manage(ctx, user, project, env, name, edit=None):
                 if (
                     not edit.resources
                     or row["sync"] != "Synced"
-                    or (row["health"] != "Healthy" and not repair)
+                    or (
+                        row["health"] != "Healthy"
+                        and not repair
+                        and not (runtime_changed and row["health"] == "Degraded")
+                    )
                 ):
                     raise HTTPException(409, "Wait for a healthy, synced deployment.")
                 new = original_spec.model_copy(update=edit.resources.model_dump())
@@ -225,14 +247,18 @@ async def manage(ctx, user, project, env, name, edit=None):
                             409, "Review the HTTP readiness path in Settings before upgrading."
                         )
                     new.readiness_path = edit.readiness_path or original_spec.readiness_path
-                if new == original_spec and (standard or env != "prod"):
+                if not runtime_changed and new == original_spec and (standard or env != "prod"):
                     raise HTTPException(409, "No resource changes.")
                 capacity(quota, new, original_spec, surge=env == "prod")
                 updates = {
-                    path: manifests(project, env, new, s.gitops_web_url, workspace_access=standard)[path]
+                    path: manifests(
+                        project, env, new, s.gitops_web_url, workspace_access=standard, entries=entries
+                    )[path]
                 }
+                await registry.verify(s, ns, new.repository, None, new.digest)
                 if not auto:
                     await releases.sync(s, app, ns + "-apps", expected_uid=uid)
+                await asyncio.to_thread(service_runtime.store, s, ns, entries, additions)
             result = await writer.write(head, updates, f"{edit.action} {app}", f"Portal actor: {user.id}")
             revision = result["commit"]
             submitted = True
@@ -248,7 +274,14 @@ async def manage(ctx, user, project, env, name, edit=None):
               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                 (auth.issuer, app, uid, user.id, user.name, image, image, revision, edit.action, submitted),
             )
-            return {"revision": revision, "submitted": submitted}
+            result = {"revision": revision, "submitted": submitted}
+            if entries != previous:
+                _, active = service_runtime.describe(name, entries)
+                result["_runtime"] = {
+                    "runtime_digest": service_runtime.fingerprint(entries),
+                    "retired_keys": sorted(set(refs.values()) - set(active.values())),
+                }
+            return result
 
 
 def router(ctx: Context):

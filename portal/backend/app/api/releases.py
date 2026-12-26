@@ -310,6 +310,7 @@ async def release(ctx, user, project, env, name, change=None, *, verify=None):
                 await asyncio.to_thread(
                     production_capacity, s, f"{project}-prod", name, desired_resources(text)
                 )
+            await registry.verify(s, f"{project}-{env}", repo, change.tag, change.target)
             target = repo + "@" + change.target
             if initial and change.action == "deploy" and target == current_image:
                 if row["revision"] != head and not await matches(row["revision"]):
@@ -344,8 +345,6 @@ async def release(ctx, user, project, env, name, change=None, *, verify=None):
                         raise HTTPException(
                             503, "Check Argo CD access. No image change submitted."
                         ) from exc
-                if change.tag:
-                    await registry.verify(s, f"{project}-{env}", repo, change.tag, change.target)
                 receipt = await writer.write(
                     head,
                     {path: text.replace(current, change.target)},

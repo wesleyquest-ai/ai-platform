@@ -4,6 +4,8 @@ from contextlib import asynccontextmanager
 
 import psycopg
 from fastapi import APIRouter, Depends, FastAPI, Response
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from psycopg_pool import PoolTimeout
 from redis.exceptions import RedisError
@@ -99,6 +101,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await auth.redis.aclose()
 
     app = FastAPI(title="AI Platform Portal API", version="0.1.0", lifespan=lifespan)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request, error):
+        if request.method == "POST" and any(p in request.url.path for p in ("/services/", "/promotions/")):
+            return JSONResponse(
+                {"detail": "Check service fields and variable names. Use Secrets for credentials."},
+                status_code=422,
+            )
+        return await request_validation_exception_handler(request, error)
 
     @app.exception_handler(psycopg.Error)
     @app.exception_handler(PoolTimeout)

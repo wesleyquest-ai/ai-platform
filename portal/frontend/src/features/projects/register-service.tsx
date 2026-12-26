@@ -1,3 +1,4 @@
+import { RuntimeFields, runtimeRows, payload, invalid, RuntimeReview } from "@/components/common/runtime-fields"
 import { ServiceExposure, modeName } from "./service-exposure"
 import { bounds, scale, toApi } from "@/lib/resource-units"
 import { Choice, environments } from "@/components/common/filters"
@@ -28,6 +29,7 @@ function Registration({project,production,env,close}:Props & {close:()=>void}) {
   const [name,setName]=useState("")
   const [repository,setRepository]=useState("")
   const [readiness,setReadiness]=useState("/")
+  const [rows,setRows]=useState(()=>runtimeRows())
   const [source,setSource]=useState("")
   const [image,setImage]=useState<ImageChoice>({digest:""})
   const [settings,setSettings]=useState({port:"8000",cpu:"100",memory:"128",replicas:target==="prod"?"2":"1"})
@@ -46,7 +48,7 @@ function Registration({project,production,env,close}:Props & {close:()=>void}) {
     mutationFn:async()=>{
       const response=await fetch("/api/v1/projects/"+project+"/services/"+target,{
         method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({name,repository,source:source||null,...image,readiness_path:prod?readiness:"/",
+        body:JSON.stringify({runtime:payload(rows),name,repository,source:source||null,...image,readiness_path:prod?readiness:"/",
           ...Object.fromEntries(resources.map(([k])=>[k,Number(settings[k])])),
           exposure,confirmation:prod||exposure==="public"?app:""}),
       })
@@ -54,7 +56,7 @@ function Registration({project,production,env,close}:Props & {close:()=>void}) {
       if(!response.ok)throw new Error(typeof data.detail==="string"?data.detail:"Check the service details and repository URL.")
       return data as {operation_id:string;revision:string;application:string}
     },
-    onSuccess:(result)=>{progress(result);if(result.operation_id)close();void client.invalidateQueries({predicate:q=>String(q.queryKey[0]).startsWith("/deployments")})},
+    onSuccess:(result)=>{setRows([]);progress(result);if(result.operation_id)close();void client.invalidateQueries({predicate:q=>String(q.queryKey[0]).startsWith("/deployments")})},
   })
   return <Sheet open onOpenChange={open=>{if(!open && !save.isPending)close()}}>
     <SheetContent className="w-full gap-5 overflow-y-auto p-6 text-sm sm:max-w-xl [overflow-wrap:anywhere]" showCloseButton={!save.isPending}>
@@ -72,6 +74,7 @@ function Registration({project,production,env,close}:Props & {close:()=>void}) {
         <p>ClusterIP · TCP {settings.port} · {settings.replicas} pod(s)</p>
         <p>{Number(settings.cpu)/1000} cores · {Number(settings.memory)/1024} GiB per pod</p>
         {prod&&<p>HTTP readiness · {readiness} · Allow one temporary pod for updates.</p>}
+        <RuntimeReview rows={rows}/>
         <p>Service access · {modeName(exposure)}</p>
         {prod||exposure==="public"?<label className="flex items-start gap-2 rounded-md border border-amber-500 p-3">
           <input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} className="mt-1"/>
@@ -89,7 +92,7 @@ function Registration({project,production,env,close}:Props & {close:()=>void}) {
           <label>Service name<Input required maxLength={Math.min(48,63-project.length-target.length-2)}
             pattern="[a-z]([a-z0-9\-]*[a-z0-9])?" placeholder="demo-api" value={name} onChange={e=>setName(e.target.value)}/></label>
           <label>Environment<Choice label="Environment" className="w-full" options={production?environments:environments.slice(0,1)} value={target}
-            onChange={v=>{setTarget(v);setExposure("internal");setSettings({...settings,replicas:v==="prod"?"2":"1"});setImage({digest:""})}}/></label>
+            onChange={v=>{setRows([]);setTarget(v);setExposure("internal");setSettings({...settings,replicas:v==="prod"?"2":"1"});setImage({digest:""})}}/></label>
         </div>
         <label className="block">Image repository<Input required placeholder="registry.example.org/team/api" value={repository}
           onChange={e=>{setRepository(e.target.value.trim());setImage({digest:""})}}/></label>
@@ -102,10 +105,11 @@ function Registration({project,production,env,close}:Props & {close:()=>void}) {
               onChange={e=>setSettings({...settings,[k]:String(toApi(k,e.target))})}/>
           </label>)}
         </div>
+        <RuntimeFields rows={rows} change={setRows}/>
         <ServiceExposure value={exposure} onChange={setExposure}/>
         {prod?<label className="block">HTTP readiness path<Input maxLength={128} required value={readiness} onChange={e=>setReadiness(e.target.value)}/></label>:<p>Register once here, then use Promote to deploy the tested image to production.</p>}
         <p className="text-xs text-muted-foreground">CPU and memory requests equal limits. The image must run as UID 10001 with a read-only root filesystem. External routes support HTTP and WebSockets.</p>
-        <div className="sticky bottom-0 bg-background py-2"><Button type="submit" disabled={!/^sha256:[0-9a-f]{64}$/.test(image.digest) || app.length>63}>Review registration</Button></div>
+        <div className="sticky bottom-0 bg-background py-2"><Button type="submit" disabled={!!invalid(rows)||!/^sha256:[0-9a-f]{64}$/.test(image.digest) || app.length>63}>Review registration</Button></div>
       </form>}
     </SheetContent>
   </Sheet>

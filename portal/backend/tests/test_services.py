@@ -47,6 +47,7 @@ def test_registry_scope(monkeypatch):
 
 def test_tags_and_confirmation(monkeypatch):
     realm = "registry.test"
+    status = 200
 
     def handler(req):
         assert req.url.host == "registry.test"
@@ -61,7 +62,7 @@ def test_tags_and_confirmation(monkeypatch):
                 },
             )
         if req.method == "HEAD":
-            return httpx.Response(200, headers={"docker-content-digest": DIGEST})
+            return httpx.Response(status, headers={"docker-content-digest": DIGEST})
         return httpx.Response(200, json={"tags": ["v1", "stable"]})
 
     old = httpx.AsyncClient
@@ -75,6 +76,12 @@ def test_tags_and_confirmation(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         run(registry.verify, *args, "v1", "sha256:" + "2" * 64)
     assert exc.value.status_code == 409
+    run(registry.verify, *args, None, DIGEST)
+    for status in (403, 404):
+        with pytest.raises(HTTPException) as error:
+            run(registry.verify, *args, None, DIGEST)
+        assert error.value.status_code == status
+    status = 200
     realm = "untrusted.test"
     with pytest.raises(HTTPException) as exc:
         run(registry.versions, *args, "")
@@ -102,7 +109,15 @@ def test_service_quota():
 @pytest.mark.parametrize("env", ["dev", "prod"])
 def test_service_render(tmp_path, env):
     url = "https://git.test/team/gitops"
-    files = services.manifests(PROJECT, env, SPEC, url)
+    entries, _ = services.service_runtime.prepare(
+        "demo",
+        services.service_runtime.Runtime(
+            variables={"APP_ENV": env, "COUNT": "003"}, secrets={"APP_TOKEN": "mock-credential"}
+        ),
+        [],
+    )
+    files = services.manifests(PROJECT, env, SPEC, url, entries=entries)
+    assert "mock-credential" not in str(files)
     for path, text in files.items():
         target = tmp_path / path
         target.parent.mkdir(exist_ok=True, parents=True)
@@ -131,6 +146,7 @@ def test_service_render(tmp_path, env):
         else:
             assert deployment["strategy"]["rollingUpdate"]["maxSurge"] == 0
             assert "tcpSocket" in c["readinessProbe"]
+        assert c["env"] == entries
         assert c["image"] == REPO + "@" + DIGEST
         assert c["resources"]["requests"] == {"cpu": "100m", "memory": "128Mi"}
 
@@ -160,7 +176,7 @@ def test_registration_conflicts(monkeypatch):
     monkeypatch.setattr(services.gitops, "writer", writer)
     monkeypatch.setattr(services.releases, "guard", AsyncMock())
     monkeypatch.setattr(services, "check_cluster", lambda *_: False)
-    monkeypatch.setattr(registry, "credentials", Mock())
+    monkeypatch.setattr(registry, "verify", AsyncMock())
     settings = NS(
         gitops_repository="team/repo",
         gitops_write_token="test",
@@ -184,6 +200,11 @@ def test_registration_conflicts(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         submit("prod")
     assert exc.value.status_code == 400
+    registry.verify.side_effect = HTTPException(403, "denied")
+    with pytest.raises(HTTPException, match="denied"):
+        submit()
+    git.write.assert_not_called()
+    registry.verify.side_effect = None
     assert submit()["application"] == "project-lab-demo-dev"
     files.update(git.write.call_args.args[1])
     with pytest.raises(HTTPException) as exc:

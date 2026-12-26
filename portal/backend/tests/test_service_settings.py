@@ -101,6 +101,7 @@ def test_live_guards(monkeypatch):
 
 
 def test_manage(monkeypatch):
+    monkeypatch.setattr(services.registry, "verify", AsyncMock())
     ctx = NS(
         settings=NS(
             gitops_repository="repo",
@@ -181,6 +182,19 @@ def test_manage(monkeypatch):
     resources = dict(cpu=100, memory=128, replicas=1)
     with pytest.raises(HTTPException, match="configure service HTTPS"):
         submit("configure", confirmation=APP, exposure="public", resources=resources)
+    store = Mock()
+    monkeypatch.setattr(services.service_runtime, "store", store)
+    data = {"variables": {"APP_ENV": "prod"}, "secrets": {"APP_TOKEN": "private-value"}}
+    result = submit("configure", confirmation=APP, resources=resources, runtime=data)
+    assert "private-value" not in str(result) + str(git.write.call_args)
+    assert store.call_args.args[1] == KEY + "-prod"
+    env_files = PROD | git.write.call_args.args[1]
+    git.read.return_value = (head, env_files)
+    plan = run(settings.manage, ctx, user, KEY, "prod", "sample")
+    assert plan["runtime"] == {"variables": {"APP_ENV": "prod"}, "secrets": {"APP_TOKEN": None}}
+    removed = submit("configure", confirmation=APP, resources=resources, runtime={})
+    assert removed["_runtime"]["retired_keys"] == list(store.call_args_list[0].args[3])
+    git.read.return_value = (head, PROD)
     ctx.settings.apps_domain = "apps.example.test"
     submit("configure", confirmation=APP, exposure="public", resources=resources)
     changed = git.write.call_args.args[1]
