@@ -257,23 +257,7 @@ def read_inventory(
                 for p in _pages(api.list_namespaced_persistent_volume_claim, namespace)
             ]
         if section == "events":
-            rows = []
-            for e in _pages(api.list_namespaced_event, namespace):
-                stamp = (
-                    (e.series and e.series.last_observed_time)
-                    or e.last_timestamp
-                    or e.event_time
-                    or e.metadata.creation_timestamp
-                )
-                rows.append(
-                    {
-                        "time": stamp.isoformat() if stamp else "",
-                        "type": e.type or "Unknown",
-                        "object": f"{e.involved_object.kind}/{e.involved_object.name}",
-                        "reason": e.reason or "—",
-                    }
-                )
-            return sorted(rows, key=lambda row: row["time"], reverse=True)[:50]
+            return recent_events(api, namespace)
         apps = client.AppsV1Api(api.api_client)
         batch = client.BatchV1Api(api.api_client)
         workloads = []
@@ -351,3 +335,48 @@ def list_nodes(mode: KubernetesMode, kubeconfig: str | None) -> list[Infrastruct
                 )
             )
     return sorted(nodes, key=lambda n: n.name)
+
+
+def event_hint(message):
+    # Only fixed labels cross the API boundary, never the raw event message.
+    text = (message or "").lower()
+    for patterns, hint in (
+        (("exceeded quota",), "Resource quota exceeded"),
+        (("insufficient cpu",), "Insufficient CPU"),
+        (("insufficient memory",), "Insufficient memory"),
+        (("unbound immediate persistentvolumeclaims",), "Waiting for storage"),
+        (("readiness probe failed",), "Readiness check failed"),
+        (("liveness probe failed",), "Liveness check failed"),
+    ):
+        if any(pattern in text for pattern in patterns):
+            return hint
+    if "pull image" in text:
+        if any(s in text for s in ("unauthorized", "forbidden", "denied", "401 ", "403 ")):
+            return "Registry access denied"
+        if "manifest unknown" in text or "not found" in text:
+            return "Image not found"
+    return None
+
+
+def recent_events(api, namespace, owners=None):
+    rows = []
+    for e in _pages(api.list_namespaced_event, namespace):
+        if owners is not None and e.involved_object.uid not in owners:
+            continue
+        stamp = (
+            (e.series and e.series.last_observed_time)
+            or e.last_timestamp
+            or e.event_time
+            or e.metadata.creation_timestamp
+        )
+        rows.append(
+            {
+                "time": stamp.isoformat() if stamp else "",
+                "type": e.type or "Unknown",
+                "object": f"{e.involved_object.kind}/{e.involved_object.name}",
+                "reason": e.reason or "—",
+            }
+        )
+        if owners is not None and e.type == "Warning":
+            rows[-1]["hint"] = event_hint(e.message)
+    return sorted(rows, key=lambda row: row["time"], reverse=True)[:50]

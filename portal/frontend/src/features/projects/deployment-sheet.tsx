@@ -1,0 +1,95 @@
+import { useQuery } from "@tanstack/react-query"
+import { ErrorState, LoadingState } from "@/components/common/feedback"
+import { runningRefreshMs } from "@/components/operations/api"
+import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { apiQuery } from "@/lib/api"
+import type { Release } from "./deployments"
+
+type Detail = Release & {
+  started?: string
+  finished?: string
+  resources?: { kind: string; name: string; sync: string | null }[]
+  rollout?: {
+    updated: number
+    available: number
+    issues: string[]
+    replicas: string[]
+    pods: { name: string; phase: string; is_ready: boolean; reason: string | null; restarts: number }[]
+    events: { time: string; object: string; type: string; reason: string; hint?: string | null }[]
+  }
+}
+
+export function refreshInterval(query: { state: { data?: Release[] } }) {
+  return query.state.data?.some(r => r.operation === "Running" || r.health === "Progressing")
+    ? runningRefreshMs : 30_000
+}
+
+const date = (value?: string | null) => value ? new Date(value).toLocaleString() : "—"
+const content = "space-y-3 overflow-y-auto py-4 text-sm [overflow-wrap:anywhere]"
+
+export function DeploymentSheet({ release, close }: { release: Release; close: () => void }) {
+  const params = new URLSearchParams({ project: release.project, application: release.application })
+  const query = useQuery({ ...apiQuery<Detail[]>("/deployments?" + params), refetchInterval: refreshInterval })
+  const row = query.data?.find(r => r.application === release.application)
+  const live = row?.rollout
+  const problems = live?.pods.filter(p => !p.is_ready && p.reason) ?? []
+  return <Sheet open onOpenChange={open => { if (!open) close() }}>
+    <SheetContent className="w-full gap-2 overflow-hidden p-4 sm:max-w-full sm:p-5 md:max-w-xl">
+      <SheetTitle className="break-all pr-8">{release.service} · {release.environment}</SheetTitle>
+      <SheetDescription>{release.namespace} · {release.application}</SheetDescription>
+      {query.isPending ? <LoadingState/> : query.isError ?
+        <ErrorState error={query.error} retry={()=>void query.refetch()}/> :
+        !row ? <p>Deployment unavailable.</p> :
+        <Tabs defaultValue="Overview" className="min-h-0 flex-1">
+          <TabsList variant="line" aria-label="Deployment views" className="w-full shrink-0 border-b">
+            {["Overview","Events","Resources","Details"].map(tab =>
+              <TabsTrigger key={tab} value={tab} className="px-1 text-xs sm:text-sm">{tab}</TabsTrigger>)}
+          </TabsList>
+          <TabsContent value="Overview" className={content}>
+            <h3 className="font-semibold">{row.sync} · {row.health}</h3>
+            <p>Last sync operation · {row.operation ?? "—"}</p>
+            <p>Started · {date(row.started)}</p>
+            {row.finished && <p>Finished · {date(row.finished)}</p>}
+            {live ? <div className="grid grid-cols-3 gap-2 border-y py-4">
+              {[["Ready",row.ready],["Updated",live.updated],["Available",live.available]].map(([label,value]) =>
+                <div key={label}><div className="text-muted-foreground">{label}</div>
+                  <strong className="text-lg tabular-nums">{value} / {row.desired}</strong></div>)}
+            </div> : <p>No matching Deployment reported.</p>}
+            {[...row.conditions,...(live?.issues ?? [])].map((c,i)=><p key={i} className="text-destructive">{c}</p>)}
+            {problems.map(p=><p key={p.name} className="text-destructive">{p.reason} · {p.name}</p>)}
+            <p className="text-xs text-muted-foreground">Updated {date(new Date(query.dataUpdatedAt).toISOString())}</p>
+          </TabsContent>
+          <TabsContent value="Events" className={content}>
+            <p className="text-muted-foreground">Recent Kubernetes events for this Deployment and its resources. Newest first.</p>
+            {!live?.events.length && <p>No recent events available.</p>}
+            {live?.events.map((event,i)=><div key={i} className="border-b pb-2">
+              <div className="text-xs text-muted-foreground">{date(event.time)} · {event.object}</div>
+              <span className={event.type==="Warning"?"text-destructive":"font-medium"}>{event.type} · {event.reason}</span>
+              {event.hint && <p>{event.hint}</p>}
+            </div>)}
+          </TabsContent>
+          <TabsContent value="Resources" className={content}>
+            {row.resources?.map(r=><p key={r.kind}>{r.kind} / {r.name} · {r.sync ?? "—"}</p>)}
+            {live?.replicas.map(name=><p key={name}>ReplicaSet / {name}</p>)}
+            <h3 className="font-semibold">Pods</h3>
+            {!live?.pods.length && <p>No matching Pods reported.</p>}
+            {live?.pods.map(p=><div key={p.name} className="border-b pb-2">
+              <code>{p.name}</code>
+              <p>{p.phase} · {p.is_ready?"Ready":"Not ready"} · Restarts {p.restarts}</p>
+              {p.reason && <p className="text-destructive">{p.reason}</p>}
+            </div>)}
+          </TabsContent>
+          <TabsContent value="Details" className={content}>
+            <p>Compared GitOps revision · <code>{row.revision ?? "—"}</code></p>
+            <h3 className="font-medium">Container images</h3>
+            {!row.images.length && <p>No image reported.</p>}
+            {row.images.map(image=><code key={image} className="block">{image}</code>)}
+            <h3 className="font-medium">Recent deployments · GitOps revisions</h3>
+            {!row.history.length && <p>No history available.</p>}
+            {row.history.map((h,i)=><p key={i}>{date(h.deployed)} · <code>{h.revision ?? "—"}</code></p>)}
+          </TabsContent>
+        </Tabs>}
+    </SheetContent>
+  </Sheet>
+}

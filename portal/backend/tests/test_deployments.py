@@ -105,7 +105,12 @@ def test_project_filter(monkeypatch):
     api.include_router(projects.router(ctx))
     with TestClient(api) as http:
         assert http.get("/deployments?project=project-b").status_code == 403
+        assert http.get("/deployments?project=project-b&application=other").status_code == 403
+        assert http.get("/deployments?application=other").status_code == 400
         reader.assert_not_called()
+        assert http.get("/deployments?project=project-a&application=api").json() == []
+        reader.assert_called_once_with(settings, {"project-a"}, "api")
+        reader.reset_mock()
         assert http.get("/deployments").json() == []
         reader.assert_called_once_with(settings, {"project-a"})
         user.admin = True
@@ -164,3 +169,47 @@ def test_production_read_and_admin_boundaries(monkeypatch):
         )
         principal.admin = True
         assert http.get("/admin/projects/project-a/delete-check").status_code == 409
+
+
+def test_rollout_filters_events_by_controller_uid(monkeypatch):
+    from app.integrations import kubernetes
+
+    def resource(uid, kind, owner):
+        ref = SimpleNamespace(controller=True, kind=kind, uid=owner)
+        return SimpleNamespace(metadata=SimpleNamespace(name=uid, uid=uid, owner_references=[ref]))
+
+    def event(uid):
+        return SimpleNamespace(
+            involved_object=SimpleNamespace(uid=uid, kind="Pod", name=uid),
+            type="Warning",
+            reason="Failed",
+            series=None,
+            last_timestamp=None,
+            event_time=None,
+            metadata=SimpleNamespace(creation_timestamp=None),
+            message="Failed to pull image: 403 Forbidden hidden-secret",
+        )
+
+    dep = resource("api", "Deployment", "unused")
+    dep.status = SimpleNamespace(
+        updated_replicas=1,
+        available_replicas=None,
+        conditions=[SimpleNamespace(type="Progressing", status="False", reason="ProgressDeadlineExceeded")],
+    )
+    data = {
+        "sets": [resource("set", "Deployment", "api"), resource("unrelated", "Deployment", "other")],
+        "pods": [resource("pod", "ReplicaSet", "set"), resource("private", "ReplicaSet", "unrelated")],
+        "events": [event("pod"), event("private"), event("deleted")],
+    }
+    api = SimpleNamespace(
+        list_namespaced_replica_set="sets", list_namespaced_pod="pods", list_namespaced_event="events"
+    )
+    for module in (kubernetes, deployments):
+        monkeypatch.setattr(module, "_pages", lambda name, ns: data[name])
+    monkeypatch.setattr(deployments, "_pod", lambda pod: pod.metadata)
+    result = deployments.rollout(api, api, "project-a-prod", dep)
+    assert result["replicas"] == ["set"]
+    assert [p.name for p in result["pods"]] == ["pod"]
+    assert result["issues"] == ["ProgressDeadlineExceeded"]
+    assert [e["hint"] for e in result["events"]] == ["Registry access denied"]
+    assert "hidden-secret" not in str(result)

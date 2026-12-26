@@ -37,7 +37,7 @@ def router(ctx: Context) -> APIRouter:
             raise HTTPException(403, "You do not have access to this project.")
 
     @api.get("/deployments")
-    def releases(user: Viewer, project: str | None = None):
+    def releases(user: Viewer, project: str | None = None, application: str | None = None):
         if user is None:
             raise HTTPException(401, "Sign in to view deployments.")
         if project is not None:
@@ -50,6 +50,10 @@ def router(ctx: Context) -> APIRouter:
                 raise HTTPException(404, "Project not found")
             allowed = {project}
         try:
+            if application:
+                if not project:
+                    raise HTTPException(400, "Select a project for deployment details.")
+                return deployments.read(settings, allowed, application)
             return deployments.read(settings, allowed)
         except (ApiException, ConfigException, HTTPError, OSError) as exc:
             raise HTTPException(503, "Deployment data unavailable. Check portal-reader access.") from exc

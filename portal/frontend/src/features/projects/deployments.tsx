@@ -8,7 +8,9 @@ import { Badge } from "@/components/ui/badge"
 import { Card } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 
-type Release = {
+import { DeploymentSheet, refreshInterval } from "./deployment-sheet"
+
+export type Release = {
   project: string; service: string; application: string; environment: string; namespace: string
   health: string; sync: string; revision: string | null; operation: string | null
   ready: number | null; desired: number | null; images: string[]; conditions: string[]
@@ -28,7 +30,7 @@ function imageVersion(image: string) {
 }
 
 export function Deployments({project,environment}: {project?: string;environment?:"dev"|"prod"}) {
-  const query = useQuery({...deploymentQuery(project), refetchInterval: 30_000})
+  const query = useQuery({...deploymentQuery(project), refetchInterval: refreshInterval})
   const [params, setParams] = useSearchParams()
   function update(key: string, value: string) {
     const next = new URLSearchParams(params)
@@ -50,7 +52,7 @@ export function Deployments({project,environment}: {project?: string;environment
     {label:"Needs attention", value:"attention", count:scoped.filter(attention).length},
   ]
   const visible = scoped.filter(r => !filter || (filter==="attention" ? attention(r) : r.health===filter))
-  const detail = visible.find(r => r.application === params.get("release"))
+  const detail = rows.find(r => r.application === params.get("release"))
   return <>
     {!project && <PageHeading title="Deployments" demo={false} description="GitOps sync and runtime health across your projects"
       action={<Refresh busy={query.isFetching} updated={query.dataUpdatedAt} refresh={()=>void query.refetch()} />} />}
@@ -91,18 +93,7 @@ export function Deployments({project,environment}: {project?: string;environment
               <TableCell>{r.history[0]?.deployed ? new Date(r.history[0].deployed).toLocaleString():"—"}</TableCell>
             </TableRow>)}</TableBody>
           </Table>}
-        {detail && <section className="space-y-2 border-t pt-4 text-sm [overflow-wrap:anywhere]">
-          <h2 className="font-semibold">{detail.application} · {detail.namespace}</h2>
-          <p>Compared GitOps revision · <code>{detail.revision ?? "—"}</code></p>
-          <p>Last operation · {detail.operation ?? "—"}</p>
-          {detail.conditions.map((c,i)=><p key={i} className="text-destructive">{c}</p>)}
-          <h3 className="pt-2 font-medium">Container images</h3>
-          {!detail.images.length && <p>No image reported.</p>}
-          {detail.images.map(image=><code key={image} className="block">{image}</code>)}
-          <h3 className="pt-2 font-medium">Recent deployments · GitOps revisions</h3>
-          {!detail.history.length && <p>No history available.</p>}
-          {detail.history.map((h,i)=><p key={i}>{h.deployed ? new Date(h.deployed).toLocaleString():"—"} · <code>{h.revision ?? "—"}</code></p>)}
-        </section>}
+        {detail && <DeploymentSheet key={detail.application} release={detail} close={()=>update("release","")}/>}
       </Card>}
   </>
 }

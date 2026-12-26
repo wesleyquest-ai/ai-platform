@@ -5,7 +5,7 @@ import re
 from kubernetes import client
 
 from .. import catalog
-from .kubernetes import _TIMEOUT, _core_api, _pages
+from .kubernetes import _TIMEOUT, _core_api, _pages, _pod, recent_events
 
 PREFIX = "platform.ai-platform.io/"
 
@@ -67,6 +67,15 @@ def service(app, allowed, repository):
         "sync": sync.get("status", "Unknown"),
         "health": (status.get("health") or {}).get("status", "Unknown"),
         "operation": operation.get("phase"),
+        "started": operation.get("startedAt"),
+        "finished": operation.get("finishedAt"),
+        "resources": [
+            {"kind": r["kind"], "name": name, "sync": r.get("status")}
+            for r in status.get("resources") or []
+            if r.get("kind") in ("Service", "Deployment")
+            and r.get("namespace") == ns
+            and r.get("name") == name
+        ],
         "revision": sync.get("revision"),
         "conditions": [c.get("type") for c in status.get("conditions") or []],
         "history": [
@@ -79,7 +88,44 @@ def service(app, allowed, repository):
     }
 
 
-def read(settings, allowed):
+def controlled_by(obj, kind, uids):
+    return any(
+        ref.controller and ref.kind == kind and ref.uid in uids
+        for ref in obj.metadata.owner_references or []
+    )
+
+
+def rollout(api, apps, ns, deployment):
+    parent = {deployment.metadata.uid}
+    replicas = {
+        rs.metadata.uid: rs.metadata.name
+        for rs in _pages(apps.list_namespaced_replica_set, ns)
+        if controlled_by(rs, "Deployment", parent)
+    }
+    pods = {
+        pod.metadata.uid: _pod(pod)
+        for pod in _pages(api.list_namespaced_pod, ns)
+        if controlled_by(pod, "ReplicaSet", replicas)
+    }
+    return {
+        "updated": deployment.status.updated_replicas or 0,
+        "available": deployment.status.available_replicas or 0,
+        "issues": [
+            c.reason
+            for c in deployment.status.conditions or []
+            if c.reason
+            and (
+                (c.type in ("Available", "Progressing") and c.status == "False")
+                or (c.type == "ReplicaFailure" and c.status == "True")
+            )
+        ],
+        "replicas": sorted(replicas.values()),
+        "pods": sorted(pods.values(), key=lambda p: p.name),
+        "events": recent_events(api, ns, parent | replicas.keys() | pods.keys()),
+    }
+
+
+def read(settings, allowed, application=None):
     if not allowed:
         return []
     production = (
@@ -92,6 +138,7 @@ def read(settings, allowed):
             row
             for app in applications(api)
             if (row := service(app, allowed, settings.gitops_web_url))
+            and (application is None or row["application"] == application)
             and (row["environment"] == "dev" or row["project"] in production)
         ]
         apps = client.AppsV1Api(api.api_client)
@@ -105,6 +152,8 @@ def read(settings, allowed):
                 ):
                     row["ready"] = deployment.status.ready_replicas or 0
                     row["desired"] = deployment.spec.replicas
+                    if application:
+                        row["rollout"] = rollout(api, apps, ns, deployment)
                     containers = deployment.spec.template.spec.containers
                     images = list(dict.fromkeys(c.image for c in containers if c.image))
                     if images:
