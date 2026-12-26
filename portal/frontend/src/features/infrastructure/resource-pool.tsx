@@ -1,8 +1,10 @@
+import { postApi } from "@/lib/api"
+import { dashboardRefreshMs, useDashboardQuery } from "@/lib/dashboard-query"
+import { QueryFeedback } from "@/components/common/feedback"
 import { StackedBar } from "@/components/charts/stacked-bar"
 import { PlatformReserve } from "./platform-reserve"
 import { useState, type FormEvent } from "react"
-import { useQuery, useMutation } from "@tanstack/react-query"
-import { ErrorState, LoadingState } from "@/components/common/feedback"
+import { useMutation } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card, CardTitle, CardDescription } from "@/components/ui/card"
@@ -41,12 +43,8 @@ function BudgetBreakdown({ row }: { row: Budget[number] }) {
 }
 
 async function saveReserve(change: { previous: Reserve; reserved: Reserve }) {
-  const response = await fetch("/api/v1/admin/resource-pool", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change),
-  })
-  const body = await response.json().catch(() => null)
-  if (!response.ok) throw new Error(typeof body?.detail === "string" ? body.detail : "Unable to update platform reserve.")
-  return body as {commit:string; url:string}
+  const response = await postApi("/admin/resource-pool", change, "Unable to update platform reserve.")
+  return response.json() as Promise<{commit:string; url:string}>
 }
 
 export function ResourcePool({data, options}: {data: InfrastructureSnapshot; options: Options}) {
@@ -55,9 +53,12 @@ export function ResourcePool({data, options}: {data: InfrastructureSnapshot; opt
   const [memory,setMemory] = useState("")
   const mutation = useMutation({ mutationFn:saveReserve, retry:false })
   const pending = mutation.isSuccess ? mutation.variables.reserved : null
-  const query = useQuery({...poolQuery, refetchInterval: pending ? 10000 : 30000})
-  if (query.isPending) return <LoadingState />
-  if (query.isError) return <ErrorState error={query.error} retry={() => void query.refetch()} />
+  const query = useDashboardQuery({
+    ...poolQuery,
+    refetchInterval: q => pending && resources.some(r => pending[r.field] !== q.state.data?.[r.field])
+      ? 10_000 : dashboardRefreshMs,
+  })
+  if (!query.data) return <QueryFeedback query={query} />
   const reserve = query.data
   const synced = pending && resources.every(r => pending[r.field] === reserve[r.field])
   const stale = editing && resources.some(r => editing[r.field] !== reserve[r.field])
@@ -66,7 +67,7 @@ export function ResourcePool({data, options}: {data: InfrastructureSnapshot; opt
     Object.values(draft).some(n => !Number.isInteger(n) || n < 0 || n > 2147483647)
   const rows = budget(data, editing && !invalid ? draft : reserve, Object.values({...options.holds,...options.projects}))
   const reducing = resources.every(r => draft[r.field] <= reserve[r.field])
-  const blocked = invalid || stale || !rows || (!reducing && rows.some(r => r.available < 0)) ||
+  const blocked = query.isError || invalid || stale || !rows || (!reducing && rows.some(r => r.available < 0)) ||
     resources.every(r => draft[r.field] === reserve[r.field]) || mutation.isPending || !options.enabled
 
   function submit(e: FormEvent) {
@@ -74,6 +75,7 @@ export function ResourcePool({data, options}: {data: InfrastructureSnapshot; opt
     if (editing && !blocked) mutation.mutate({previous:editing,reserved:draft}, {onSuccess:() => setEditing(null)})
   }
   return <>
+    <QueryFeedback query={query} />
   <Card className="gap-4 p-5 shadow-none">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><CardTitle><h2>Platform reserve</h2></CardTitle>

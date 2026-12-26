@@ -1,3 +1,4 @@
+import { dashboardRefreshMs } from "@/lib/dashboard-query"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
@@ -5,19 +6,13 @@ import { Input } from "@/components/ui/input"
 import { CardTitle } from "@/components/ui/card"
 import { LoadingState, ErrorState } from "@/components/common/feedback"
 import { useNavigate } from "react-router"
-import { apiQuery } from "@/lib/api"
+import { apiQuery, postApi } from "@/lib/api"
 import type { Definition } from "./management-api"
 
 type Preview = { uid: string; claims: number; storage?: Record<string, {uid:string; pv:string}>; workloads: Record<string, number> }
 
 async function post(path: string, body?: unknown) {
-  const result = await fetch("/api/v1/admin/deletions/" + path, {
-    method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(body),
-  })
-  if (!result.ok) {
-    const message = await result.json().catch(() => null)
-    throw new Error(typeof message?.detail === "string" ? message.detail : "Refresh the project and check the deletion status.")
-  }
+  const result = await postApi("/admin/deletions/" + path, body, "Refresh the project and check the deletion status.")
   return result.json() as Promise<{operation_id?:string}>
 }
 
@@ -29,7 +24,7 @@ export function DeleteProject({ project, enabled, close }: {
   const navigate=useNavigate()
   const key = project.id
   const preview = useQuery({...apiQuery<Preview>(`/admin/projects/${key}/delete-check`),
-    enabled, retry:false, refetchInterval:30000})
+    enabled, retry:false, refetchInterval:dashboardRefreshMs})
   const submit = useMutation({
     mutationFn: ({uid,storage}:Preview) => post(key,{confirmation:id, uid, previous:project, stop_workloads:true, ...(storage && {storage})}),
     onSuccess: result => {

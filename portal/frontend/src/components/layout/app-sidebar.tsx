@@ -1,3 +1,4 @@
+import { useDashboardQuery } from "@/lib/dashboard-query"
 import { operations } from "@/components/operations/api"
 import { useQuery } from "@tanstack/react-query"
 import { sessionQuery } from "@/features/auth/api"
@@ -17,7 +18,7 @@ const revision = import.meta.env.VITE_COMMIT_SHA ?? ""
 export function AppSidebar() {
   const user = useQuery(sessionQuery).data?.user
   const admin = user?.admin
-  const running=useQuery({...operations(),enabled:!!admin}).data?.items.filter(o=>o.status==="Running").length
+  const running=useDashboardQuery({...operations(),enabled:!!admin}).data?.items.filter(o=>o.status==="Running").length
   const { isMobile, setOpenMobile } = useSidebar()
   function closeMobileMenu() {
     if (isMobile) setOpenMobile(false)
@@ -48,7 +49,7 @@ export function AppSidebar() {
                   <SidebarMenuItem key={href} className={href==="/infrastructure"?"mt-3 border-t border-sidebar-border pt-3":undefined}>
                     {group && <div className="px-2 pt-3 pb-1 text-xs font-medium uppercase tracking-wider text-sidebar-foreground/70 group-data-[collapsible=icon]:hidden">{group}</div>}
                     <SidebarMenuButton asChild tooltip={label}
-                      className="h-9 gap-2.5 text-sidebar-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-semibold aria-[current=page]:text-sidebar-accent-foreground">
+                      className="h-9 gap-2.5 text-sidebar-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-semibold aria-[current=page]:[box-shadow:inset_3px_0_var(--primary)] aria-[current=page]:text-sidebar-accent-foreground">
                       <NavLink to={href} end={href === "/"} onClick={closeMobileMenu}>
                         <Icon aria-hidden="true" />
                         <span>{label}</span>

@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from kubernetes.client.exceptions import ApiException
 from kubernetes.config import ConfigException
 from urllib3.exceptions import HTTPError
@@ -12,6 +12,7 @@ from urllib3.exceptions import HTTPError
 from ..catalog import ProjectId
 from ..integrations.kubernetes import _core_api
 from ..integrations.workspaces import Options, Workspaces, identity
+from ..services.allocation import workspace_fit
 from .dependencies import Context
 
 ROLES = {"owner", "developer"}
@@ -52,6 +53,15 @@ def router(ctx: Context):
     def listing(project_id: ProjectId, owner: Owner):
         with connect(ctx, project_id, owner) as ws:
             return ws.list()
+
+    @api.get("/capacity")
+    async def capacity(
+        project_id: ProjectId,
+        owner: Owner,
+        cpu: Annotated[int, Query(ge=100, le=128000)],
+        memory: Annotated[int, Query(ge=256, le=1048576)],
+    ):
+        return {"fits": await workspace_fit(ctx.settings, cpu, memory)}
 
     @api.post("", status_code=201)
     def create(project_id: ProjectId, owner: Owner, options: Options):

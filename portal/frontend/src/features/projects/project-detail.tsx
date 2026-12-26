@@ -1,11 +1,11 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { EmptyState, QueryFeedback } from "@/components/common/feedback"
+import { useDashboardQuery } from "@/lib/dashboard-query"
 import { Navigate, useLocation, useParams } from "react-router"
-import { EmptyState, ErrorState, LoadingState } from "@/components/common/feedback"
 import { PageHeading } from "@/components/common/page-heading"
 import { StatusBadge } from "@/components/common/status-badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { projectQuery, projectUsageQuery, type Quota } from "./api"
+import { projectQuery, type Quota } from "./api"
 import { LiveProjectDetail } from "./live-project-detail"
 import { ProjectSections } from "./project-sections"
 
@@ -26,20 +26,13 @@ function QuotaCard({ title, usage }: { title: string; usage: Quota }) {
 
 export function ProjectDetail() {
   const path = useLocation().pathname
-  const client = useQueryClient()
   const { projectId } = useParams()
-  const query = useQuery({ ...projectQuery(projectId ?? ""), enabled: !!projectId, refetchInterval: 30_000 })
+  const query = useDashboardQuery({ ...projectQuery(projectId ?? ""), enabled: !!projectId })
 
   if (query.data?.demo && path.split("/")[3]) return <Navigate replace to={`/projects/${encodeURIComponent(projectId ?? "")}`} />
   return <>
-    {query.isPending && <LoadingState />}
-    {query.isError && <ErrorState error={query.error} retry={() => void query.refetch()} />}
-    {query.data && !query.data.demo && <LiveProjectDetail data={query.data} updated={query.dataUpdatedAt}
-      busy={query.isFetching} refresh={() => {
-        void query.refetch()
-        void client.invalidateQueries({ queryKey: projectUsageQuery(projectId ?? "").queryKey })
-        void client.invalidateQueries({ queryKey: ["development", projectId] })
-      }} />}
+    <QueryFeedback query={query} />
+    {query.data && !query.data.demo && <LiveProjectDetail data={query.data} updated={query.dataUpdatedAt} />}
     {query.data?.demo && <>
       <PageHeading title={query.data.project.name}
         description={<>Namespace <code className="break-all">{query.data.project.namespace}</code> · {query.data.project.team} · {query.data.project.environment}</>}

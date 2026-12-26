@@ -113,7 +113,9 @@ jobs:
         run: |
           npm ci
           npm run lint
-          npm run typecheck
+          npm run build
+          npx playwright install --with-deps --only-shell chromium
+          npm run test:e2e
 
       - name: Set up uv
         if: matrix.component == 'backend'

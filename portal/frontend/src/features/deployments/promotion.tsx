@@ -3,14 +3,14 @@ import { ServiceExposure, modeName } from "./service-exposure"
 import { bounds, scale, toApi } from "@/lib/resource-units"
 import { useState } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { apiQuery } from "@/lib/api"
+import { apiQuery, postApi } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet"
 import { ErrorState, LoadingState } from "@/components/common/feedback"
 import { sessionQuery } from "../auth/api"
 import { useServiceProgress } from "./service-operations"
-import type { Release } from "./deployments"
+import type { Release } from "./api"
 
 type Resources = { exposure: string; cpu: number; memory: number; replicas: number; readiness_path: string }
 type Plan = {
@@ -70,23 +70,16 @@ function Review({ row, close }: { row: Release; close: () => void }) {
     retry: false,
     mutationFn: async ({ data, resources }: { data: Plan; resources: Resources }) => {
       const { head, uid, digest, production_uid, application } = data
-      const response = await fetch("/api/v1" + path, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          head,
-          uid,
-          digest,
-          production_uid,
-          confirmation: application,
-          runtime: production_uid ? undefined : payload(rows),
+      const response = await postApi(path, {
+        head,
+        uid,
+        digest,
+        production_uid,
+        confirmation: application,
+        runtime: production_uid ? undefined : payload(rows),
         resources: production_uid ? null : resources,
-        }),
-      })
-      const result = await response.json()
-      if (!response.ok)
-        throw new Error(typeof result.detail === "string" ? result.detail : "Check GitOps before retrying.")
-      return result as { operation_id: string }
+      }, "Check GitOps before retrying.")
+      return response.json() as Promise<{ operation_id: string }>
     },
     onSuccess: (result) => {
       close()
@@ -163,10 +156,13 @@ function ReviewForm({
           {data.repository} · Port {data.port}
         </h3>
         {data.source && <p>{data.source}</p>}
-        <p>Current production image</p>
-        <code className="block rounded bg-muted p-2">{data.initial ? "Not deployed" : data.current}</code>
-        <p>Ready development image</p>
-        <code className="block rounded bg-muted p-2">{data.digest}</code>
+        <div className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3">
+          <p className="font-medium">Production change</p>
+          <p>Current production image</p>
+          <code className="block break-all text-xs">{data.initial ? "Not deployed" : data.current}</code>
+          <p>Ready development image</p>
+          <code className="block break-all text-xs">{data.digest}</code>
+        </div>
       </div>
       {same ? (
         <p>Production already uses this digest.</p>

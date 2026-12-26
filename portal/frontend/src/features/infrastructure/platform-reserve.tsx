@@ -1,3 +1,4 @@
+import { QueryFeedback } from "@/components/common/feedback"
 import { MetricHelp } from "./metric-help"
 import { Link } from "react-router"
 import { ArrowRight } from "lucide-react"
@@ -17,10 +18,11 @@ export function PlatformReserve({data, reserve}: { data: InfrastructureSnapshot;
         View services <ArrowRight size={14} />
       </Link>
     </div>
+    {history.error && <QueryFeedback query={history} />}
     <div className="grid items-start gap-4 @3xl/main:grid-cols-2">
       {metrics.map(({key,title,format}) => {
         const current = key === "cpu_cores" ? reserve.cpuMillis / 1000 : reserve.memoryMiB * 2**20
-        const {usage, requests, peak, suggested} = platformTotals(rows,key,history.isError ? undefined : history.data)
+        const {usage, requests, peak, suggested} = platformTotals(rows,key,history.data)
         const over = requests != null && requests > current
         const high = usage != null && usage > 0 && usage >= current * 0.9
         const fields = [["Requests",requests],["Usage",usage],["1h peak",peak],["Reserved",current],["Suggested",suggested]] as const

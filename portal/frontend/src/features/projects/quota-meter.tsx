@@ -32,3 +32,27 @@ export function QuotaMeter({ label, resource, used, hard }: {
     <span className={percent>=100?"text-destructive":percent>=85?"text-amber-700 dark:text-amber-400":undefined}>{percentage(percent)}</span>
   </div>
 }
+
+export function QuotaSummary({ entries, title }: {
+  entries: { resource: string; used: string | null; hard: string }[]
+  title: string
+}) {
+  const labels = [["cpu", "CPU"], ["memory", "Memory"], ["storage", "Storage"], ["pods", "Pods"]]
+  return <div className="grid gap-4 sm:grid-cols-2">
+    {labels.map(([key, label]) => {
+      const entry = entries.find(e => e.resource === "requests." + key) ?? entries.find(e => e.resource === key)
+      const used = quantity(entry?.used), hard = quantity(entry?.hard)
+      if (!entry && key === "pods") return null
+      return <div key={key} className="space-y-1 text-sm tabular-nums">
+        <div className="flex flex-wrap justify-between gap-x-2">
+          <strong className="font-medium">{label}</strong>
+          <span>{entry ? quotaLabel(key, used) + " / " + quotaLabel(key, hard) : "No quota reported"}</span>
+        </div>
+        <QuotaMeter label={title + " " + label + " allocated"} resource={key} used={used} hard={hard} />
+        {used != null && hard != null && <p className="text-xs text-muted-foreground">
+          {quotaLabel(key, Math.max(0, hard - used))} available
+        </p>}
+      </div>
+    })}
+  </div>
+}

@@ -252,9 +252,21 @@ def placements(core, namespace, selector):
         status = _pod(pod)
         if status.phase in ("Succeeded", "Failed"):
             continue
-        result.setdefault(instance, []).append(
-            status.model_dump(include={"name", "node_name", "phase", "reason"})
-        )
+        row = status.model_dump(include={"name", "node_name", "phase", "reason"})
+        # Scheduler messages can include other tenants' topology. Return known causes only.
+        for condition in pod.status.conditions or [] if pod.status else []:
+            if condition.type != "PodScheduled" or condition.status != "False":
+                continue
+            reasons = {
+                "Insufficient cpu": "cpu",
+                "Insufficient memory": "memory",
+                "Insufficient nvidia.com/gpu": "gpu",
+                "unbound immediate PersistentVolumeClaims": "storage",
+            }
+            causes = [code for text, code in reasons.items() if text in (condition.message or "")]
+            if causes:
+                row["causes"] = causes
+        result.setdefault(instance, []).append(row)
     return result
 
 

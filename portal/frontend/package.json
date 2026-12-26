@@ -5,7 +5,9 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test:e2e": "playwright test",
+    "preview": "vite preview"
   },
   "type": "module",
   "engines": {
@@ -29,6 +31,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "1.66.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^22.20.7",
     "@types/react": "^19.3.3",

@@ -1,25 +1,27 @@
+import { runningRefreshMs, useDashboardQuery } from "@/lib/dashboard-query"
+import { EmptyState, QueryFeedback } from "@/components/common/feedback"
 import { useState } from "react"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQueryClient } from "@tanstack/react-query"
 import { useSearchParams } from "react-router"
-import { ErrorState, LoadingState } from "@/components/common/feedback"
 import { StatusBadge } from "@/components/common/status-badge"
-import { runningRefreshMs, type Operation } from "@/components/operations/api"
+import type { Operation } from "@/components/operations/api"
 import { OperationSheet } from "@/components/operations/operation-sheet"
 import { Button } from "@/components/ui/button"
+import { deploymentKey, serviceOperationsKey } from "./api"
 import { apiQuery } from "@/lib/api"
 
 export function useServiceProgress() {
   const [, setParams] = useSearchParams()
   const client = useQueryClient()
   return (result: { operation_id: string }) => {
-    void client.invalidateQueries({
-      predicate: (q) => String(q.queryKey[0]).startsWith("/service-operations?"),
-    })
+    void client.invalidateQueries({ queryKey: serviceOperationsKey })
+    void client.invalidateQueries({ queryKey: deploymentKey })
     if (!result.operation_id) return
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev)
         next.delete("release")
+        next.delete("create")
         next.set("operation", result.operation_id)
         return next
       },
@@ -31,9 +33,10 @@ export function useServiceProgress() {
 export function ServiceOperations({ project }: { project?: string }) {
   const [params, setParams] = useSearchParams()
   const [page, setPage] = useState(1)
-  const query = useQuery({
+  const query = useDashboardQuery({
     ...apiQuery<{ items: Operation[]; more: boolean }>(
       "/service-operations?page=" + page + (project ? "&project=" + encodeURIComponent(project) : ""),
+      [...serviceOperationsKey, project ?? null, page],
     ),
     refetchInterval: (q) =>
       q.state.data?.items?.some((o) => o.status === "Running") ? runningRefreshMs : false,
@@ -58,13 +61,9 @@ export function ServiceOperations({ project }: { project?: string }) {
           )}
         </summary>
         <div className="mt-3 space-y-1">
-          {query.isPending ? (
-            <LoadingState />
-          ) : query.isError ? (
-            <ErrorState error={query.error} retry={() => void query.refetch()} />
-          ) : !rows.length ? (
-            <p>No service operations yet.</p>
-          ) : (
+          <QueryFeedback query={query} />
+          {query.data && !rows.length && <EmptyState message="No service operations yet." />}
+          {query.data && (
             rows.map((o) => (
               <button
                 key={o.id}
@@ -72,6 +71,7 @@ export function ServiceOperations({ project }: { project?: string }) {
                 onClick={() => {
                   const next = new URLSearchParams(params)
                   next.delete("release")
+                  next.delete("create")
                   next.set("operation", o.id)
                   setParams(next)
                 }}

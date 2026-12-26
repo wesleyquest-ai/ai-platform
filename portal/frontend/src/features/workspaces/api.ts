@@ -1,0 +1,28 @@
+import { dashboardRefreshMs, runningRefreshMs } from "@/lib/dashboard-query"
+import { apiQuery } from "@/lib/api"
+
+export type Workspace = {
+  pods?: null | {name?: string;node_name:string|null;phase:string;reason:string|null;causes?:string[]}[]
+  id: string; name: string; state: string; image: string
+  cpu: number; memory: number; gpu: number; home: number
+}
+export type Inventory = { items: Workspace[]; images: string[] }
+type Mine = {enabled:boolean;projects:Record<string,Inventory|null>}
+
+function transitioning(inventory?: Inventory | null) {
+  return inventory?.items.some(item => ["Starting", "Stopping", "Deleting"].includes(item.state))
+}
+
+export const mineQuery = {
+  ...apiQuery<Mine>("/workspaces/mine"),
+  refetchInterval: (query: { state: { data?: Mine } }) =>
+    Object.values(query.state.data?.projects ?? {}).some(transitioning) ? runningRefreshMs : dashboardRefreshMs,
+}
+
+export function workspaceQuery(path: string) {
+  return {
+    ...apiQuery<Inventory>(path),
+    refetchInterval: (query: { state: { data?: Inventory } }) =>
+      transitioning(query.state.data) ? runningRefreshMs : dashboardRefreshMs,
+  }
+}

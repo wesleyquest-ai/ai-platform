@@ -1,3 +1,5 @@
+import { EmptyState, QueryFeedback } from "@/components/common/feedback"
+import { useDashboardQuery } from "@/lib/dashboard-query"
 import { QuotaMeter } from "./quota-meter"
 import { Favorite,roleFor,usePreferences,type ProjectInfo } from "./preferences"
 import { useUrlFilter } from "@/hooks/use-url-filter"
@@ -7,7 +9,6 @@ import { Button } from "@/components/ui/button"
 import { sessionQuery } from "../auth/api"
 import { Ellipsis, Plus } from "lucide-react"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-
 import type { Editor } from "./project-manager"
 import { operations } from "@/components/operations/api"
 import { OperationSheet } from "@/components/operations/operation-sheet"
@@ -16,12 +17,10 @@ import type { ColumnDef } from "@tanstack/react-table"
 import { FolderKanban } from "lucide-react"
 import { Link } from "react-router"
 import { DataTable } from "@/components/common/data-table"
-import { ErrorState, LoadingState } from "@/components/common/feedback"
 import { PageHeading } from "@/components/common/page-heading"
 import { StatusBadge } from "@/components/common/status-badge"
 import { Refresh } from "@/components/common/refresh"
-
-import { mineQuery } from "./workspaces"
+import { mineQuery } from "../workspaces/api"
 import { hasWorkspaceRole } from "@/config/navigation"
 import { projectsQuery, type KubernetesProject, type Project, type ProjectDirectory } from "./api"
 
@@ -79,10 +78,11 @@ export function ProjectTable({ projects, preview = false, edit }: {
 }) {
   const [params] = useSearchParams()
   const user=useQuery(sessionQuery).data?.user
-  const prefs=usePreferences(!projects.demo)
+  const prefs=usePreferences(!preview && !projects.demo)
   const [scope,setScope]=useUrlFilter("scope","all")
-  const jobs = useQuery({...operations(), enabled:!!edit})
-  const mine=useQuery({...mineQuery,enabled:!preview && !projects.demo && hasWorkspaceRole(user),refetchInterval:30000})
+  // The sidebar owns the polling interval for the latest operations.
+  const jobs = useDashboardQuery({ ...operations(), enabled: !!edit, refetchInterval: false })
+  const mine=useDashboardQuery({...mineQuery,enabled:!preview && !projects.demo && hasWorkspaceRole(user)})
   const liveColumns: ColumnDef<ProjectRow>[] = [projectColumn, statusColumn]
   if (!preview) {
     for (const env of ["dev","prod"] as const) {
@@ -149,12 +149,12 @@ export function ProjectTable({ projects, preview = false, edit }: {
 
 function RecentOperations() {
   const [params] = useSearchParams()
-  const query=useQuery(operations())
-  if (query.isError) return <ErrorState error={query.error} retry={()=>void query.refetch()}/>
+  const query=useDashboardQuery({ ...operations(), refetchInterval: false })
   const items=query.data?.items.filter(op=>op.status!=="Succeeded") ?? []
-  if (!items.length) return null
+  if (!items.length) return <QueryFeedback query={query} />
   return <section className="rounded-xl border bg-card p-4 text-sm">
     <div className="mb-2 flex justify-between"><strong>Project operations</strong><Link className="text-primary underline" to="/activity">View activity</Link></div>
+    <QueryFeedback query={query} />
     {items.map(op=><Link className="flex flex-wrap items-center gap-3 py-2 hover:underline" key={op.id} to={"?"+new URLSearchParams({...Object.fromEntries(params),operation:op.id})}>
       <StatusBadge status={op.status}/><span className="capitalize">{op.kind}</span>{op.project}
     </Link>)}
@@ -164,7 +164,7 @@ function RecentOperations() {
 export function Projects() {
   const navigate = useNavigate()
   const session = useQuery(sessionQuery)
-  const query = useQuery({ ...projectsQuery, refetchInterval: 30_000 })
+  const query = useDashboardQuery(projectsQuery)
 
   const projects = query.data
   const operator = projects?.demo === false && session.data?.user?.admin
@@ -175,11 +175,9 @@ export function Projects() {
         {operator && <Button onClick={() => navigate("/projects/new")}>
           <Plus /> New project
         </Button>}
-        <Refresh busy={query.isFetching} updated={query.dataUpdatedAt}
-        refresh={() => { void query.refetch(); }} />
+        <Refresh updated={query.dataUpdatedAt} />
       </>} />
-    {query.isPending && <LoadingState />}
-    {query.isError && <ErrorState error={query.error} retry={() => void query.refetch()} />}
+    <QueryFeedback query={query} />
 
     {projects && !projects.demo && <dl className="grid grid-cols-2 gap-3 @2xl/main:grid-cols-4">
       {[
@@ -193,7 +191,7 @@ export function Projects() {
       </div>)}
     </dl>}
     {operator && <><RecentOperations /><OperationSheet /></>}
-    {projects && !projects.items.length && <p className="rounded-lg border p-5 text-sm">{operator?"Create a project to begin.":"Ask a project owner to add your account to a project."}</p>}
+    {projects && !projects.items.length && <EmptyState message={operator?"Create a project to begin.":"Ask a project owner to add your account to a project."} />}
     {projects && projects.items.length>0 && <ProjectTable projects={projects} edit={operator ? ({id, mode}) => navigate(`/projects/${id}/settings?section=${mode}`) : undefined} />}
   </>
 }

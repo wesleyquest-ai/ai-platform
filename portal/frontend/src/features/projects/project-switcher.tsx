@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query"
+import { useDashboardQuery } from "@/lib/dashboard-query"
 import { ChevronsUpDown } from "lucide-react"
 import { Link, useSearchParams } from "react-router"
 import {
@@ -10,7 +10,7 @@ import {
 import { projectsQuery } from "./api"
 
 export function ProjectSwitcher({ id, section }: { id: string; section?: string }) {
-  const { data, isError } = useQuery({ ...projectsQuery, staleTime: 30000 })
+  const { data, isError } = useDashboardQuery({ ...projectsQuery, staleTime: 30000, refetchInterval: false })
   const [params] = useSearchParams()
   const env = params.get("env")
   const suffix = section && ["resources","deployments","workspaces","members","settings"].includes(section)

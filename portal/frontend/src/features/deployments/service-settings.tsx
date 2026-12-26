@@ -4,11 +4,11 @@ import { bounds, scale, toApi } from "@/lib/resource-units"
 import { useServiceProgress } from "./service-operations"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { apiQuery } from "@/lib/api"
+import { apiQuery, postApi } from "@/lib/api"
 import { ErrorState, LoadingState } from "@/components/common/feedback"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import type { Release } from "./deployments"
+import type { Release } from "./api"
 
 type Resources = {cpu:number; memory:number; replicas:number}
 type Plan = {runtime?:Runtime;exposure:string;head:string; uid:string; prune:boolean; readiness_path?:string|null; resources:Resources}
@@ -45,18 +45,18 @@ function Editor({row,plan,path,refresh}:{row:Release;plan:Plan;path:string;refre
   const save=useMutation({
     retry:false,
     mutationFn:async()=>{
-      const response=await fetch("/api/v1"+path,{
-        method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({runtime: deleting || !runtimeChanged ? undefined : payload(rows),action,head:plan.head,uid:plan.uid,confirmation,exposure:deleting?undefined:exposure,readiness_path:prod&&!deleting?readiness:undefined,resources:deleting?null:draft}),
-      })
-      const result=await response.json()
-      if(!response.ok)throw new Error(typeof result.detail==="string"?result.detail:"Check GitOps before retrying.")
-      return result as {operation_id:string;revision:string;submitted:boolean}
+      const response = await postApi(path, {
+        runtime: deleting || !runtimeChanged ? undefined : payload(rows),
+        action, head: plan.head, uid: plan.uid, confirmation,
+        exposure: deleting ? undefined : exposure,
+        readiness_path: prod && !deleting ? readiness : undefined,
+        resources: deleting ? null : draft,
+      }, "Check GitOps before retrying.")
+      return response.json() as Promise<{operation_id:string;revision:string;submitted:boolean}>
     },
     onSuccess:(result)=>{
       setRows([])
       progress(result)
-      void client.invalidateQueries({predicate:q=>String(q.queryKey[0]).startsWith("/deployments")})
       void client.invalidateQueries({queryKey:["/projects/"+row.project+"/releases/"+row.environment+"/"+row.service]})
     },
   })

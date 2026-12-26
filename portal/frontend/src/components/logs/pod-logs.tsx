@@ -6,7 +6,7 @@ import { ErrorState, LoadingState } from "@/components/common/feedback"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
 import { apiQuery } from "@/lib/api"
-import { sessionQuery } from "../auth/api"
+import { sessionQuery } from "@/features/auth/api"
 
 type Props = { project: string; pod: string; production?: boolean }
 type Snapshot = { containers: string[]; container: string; text: string; notice: string | null }

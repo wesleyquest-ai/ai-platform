@@ -1,17 +1,19 @@
-import { Deployments } from "@/features/projects/deployments"
-import { Activity } from "@/features/activity/activity"
-import { Link, createBrowserRouter } from "react-router"
+import { ErrorState } from "@/components/common/feedback"
+import { lazy } from "react"
+import { Link, Navigate, createBrowserRouter } from "react-router"
 import { PageHeading } from "@/components/common/page-heading"
 import { AppLayout } from "@/components/layout/app-layout"
 import { useQuery } from "@tanstack/react-query"
 import { sessionQuery } from "@/features/auth/api"
-import { Navigate } from "react-router"
-import { Infrastructure } from "@/features/infrastructure/infrastructure"
-import { Overview } from "@/features/overview/overview"
-import { CreateProject } from "@/features/projects/project-manager"
-import { ProjectDetail } from "@/features/projects/project-detail"
-import { Projects } from "@/features/projects/projects"
-import { Workspaces } from "@/features/workspaces/workspaces"
+
+const Deployments = lazy(async () => ({ default: (await import("@/features/deployments/deployments")).Deployments }))
+const Activity = lazy(async () => ({ default: (await import("@/features/activity/activity")).Activity }))
+const Infrastructure = lazy(async () => ({ default: (await import("@/features/infrastructure/infrastructure")).Infrastructure }))
+const Overview = lazy(async () => ({ default: (await import("@/features/overview/overview")).Overview }))
+const CreateProject = lazy(async () => ({ default: (await import("@/features/projects/project-manager")).CreateProject }))
+const ProjectDetail = lazy(async () => ({ default: (await import("@/features/projects/project-detail")).ProjectDetail }))
+const Projects = lazy(async () => ({ default: (await import("@/features/projects/projects")).Projects }))
+const Workspaces = lazy(async () => ({ default: (await import("@/features/workspaces/workspaces")).Workspaces }))
 
 function PlatformPage({ children }: { children: React.ReactNode }) {
   const session = useQuery(sessionQuery)
@@ -20,6 +22,10 @@ function PlatformPage({ children }: { children: React.ReactNode }) {
 
 export const router = createBrowserRouter([{
   element: <AppLayout />,
+  errorElement: <main className="mx-auto max-w-lg p-6">
+    <ErrorState error={new Error("The page could not open. Reload to get the latest version.")}
+      retry={() => window.location.reload()} />
+  </main>,
   children: [
     { index: true, element: <Overview /> },
     { path: "deployments", element: <Deployments /> },

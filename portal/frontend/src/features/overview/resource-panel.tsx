@@ -1,7 +1,7 @@
-import { useQuery } from "@tanstack/react-query"
+import { EmptyState, QueryFeedback } from "@/components/common/feedback"
+import { useDashboardQuery } from "@/lib/dashboard-query"
 import { useState } from "react"
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts"
-import { EmptyState, ErrorState, LoadingState } from "@/components/common/feedback"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart"
 import { Badge } from "@/components/ui/badge"
@@ -17,7 +17,7 @@ const tick = { fill: "var(--muted-foreground)", fontSize: 12 }
 // dashboard-01 chart-area-interactive, adapted to the resource history returned by the portal API.
 export function ResourceTrend() {
   const [range, setRange] = useState("24h")
-  const resources = useQuery(resourcesQuery)
+  const resources = useDashboardQuery(resourcesQuery)
   const trend = resources.data?.trend
   const chartData = range === "12h" ? trend?.slice(-6) : trend
 
@@ -28,8 +28,7 @@ export function ResourceTrend() {
       {resources.data?.demo && <CardAction><Badge variant="outline">Demo data</Badge></CardAction>}
     </CardHeader>
     <CardContent className="min-w-0 px-4 pt-4 pb-5 sm:px-5">
-      {resources.isPending && <LoadingState />}
-      {resources.isError && <ErrorState error={resources.error} retry={() => void resources.refetch()} />}
+      <QueryFeedback query={resources} />
       {resources.data && (!chartData?.length ? <EmptyState message="No resource history available." /> : <>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-3 text-xs font-medium text-muted-foreground">

@@ -1,28 +1,20 @@
+import { QueryFeedback } from "@/components/common/feedback"
+import { useDashboardQuery } from "@/lib/dashboard-query"
 import { MetricHelp } from "./metric-help"
 import { ArrowRight } from "lucide-react"
-import { useQuery } from "@tanstack/react-query"
 import { Card, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { ErrorState, LoadingState } from "@/components/common/feedback"
 import { optionsQuery, type Definition } from "../projects/management-api"
 import { type InfrastructureNode, type InfrastructureSnapshot } from "./api"
 import { ResourcePool } from "./resource-pool"
-import { eligible, type Budget } from "./pool"
+import { eligible, nodeRemaining, type Budget } from "./pool"
 import { metrics, ResourceBar } from "./utilization"
 
-type Key = "cpu_cores" | "memory_bytes"
-function remaining(node: InfrastructureNode, key: Key) {
-  const total = node.allocatable[key]
-  const requested = node.requests?.[key]
-  if (total == null || requested == null || !eligible(node)) return null
-  return Math.max(0, total - requested)
-}
-
-export function Headroom({ nodes }: { nodes: InfrastructureNode[] }) {
+function Headroom({ nodes }: { nodes: InfrastructureNode[] }) {
   const ready = nodes.filter(eligible)
   return <div className="space-y-2 text-sm">
     <div className="grid gap-3 sm:grid-cols-2">{metrics.map(({title,key,format}) => {
-      const free = ready.map(n => remaining(n,key))
+      const free = ready.map(n => nodeRemaining(n,key))
       const known = free.filter(v => v !== null)
       return <div key={key} className="rounded-lg border p-3">
         <p>{title} · {ready.length} eligible nodes</p>
@@ -80,12 +72,12 @@ function QuotaBudget({projects}: {projects: Definition[]}) {
 }
 
 export function Allocation({data}: {data:InfrastructureSnapshot}) {
-  const query = useQuery({...optionsQuery,refetchInterval:30000})
+  const query = useDashboardQuery(optionsQuery)
   return <div className="grid min-w-0 gap-4">
     {query.data?.holds && <p className="text-sm">Requests remain assigned until cleanup is verified for {Object.keys(query.data.holds).join(", ")}.</p>}
-    {query.isSuccess && <ResourcePool data={data} options={query.data} />}
-    {query.isPending ? <LoadingState /> : query.isError ? <ErrorState error={query.error} retry={() => void query.refetch()} /> :
-      <QuotaBudget projects={Object.values({...query.data.holds,...query.data.projects})} />}
+    <QueryFeedback query={query} />
+    {query.data && <ResourcePool data={data} options={query.data} />}
+    {query.data && <QuotaBudget projects={Object.values({...query.data.holds,...query.data.projects})} />}
     <Headroom nodes={data.nodes} />
     <Card className="min-w-0 gap-3 py-4 shadow-none">
       <CardTitle className="px-4">Node allocation</CardTitle>
@@ -95,7 +87,7 @@ export function Allocation({data}: {data:InfrastructureSnapshot}) {
         <TableBody>{data.nodes.flatMap(n => metrics.map(({key,title,format}) =>
           <TableRow key={n.name+key}><TableCell>{n.name} {!eligible(n) && (n.cordoned ? "· Cordoned" : n.ready === false ? "· Not ready" : "· Status unknown")}</TableCell>
             <TableCell>{title}</TableCell>
-            {[n.allocatable[key],n.requests?.[key],remaining(n,key),n.usage?.[key]].map((v,i) =>
+            {[n.allocatable[key],n.requests?.[key],nodeRemaining(n,key),n.usage?.[key]].map((v,i) =>
               <TableCell key={i}>{v == null ? "—" : format(v)}</TableCell>)}
           </TableRow>))}</TableBody>
       </Table>

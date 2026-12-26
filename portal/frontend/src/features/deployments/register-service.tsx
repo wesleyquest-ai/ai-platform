@@ -1,10 +1,11 @@
 import { RuntimeFields, runtimeRows, payload, invalid, RuntimeReview } from "@/components/common/runtime-fields"
+import { postApi } from "@/lib/api"
 import { ServiceExposure, modeName } from "./service-exposure"
 import { bounds, scale, toApi } from "@/lib/resource-units"
 import { Choice, environments } from "@/components/common/filters"
 import { useServiceProgress } from "./service-operations"
 import { useState } from "react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation } from "@tanstack/react-query"
 import { useSearchParams } from "react-router"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -13,7 +14,16 @@ import { ImagePicker,type ImageChoice } from "./image-picker"
 
 type Props = {project:string; production:boolean; env:string}
 export function RegisterService(props:Props) {
-  const [open,setOpen]=useState(false)
+  const [params, setParams] = useSearchParams()
+  const open = params.get("create") === "service"
+  function setOpen(value: boolean) {
+    setParams(previous => {
+      const next = new URLSearchParams(previous)
+      if (value) next.set("create", "service")
+      else next.delete("create")
+      return next
+    }, { replace: true })
+  }
   return <>
     <Button className="ml-auto" onClick={()=>setOpen(true)}>Register service</Button>
     {open && <Registration {...props} close={()=>setOpen(false)}/>}
@@ -22,7 +32,6 @@ export function RegisterService(props:Props) {
 
 function Registration({project,production,env,close}:Props & {close:()=>void}) {
   const progress=useServiceProgress()
-  const client=useQueryClient()
   const [,setParams]=useSearchParams()
   const [target,setTarget]=useState(env==="prod" && production?"prod":"dev")
   const [exposure,setExposure]=useState("internal")
@@ -46,17 +55,14 @@ function Registration({project,production,env,close}:Props & {close:()=>void}) {
   const save=useMutation({
     retry:false,
     mutationFn:async()=>{
-      const response=await fetch("/api/v1/projects/"+project+"/services/"+target,{
-        method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({runtime:payload(rows),name,repository,source:source||null,...image,readiness_path:prod?readiness:"/",
-          ...Object.fromEntries(resources.map(([k])=>[k,Number(settings[k])])),
-          exposure,confirmation:prod||exposure==="public"?app:""}),
-      })
-      const data=await response.json()
-      if(!response.ok)throw new Error(typeof data.detail==="string"?data.detail:"Check the service details and repository URL.")
-      return data as {operation_id:string;revision:string;application:string}
+      const response = await postApi("/projects/" + project + "/services/" + target, {
+        runtime: payload(rows), name, repository, source: source || null, ...image, readiness_path: prod ? readiness : "/",
+        ...Object.fromEntries(resources.map(([k]) => [k, Number(settings[k])])),
+        exposure, confirmation: prod || exposure === "public" ? app : "",
+      }, "Check the service details and repository URL.")
+      return response.json() as Promise<{operation_id:string;revision:string;application:string}>
     },
-    onSuccess:(result)=>{setRows([]);progress(result);if(result.operation_id)close();void client.invalidateQueries({predicate:q=>String(q.queryKey[0]).startsWith("/deployments")})},
+    onSuccess:(result)=>{setRows([]);progress(result)},
   })
   return <Sheet open onOpenChange={open=>{if(!open && !save.isPending)close()}}>
     <SheetContent className="w-full gap-5 overflow-y-auto p-6 text-sm sm:max-w-xl [overflow-wrap:anywhere]" showCloseButton={!save.isPending}>
@@ -65,7 +71,7 @@ function Registration({project,production,env,close}:Props & {close:()=>void}) {
       {save.data?<div className="space-y-4">
         <p>{save.data.application} · GitOps {save.data.revision.slice(0,8)}</p>
         <p>Argo CD will pick up the registration. {prod?"Once the service appears, open Deploy and review the first deployment.":"Development deploys automatically."}</p>
-        <Button onClick={()=>{setParams({env:target});close()}}>View deployments</Button>
+        <Button onClick={()=>{setParams({env:target})}}>View deployments</Button>
       </div>:review?<div className="space-y-4">
         <h3 className="font-semibold">{app}</h3>
         <p>{repository}{image.tag?" · "+image.tag:""}</p>

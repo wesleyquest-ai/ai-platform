@@ -1,12 +1,12 @@
+import { runningRefreshMs } from "@/lib/dashboard-query"
 import { useServiceProgress } from "./service-operations"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { runningRefreshMs } from "@/components/operations/api"
-import { apiQuery } from "@/lib/api"
+import { apiQuery, postApi } from "@/lib/api"
 import { ErrorState, LoadingState } from "@/components/common/feedback"
 import { Button } from "@/components/ui/button"
 import { ImagePicker, type ImageChoice } from "./image-picker"
-import type { Release } from "./deployments"
+import type { Release } from "./api"
 
 type Plan = {
   uid: string
@@ -48,23 +48,16 @@ export function ReleaseControls({ row }: { row: Release }) {
     mutationFn: async () => {
       if (!review || (production && !confirm)) throw new Error("Review the target environment.")
       const { plan, target, action } = review
-      const response = await fetch("/api/v1" + path, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action, target, tag: action==="deploy" && !plan.initial ? image.tag : undefined, current: plan.current, head: plan.head, uid: plan.uid,
-          confirmation: production ? row.application : "",
-        }),
-      })
-      const result = await response.json()
-      if (!response.ok) throw new Error(typeof result.detail === "string" ? result.detail : "Check GitOps before retrying.")
-      return result as {operation_id:string;revision:string; submitted: boolean }
+      const response = await postApi(path, {
+        action, target, tag: action==="deploy" && !plan.initial ? image.tag : undefined, current: plan.current, head: plan.head, uid: plan.uid,
+        confirmation: production ? row.application : "",
+      }, "Check GitOps before retrying.")
+      return response.json() as Promise<{operation_id:string;revision:string; submitted: boolean }>
     },
     onSuccess:(result)=>{
       progress(result)
       setReview(undefined)
       setImage({digest:""})
-      void client.invalidateQueries({ predicate: q => String(q.queryKey[0]).startsWith("/deployments") })
       void client.invalidateQueries({ queryKey: [path] })
     },
   })

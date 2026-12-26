@@ -1,3 +1,4 @@
+import { nodeRemaining } from "./pool"
 import { useSearchParams } from "react-router"
 import { useUrlFilter } from "@/hooks/use-url-filter"
 import { Choice, SearchField, ClearFilters } from "@/components/common/filters"
@@ -22,11 +23,7 @@ export function Nodes({ nodes }: { nodes: InfrastructureNode[] }) {
   const issue = (n:InfrastructureNode)=>Number(!n.ready || n.memory_pressure || n.disk_pressure || n.cordoned)
   const visible = nodes.filter(n=>n.name.toLowerCase().includes(search.trim().toLowerCase())).sort((a,b)=>{
     if(sort==="cpu_cores" || sort==="memory_bytes") {
-      const left = (n:InfrastructureNode)=>{
-        const total=n.allocatable[sort], request=n.requests?.[sort]
-        return total==null || request==null ? -1 : Math.max(0,total-request)
-      }
-      return left(b)-left(a) || a.name.localeCompare(b.name)
+      return (nodeRemaining(b, sort) ?? -1) - (nodeRemaining(a, sort) ?? -1) || a.name.localeCompare(b.name)
     }
     return (sort==="attention" ? issue(b)-issue(a) : 0) || a.name.localeCompare(b.name)
   })

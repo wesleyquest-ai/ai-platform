@@ -1,12 +1,13 @@
+import { EmptyState, QueryFeedback } from "@/components/common/feedback"
+import { useDashboardQuery } from "@/lib/dashboard-query"
 import { ConfirmAction } from "@/components/common/confirm-action"
 import { Choice } from "@/components/common/filters"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
-import { ErrorState, LoadingState } from "@/components/common/feedback"
 import { Button } from "@/components/ui/button"
 import { Card, CardTitle, CardDescription } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
-import { apiQuery } from "@/lib/api"
+import { apiQuery, postApi } from "@/lib/api"
 
 type Role = "viewer" | "developer" | "owner"
 type Member = { id: string; username: string; role: Role }
@@ -26,17 +27,11 @@ export function Members({ id, admin }: { id: string; admin: boolean }) {
   const [role, setRole] = useState<Role>("viewer")
   const client = useQueryClient()
   const path = `/admin/projects/${encodeURIComponent(id)}/members`
-  const query = useQuery({ ...apiQuery<Member[]>(path + "?first=" + first), queryKey: [path, String(first)] })
+  const query = useDashboardQuery({ ...apiQuery<Member[]>(path + "?first=" + first), queryKey: [path, String(first)] })
   const edit = useMutation({
     retry: false,
     mutationFn: async (change: Change) => {
-      const response = await fetch("/api/v1" + path, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change),
-      })
-      if (!response.ok) {
-        const body = await response.json().catch(() => null)
-        throw new Error(typeof body?.detail === "string" ? body.detail : "Unable to update membership.")
-      }
+      await postApi(path, change, "Unable to update membership.")
     },
     onSuccess: async (_, change) => {
       void client.invalidateQueries({queryKey:["preferences"]})
@@ -56,8 +51,8 @@ export function Members({ id, admin }: { id: string; admin: boolean }) {
     <CardTitle>Project members</CardTitle>
     <CardDescription>Viewers can inspect the project. Developers also get the workspace link.
       Owners can manage developers and viewers. Only platform admins assign owners.</CardDescription>
-    {query.isPending && <LoadingState />}
-    {query.isError ? <ErrorState error={query.error} retry={() => void query.refetch()} /> : query.data && <>
+    <QueryFeedback query={query} />
+    {query.data && <>
       <p className="text-sm text-muted-foreground">New users must sign in to the portal once before you add them.</p>
       <form className="flex flex-wrap gap-2" onSubmit={event => {
         event.preventDefault()
@@ -70,7 +65,7 @@ export function Members({ id, admin }: { id: string; admin: boolean }) {
       </form>
       {edit.isError && <p role="alert" className="text-destructive">{edit.error.message}</p>}
       {edit.isSuccess && <p role="status">Membership updated.</p>}
-      {!query.data.length && <p>No members on this page.</p>}
+      {!query.data.length && <EmptyState message="No members on this page." />}
       <ul className="divide-y">{query.data.slice(0,50).map(m => {
         const disabled = edit.isPending || (!admin && m.role === "owner")
         const target = { username:m.username, member_id:m.id, previous:m.role }

@@ -1,0 +1,27 @@
+import { EmptyState, QueryFeedback } from "@/components/common/feedback"
+import { useDashboardQuery } from "@/lib/dashboard-query"
+import { Link } from "react-router"
+import { Card } from "@/components/ui/card"
+import { StatusBadge } from "@/components/common/status-badge"
+import { attention, deploymentQuery, failed, refreshInterval } from "./api"
+
+export function RecentDeployments({project}:{project?:string}) {
+  const query = useDashboardQuery({...deploymentQuery(project),refetchInterval: refreshInterval})
+  const items = [...(query.data ?? [])].filter(r=>r.history[0]?.deployed)
+    .sort((a,b)=>Date.parse(b.history[0].deployed!)-Date.parse(a.history[0].deployed!)).slice(0,4)
+  const base = project ? "/projects/"+project+"/deployments" : "/deployments"
+  return <Card className="min-w-0 gap-3 p-5 text-sm shadow-none">
+    <div className="flex justify-between"><h2 className="font-semibold">Recent deployments</h2>
+      <Link className="text-primary hover:underline" to={base}>View all</Link></div>
+    {query.data?.some(attention) && <Link className="text-amber-700 underline dark:text-amber-400" to={base+"?status=attention"}>
+      Needs attention · {query.data.filter(attention).length}
+    </Link>}
+    <QueryFeedback query={query} />
+    {query.data && !items.length && <EmptyState message="No deployments yet." />}
+    {items.map(r=><Link key={r.application} className="flex flex-wrap items-center gap-2 border-t pt-3 hover:underline"
+      to={base+"?env="+r.environment+"&release="+r.application}>
+      <strong className="break-all">{r.service}</strong><span>{!project && r.project+" · "}{r.environment}</span>
+      <StatusBadge status={r.health}/>{failed(r) && <span className="text-destructive">Last sync · {r.operation}</span>}<time className="ml-auto text-xs text-muted-foreground">{new Date(r.history[0].deployed!).toLocaleString()}</time>
+    </Link>)}
+  </Card>
+}

@@ -492,7 +492,53 @@ def test_workspace_placement_is_scoped_and_preserves_pending_reason():
             ("a-0", "a", "node-1", "Succeeded", None),
         ]
     ]
+    core.list_namespaced_pod.return_value.items[1].status.conditions = [
+        w.client.V1PodCondition(
+            type="PodScheduled",
+            status="False",
+            reason="Unschedulable",
+            message="0/3 nodes are available: 1 Insufficient memory, 2 Insufficient cpu. other-tenant",
+        )
+    ]
     result = w.placements(core, PROJECT, selector)
+    assert result["b"][0]["causes"] == ["cpu", "memory"]
+    assert "other-tenant" not in json.dumps(result)
     assert core.list_namespaced_pod.call_args.kwargs["label_selector"] == selector
     assert result["a"] == [{"name": "a-1", "node_name": "node-2", "phase": "Running", "reason": None}]
     assert result["b"][0]["reason"] == "Unschedulable"
+
+
+def test_capacity_is_scoped_and_advisory(portal, monkeypatch):
+    client, _, auth = portal
+    fit = AsyncMock(return_value=None)
+    monkeypatch.setattr(workspaces, "workspace_fit", fit)
+    path = BASE + "/capacity?cpu=500&memory=1024"
+    assert client.get(path).json() == {"fits": None}
+    assert client.get(BASE + "/capacity?cpu=1&memory=100").status_code == 422
+    auth.memberships.roles.return_value = {PROJECT: "viewer"}
+    assert client.get(path).status_code == 403
+    fit.assert_awaited_once()
+
+
+def test_fit_never_combines_nodes(monkeypatch):
+    from app.schemas import ComputeResources, InfrastructureNode
+    from app.services import allocation
+
+    def resources(cpu, mib):
+        return ComputeResources(cpu_cores=cpu, memory_bytes=mib * 2**20)
+
+    nodes = [
+        InfrastructureNode(name="a", ready=True, cordoned=False, allocatable=resources(4, 2048)),
+        InfrastructureNode(name="b", ready=True, cordoned=False, allocatable=resources(2, 8192)),
+    ]
+    used = {"a": resources(1, 1024), "b": resources(1, 4096)}
+    settings = SimpleNamespace(infrastructure_enabled=True, prometheus_url="url")
+    monkeypatch.setattr(allocation, "read_capacity", AsyncMock(return_value=SimpleNamespace(nodes=nodes)))
+    monkeypatch.setattr(allocation.infrastructure, "scheduled_requests", AsyncMock(return_value=used))
+    assert run(allocation.workspace_fit, settings, 2000, 4096) is False
+    assert run(allocation.workspace_fit, settings, 1000, 4096) is True
+    nodes[1].cordoned = True
+    assert run(allocation.workspace_fit, settings, 1000, 4096) is False
+    nodes[1].cordoned = False
+    del used["b"]
+    assert run(allocation.workspace_fit, settings, 1000, 4096) is None

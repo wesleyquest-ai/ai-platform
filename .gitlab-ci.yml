@@ -19,6 +19,8 @@ frontend:
     - npm ci
     - npm run lint
     - npm run build
+    - if [ -z "${PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH:-}" ]; then npx playwright install --with-deps --only-shell chromium; fi
+    - npm run test:e2e
   rules:
     - changes: ['portal/frontend/**/*', '.gitlab-ci.yml', 'scripts/ci/**/*']
 

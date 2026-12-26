@@ -1,7 +1,6 @@
+import { dashboardRefreshMs, runningRefreshMs } from "@/lib/dashboard-query"
 import { queryOptions } from "@tanstack/react-query"
 import { readApi } from "@/lib/api"
-
-export const runningRefreshMs = 5_000
 
 export type Operation = {
   id: string
@@ -44,7 +43,7 @@ export const operations = (params = "latest=true") =>
     refetchInterval: (query) =>
       query.state.data?.counts?.running || query.state.data?.items.some((o) => o.status === "Running")
         ? runningRefreshMs
-        : 30000,
+        : dashboardRefreshMs,
   })
 
 export const timeline = (id: string, service = false) =>

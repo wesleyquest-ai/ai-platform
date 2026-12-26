@@ -131,6 +131,14 @@ def _allocations(values: dict, axis: int) -> dict[str, ComputeResources]:
     return totals
 
 
+async def scheduled_requests(url: HttpUrl) -> dict[str, ComputeResources]:
+    """Read only the request series needed for the workspace preview."""
+    expression, labels = DETAIL_QUERIES["requests"]
+    async with httpx.AsyncClient(base_url=str(url).rstrip("/") + "/", timeout=5.0) as client:
+        samples = await query_vector(client, expression, datetime.now(UTC).timestamp())
+    return _allocations(_index(samples, *labels), 0)
+
+
 def capacity_snapshot(nodes: list[InfrastructureNode]) -> InfrastructureSnapshot:
     return InfrastructureSnapshot(
         evaluated_at=datetime.now(UTC),

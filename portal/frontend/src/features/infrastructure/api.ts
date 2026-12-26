@@ -14,7 +14,7 @@ export type InfrastructureNode = Allocation & {
   memory_pressure?: boolean | null
   disk_pressure?: boolean | null
 }
-export type ServicePod = { name: string; phase: string; ready: boolean | null }
+type ServicePod = { name: string; phase: string; ready: boolean | null }
 export type NamespaceMetrics = Allocation & {
   namespace: string
   usage: ComputeResources
@@ -45,10 +45,6 @@ export type InfrastructureSnapshot = InfrastructureTotals & Allocation & {
   usage_groups: UsageGroup[]
 }
 
-type InfrastructureSummary = InfrastructureTotals & { platform_usage: ComputeResources }
-export type InfrastructureMetrics = InfrastructureSnapshot | InfrastructureSummary
-export function infrastructureQuery(restricted: boolean) {
-  return apiQuery<InfrastructureMetrics | { status: "disabled" }>(
-    restricted ? "/infrastructure/summary" : "/infrastructure",
-  )
+export function infrastructureQuery() {
+  return apiQuery<InfrastructureSnapshot | { status: "disabled" }>("/infrastructure")
 }

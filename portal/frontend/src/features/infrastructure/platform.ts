@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query"
+import { useDashboardQuery } from "@/lib/dashboard-query"
 import { apiQuery } from "@/lib/api"
 import type { ComputeResources, InfrastructureSnapshot, NamespaceMetrics, ServiceHistory } from "./api"
 
@@ -7,7 +7,7 @@ export function platformRows(data: InfrastructureSnapshot) {
 }
 
 export function useServiceHistory(enabled: boolean) {
-  return useQuery({
+  return useDashboardQuery({
     ...apiQuery<ServiceHistory>("/infrastructure/services/history"),
     enabled, staleTime: 300_000, refetchInterval: 300_000,
   })

@@ -1,19 +1,18 @@
+import { dashboardRefreshMs, useDashboardQuery } from "@/lib/dashboard-query"
+import { QueryFeedback } from "@/components/common/feedback"
 import { StackedBar } from "@/components/charts/stacked-bar"
 import { useEffect, useRef } from "react"
 import { Services } from "./services"
 import { Allocation } from "./allocation"
-import { useQuery } from "@tanstack/react-query"
-import { Link, Navigate, useLocation, useNavigate } from "react-router"
-import { ErrorState, LoadingState } from "@/components/common/feedback"
+import { Link, useLocation, useNavigate } from "react-router"
 import { PageHeading } from "@/components/common/page-heading"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Refresh } from "@/components/common/refresh"
 import { Card, CardContent, CardDescription, CardTitle } from "@/components/ui/card"
-import { sessionQuery } from "@/features/auth/api"
 import { Namespaces, groupLabels } from "./namespaces"
 import { Nodes } from "./nodes"
 import {
-  infrastructureQuery, type ComputeResources, type InfrastructureMetrics, type UsageGroup,
+  infrastructureQuery, type ComputeResources, type InfrastructureSnapshot, type UsageGroup,
 } from "./api"
 
 import { metrics, UsageShare, Utilization } from "./utilization"
@@ -57,19 +56,18 @@ function Distribution({ groups, total }: { groups: UsageGroup[]; total: ComputeR
   </Card>
 }
 
-function Summary({ data }: { data: InfrastructureMetrics }) {
+function Summary({ data }: { data: InfrastructureSnapshot }) {
   const rows = [
     { name: "Total capacity", value: data.capacity },
-    ...("nodes" in data ? [{ name: "Limits", value: data.limits ?? missingResources }]
-      : [{ name: "Platform usage", value: data.platform_usage }]),
+    { name: "Limits", value: data.limits ?? missingResources },
   ]
   return <>
     <section aria-label="Cluster and platform summary" className="grid min-w-0 gap-4 @xl/main:grid-cols-2">
       {metrics.map(metric => <Card key={metric.key} className="min-w-0 gap-4 p-5 shadow-none">
         <Utilization metric={metric} label={metric.title + " usage / allocatable"} usage={data.usage} limit={data.allocatable} large />
-        {"nodes" in data && <div className="border-t pt-3">
+        <div className="border-t pt-3">
           <Utilization metric={metric} label="Requests / allocatable" usage={data.requests ?? missingResources} limit={data.allocatable} />
-        </div>}
+        </div>
         <dl className="space-y-2 border-t pt-3 text-sm">
           {rows.map(({name, value}) => <div key={name} className="flex flex-wrap justify-between gap-2">
             <dt className="text-muted-foreground">{name}</dt>
@@ -78,13 +76,13 @@ function Summary({ data }: { data: InfrastructureMetrics }) {
         </dl>
       </Card>)}
       <p className="col-span-full text-xs text-muted-foreground">Container CPU averaged over 5 minutes · Current memory working set.
-        {"nodes" in data && " Requests and limits cover scheduled regular containers. Limits can exceed allocatable."}</p>
+        {" "}Requests and limits cover scheduled regular containers. Limits can exceed allocatable.</p>
     </section>
-    {"nodes" in data && <Distribution groups={data.usage_groups} total={data.usage} />}
+    <Distribution groups={data.usage_groups} total={data.usage} />
   </>
 }
 
-function ClusterMetrics({ data }: { data: InfrastructureMetrics }) {
+function ClusterMetrics({ data }: { data: InfrastructureSnapshot }) {
   const navigate = useNavigate()
   const path = useLocation().pathname
   const tab = path.split("/")[2] || "overview"
@@ -98,7 +96,6 @@ function ClusterMetrics({ data }: { data: InfrastructureMetrics }) {
     if (item.right > bounds.right) list.scrollLeft += item.right - bounds.right + 4
     else if (item.left < bounds.left) list.scrollLeft -= bounds.left - item.left + 4
   }, [tab])
-  if (!("nodes" in data)) return tab === "overview" ? <Summary data={data} /> : <Navigate replace to="/infrastructure" />
   const unhealthy=data.nodes.filter(n=>n.ready===false || n.memory_pressure || n.disk_pressure)
   const counts = [
     ["Ready nodes", data.nodes.length ? `${data.nodes.filter(node => node.ready).length} / ${data.nodes.length}` : null],
@@ -134,31 +131,23 @@ function ClusterMetrics({ data }: { data: InfrastructureMetrics }) {
 }
 
 export function Infrastructure() {
-  const { data: session } = useQuery(sessionQuery)
-  const restricted = session?.status === "authenticated" && !session.user.admin
-  const query = useQuery({
-    ...infrastructureQuery(restricted),
-    refetchInterval: query => query.state.data?.status === "disabled" ? false : 30_000,
-    refetchIntervalInBackground: false,
+  const query = useDashboardQuery({
+    ...infrastructureQuery(),
+    refetchInterval: query => query.state.data?.status === "disabled" ? false : dashboardRefreshMs,
   })
   const data = query.data
   return <>
     <PageHeading title="Infrastructure" description="Cluster capacity and usage across the platform" demo={false}
-      action={data?.status !== "disabled" && <Refresh busy={query.isFetching} refresh={() => void query.refetch()} />} />
-    {query.isPending && <LoadingState />}
-    {query.isError && !data && <ErrorState error={query.error} retry={() => void query.refetch()} />}
+      action={data?.status !== "disabled" && <Refresh updated={query.dataUpdatedAt} />} />
+    <QueryFeedback query={query} />
     {data?.status === "disabled" && <Card className="shadow-none"><CardContent>
       <p className="text-sm text-muted-foreground">Live infrastructure metrics are disabled in this deployment.</p>
     </CardContent></Card>}
     {data?.status === "live" && <>
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
         <span>Last evaluated <time dateTime={data.evaluated_at}>{timestamp.format(new Date(data.evaluated_at))}</time></span>
-        <span>Refreshes every 30 seconds while visible</span>
       </div>
-      {query.isRefetchError && <p role="status" className="rounded-lg border border-destructive/40 px-4 py-2.5 text-sm text-destructive">
-        Refresh failed. Showing the last successful measurements.
-      </p>}
-      {"nodes" in data && data.metrics_available === false && <p role="status" className="rounded-lg border p-3 text-sm">
+      {data.metrics_available === false && <p role="status" className="rounded-lg border p-3 text-sm">
         Prometheus is unavailable. Kubernetes capacity and project budgets are still available.
       </p>}
       <ClusterMetrics data={data} />

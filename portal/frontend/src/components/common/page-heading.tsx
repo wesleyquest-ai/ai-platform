@@ -11,9 +11,9 @@ export function PageHeading({ title, description, demo = true, action, status }:
           <h1 className="text-2xl leading-tight font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-[1.875rem]">{title}</h1>
           {status}
         </div>
-        <p className="max-w-2xl text-sm text-muted-foreground sm:text-[15px]">{description}</p>
+        <p className="max-w-2xl [overflow-wrap:anywhere] text-sm text-muted-foreground sm:text-[15px]">{description}</p>
       </div>
-      {(demo || action) && <div className="flex items-center gap-2">
+      {(demo || action) && <div className="flex min-w-0 flex-wrap items-center gap-3">
         {demo && <Badge variant="outline" className="bg-card px-2.5 py-1 text-muted-foreground">Demo Data</Badge>}
         {action}
       </div>}

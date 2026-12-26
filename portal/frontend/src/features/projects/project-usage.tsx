@@ -1,12 +1,11 @@
-import { useQuery } from "@tanstack/react-query"
+import { EmptyState, QueryFeedback } from "@/components/common/feedback"
+import { useDashboardQuery } from "@/lib/dashboard-query"
 import { Box, Cpu, Info, MemoryStick } from "lucide-react"
-import { EmptyState, ErrorState } from "@/components/common/feedback"
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { cpuLabel, memoryLabel } from "@/lib/format-compute"
-import { quantity, QuotaMeter } from "./quota-meter"
+import { quantity, QuotaMeter, QuotaSummary } from "./quota-meter"
 import { projectUsageQuery, type KubernetesProjectDetail, type UsageReading } from "./api"
-
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { UsageHistory } from "@/components/charts/usage-history"
 
@@ -82,8 +81,8 @@ export function ProjectUsage({ data, production=false }: { data: KubernetesProje
   const { id, pods, quotas } = data
   const hasPods = pods.length > 0
   const quota = quotas.find(item => item.name === "project-capacity")
-  const query = useQuery({ ...projectUsageQuery(id,production), enabled: hasPods, refetchInterval: hasPods ? 30_000 : false })
-  const usage = hasPods && !query.isError ? query.data : undefined
+  const query = useDashboardQuery({ ...projectUsageQuery(id,production), enabled: hasPods })
+  const usage = hasPods ? query.data : undefined
   const actual = {
     cpu: readingValue(usage?.cpu_cores),
     memory: readingValue(usage?.memory_bytes),
@@ -98,6 +97,12 @@ export function ProjectUsage({ data, production=false }: { data: KubernetesProje
   }
 
   return <>
+    {quota && <Card className="gap-4 p-5 shadow-none">
+      <CardTitle>Allocated / project quota</CardTitle>
+      <QuotaSummary entries={quota.entries} title={production ? "Production" : "Development"} />
+      <CardDescription>Available quota is based on requests. Each new pod must also fit on a single node.</CardDescription>
+    </Card>}
+    <h2 className="font-semibold">Current usage</h2>
     <section aria-label="Resource usage" className="grid min-w-0 auto-rows-fr gap-4 @2xl/main:grid-cols-3">
       {metrics.map(metric => {
         const { key, label, icon: Icon, format, description } = metric
@@ -124,9 +129,10 @@ export function ProjectUsage({ data, production=false }: { data: KubernetesProje
         </Card>
       })}
     </section>
-    {hasPods && query.isError && <ErrorState error={query.error} retry={() => void query.refetch()} />}
+    {hasPods && query.error && <QueryFeedback query={query} />}
     <UsageHistory id={id} production={production} />
-    <Card className="min-w-0 overflow-hidden py-2 shadow-none">
+    <details className="min-w-0 overflow-hidden rounded-xl border bg-card py-2">
+      <summary className="focus-ring cursor-pointer px-5 py-3 text-sm font-medium">Quota details · Requests and limits</summary>
       <CardHeader className="p-5">
         <CardTitle><h2>Resource quotas</h2></CardTitle>
         <CardDescription>Requests and limits show allocated amounts against quota.</CardDescription>
@@ -135,6 +141,6 @@ export function ProjectUsage({ data, production=false }: { data: KubernetesProje
       </CardHeader>
       {!quotas.length && <EmptyState message="No resource quotas are configured." />}
       {quotas.map(q => <QuotaTable key={q.name} quota={q} actual={actual} />)}
-    </Card>
+    </details>
   </>
 }

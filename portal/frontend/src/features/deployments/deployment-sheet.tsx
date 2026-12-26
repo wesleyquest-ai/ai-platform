@@ -1,16 +1,16 @@
+import { PodIssue } from "@/components/common/pod-issue"
+import { QueryFeedback } from "@/components/common/feedback"
+import { useDashboardQuery } from "@/lib/dashboard-query"
 import { modeName } from "./service-exposure"
-import { PodLogs } from "./pod-logs"
+import { PodLogs } from "@/components/logs/pod-logs"
 import { CopyButton } from "@/components/operations/copy-button"
 import { sessionQuery } from "../auth/api"
 import { ServiceSettings } from "./service-settings"
 import { ReleaseControls } from "./release-controls"
 import { useQuery } from "@tanstack/react-query"
-import { ErrorState, LoadingState } from "@/components/common/feedback"
-import { runningRefreshMs } from "@/components/operations/api"
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { apiQuery } from "@/lib/api"
-import type { Release } from "./deployments"
+import { deploymentDetailsQuery, refreshInterval, type Release } from "./api"
 
 type Detail = Release & {
   access?: { url: string; port: number; workspace: boolean } | null
@@ -27,11 +27,6 @@ type Detail = Release & {
     pods: { name: string; phase: string; is_ready: boolean; reason: string | null; restarts: number }[]
     events: { time: string; object: string; type: string; reason: string; hint?: string | null }[]
   }
-}
-
-export function refreshInterval(query: { state: { data?: Release[] } }) {
-  return query.state.data?.some(r => r.operation === "Running" || r.health === "Progressing")
-    ? runningRefreshMs : 30_000
 }
 
 const date = (value?: string | null) => value ? new Date(value).toLocaleString() : "—"
@@ -78,7 +73,7 @@ export function DeploymentSheet({ release, close }: { release: Release; close: (
   const role = user?.roles?.[release.project]
   const permitted = user?.admin || role==="owner" || (role==="developer" && release.environment==="dev")
   const params = new URLSearchParams({ project: release.project, application: release.application })
-  const query = useQuery({ ...apiQuery<Detail[]>("/deployments?" + params), refetchInterval: refreshInterval })
+  const query = useDashboardQuery({ ...deploymentDetailsQuery<Detail>(params), refetchInterval: refreshInterval })
   const row = query.data?.find(r => r.application === release.application)
   const manage = row?.managed && (user?.admin || role==="owner")
   const live = row?.rollout
@@ -87,9 +82,8 @@ export function DeploymentSheet({ release, close }: { release: Release; close: (
     <SheetContent className="w-full gap-2 overflow-hidden p-4 sm:max-w-full sm:p-5 md:max-w-xl">
       <SheetTitle className="break-all pr-8">{release.service} · {release.environment}</SheetTitle>
       <SheetDescription>{release.namespace} · {release.application}</SheetDescription>
-      {query.isPending ? <LoadingState/> : query.isError ?
-        <ErrorState error={query.error} retry={()=>void query.refetch()}/> :
-        !row ? <p>This service is no longer listed. Refresh deployments to check the current state.</p> :
+      <QueryFeedback query={query} />
+      {query.data && (!row ? <p>This service is no longer listed. Refresh deployments to check the current state.</p> :
         <Tabs defaultValue="Overview" className="min-h-0 flex-1">
           <TabsList variant="line" aria-label="Deployment views" className="w-full shrink-0 flex-wrap justify-start border-b group-data-[orientation=horizontal]/tabs:h-auto">
             {["Overview","Events","Resources","Access","Details",...(permitted?["Deploy"]:[]),...(manage?["Settings"]:[])].map(tab =>
@@ -106,7 +100,7 @@ export function DeploymentSheet({ release, close }: { release: Release; close: (
                   <strong className="text-lg tabular-nums">{value} / {row.desired}</strong></div>)}
             </div> : <p>No matching Deployment reported.</p>}
             {[...row.conditions,...(live?.issues ?? [])].map((c,i)=><p key={i} className="text-destructive">{c}</p>)}
-            {problems.map(p=><p key={p.name} className="text-destructive">{p.reason} · {p.name}</p>)}
+            {problems.map(p=><div key={p.name} className="rounded-lg border p-3"><strong>{p.name}</strong><PodIssue reason={p.reason} /></div>)}
             <p className="text-xs text-muted-foreground">Updated {date(new Date(query.dataUpdatedAt).toISOString())}</p>
           </TabsContent>
           <TabsContent value="Events" className={content}>
@@ -127,7 +121,7 @@ export function DeploymentSheet({ release, close }: { release: Release; close: (
               <code>{p.name}</code>
               <PodLogs project={release.project} pod={p.name} production={release.environment==="prod"}/>
               <p>{p.phase} · {p.is_ready?"Ready":"Not ready"} · Restarts {p.restarts}</p>
-              {p.reason && <p className="text-destructive">{p.reason}</p>}
+              <PodIssue reason={p.reason} />
             </div>)}
           </TabsContent>
           <TabsContent value="Access" className={content}><ServiceAccess row={row}/></TabsContent>
@@ -150,7 +144,7 @@ export function DeploymentSheet({ release, close }: { release: Release; close: (
               {h.revision && <CopyButton text={h.revision} label="Copy revision"/>}
             </div>)}
           </TabsContent>
-        </Tabs>}
+        </Tabs>)}
     </SheetContent>
   </Sheet>
 }

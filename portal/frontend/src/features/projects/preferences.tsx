@@ -1,8 +1,9 @@
+import { useDashboardQuery } from "@/lib/dashboard-query"
 import { useEffect, useRef } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Star } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { apiQuery } from "@/lib/api"
+import { apiQuery, postApi } from "@/lib/api"
 import { sessionQuery, type PortalUser } from "../auth/api"
 
 export type ProjectInfo = {
@@ -19,23 +20,17 @@ export function roleFor(user: PortalUser | null | undefined, id: string) {
 
 export function usePreferences(enabled = true) {
   const user = useQuery(sessionQuery).data?.user
-  return useQuery({
+  return useDashboardQuery({
     ...apiQuery<Record<string, ProjectInfo>>("/me/projects"),
     queryKey: ["preferences", user?.id ?? ""],
     enabled: enabled && !!user,
     staleTime: 15000,
-    refetchInterval: 30000,
     retry: false,
   })
 }
 
 async function save(id: string, action: string) {
-  const result = await fetch("/api/v1/me/projects/" + encodeURIComponent(id), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action }),
-  })
-  if (!result.ok) throw new Error("Could not save preference.")
+  await postApi("/me/projects/" + encodeURIComponent(id), { action }, "Could not save preference.")
 }
 
 export function useVisit(id: string, user?: PortalUser | null) {

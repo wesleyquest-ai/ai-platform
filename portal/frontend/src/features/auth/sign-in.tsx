@@ -1,9 +1,16 @@
+import { useEffect } from "react"
+import { useQueryClient } from "@tanstack/react-query"
+import { sessionQuery } from "./api"
 import { Layers3 } from "lucide-react"
 import { useSearchParams } from "react-router"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 
 export function SignIn() {
+  const client = useQueryClient()
+  useEffect(() => {
+    client.removeQueries({ predicate: query => query.queryKey[0] !== sessionQuery.queryKey[0] })
+  }, [client])
   const [params] = useSearchParams()
   return (
     <main className="grid min-h-screen place-items-center p-4">

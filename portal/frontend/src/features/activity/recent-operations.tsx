@@ -1,15 +1,15 @@
-import { useQuery } from "@tanstack/react-query"
+import { EmptyState, QueryFeedback } from "@/components/common/feedback"
+import { useDashboardQuery } from "@/lib/dashboard-query"
 import { Link, useSearchParams } from "react-router"
 import { OperationSheet } from "@/components/operations/operation-sheet"
 import { operations } from "@/components/operations/api"
 import { StatusBadge } from "@/components/common/status-badge"
 import { Card, CardTitle } from "@/components/ui/card"
-import { ErrorState, LoadingState } from "@/components/common/feedback"
 
 export function RecentOperations({ project }: { project?: string }) {
   const [url] = useSearchParams()
   const params = project ? "project=" + encodeURIComponent(project) : "page=1"
-  const query = useQuery(operations(params))
+  const query = useDashboardQuery(operations(params))
   const items = query.data?.items.slice(0, 5)
   return (
     <Card className="min-w-0 gap-3 p-5 shadow-none">
@@ -19,9 +19,8 @@ export function RecentOperations({ project }: { project?: string }) {
           View all
         </Link>
       </div>
-      {query.isPending && <LoadingState />}
-      {query.isError && <ErrorState error={query.error} retry={() => void query.refetch()} />}
-      {items?.length === 0 && <p className="text-sm text-muted-foreground">No project changes recorded.</p>}
+      <QueryFeedback query={query} />
+      {items?.length === 0 && <EmptyState message="No project changes recorded." />}
       <div className="divide-y">
         {items?.map((o) => (
           <Link

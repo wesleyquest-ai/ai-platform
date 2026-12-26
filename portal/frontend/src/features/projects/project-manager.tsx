@@ -1,9 +1,12 @@
+import { dashboardRefreshMs, useDashboardQuery } from "@/lib/dashboard-query"
+import { projectsQuery, projectQuery } from "./api"
+import { productionQuery } from "./production"
 import { NodeCapacity } from "../infrastructure/node-capacity"
 import { DeleteProject } from "./deletions"
 import { cpuLabel, memoryLabel } from "@/lib/format-compute"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState, type FormEvent } from "react"
-import { ErrorState, LoadingState } from "@/components/common/feedback"
+import { ErrorState, LoadingState, QueryFeedback } from "@/components/common/feedback"
 import { Button } from "@/components/ui/button"
 import { Card, CardDescription, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -14,7 +17,7 @@ import { budget, poolQuery } from "../infrastructure/pool"
 import { CapacityPreview } from "../infrastructure/allocation"
 
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router"
-import { apiQuery } from "@/lib/api"
+import { apiQuery, postApi } from "@/lib/api"
 import { sessionQuery } from "../auth/api"
 import { ResourceEditor } from "./resource-editor"
 import { fields, type Field, parseQuota, presetFor, toInputs } from "./quota-input"
@@ -34,21 +37,9 @@ function validateId(id: string, options: Options) {
 }
 
 async function submit(change: Change): Promise<{ operation_id?:string; commit: string; url: string }> {
-  const response = await fetch("/api/v1/admin/projects", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change),
-  })
-  if (!response.ok) {
-    const body = await response.json().catch(() => null)
-    if (typeof body?.detail === "string") throw new Error(body.detail)
-    if (response.status === 422 && Array.isArray(body?.detail)) {
-      const issues = body.detail.map((issue: {loc?: unknown[]; msg?: string}) =>
-        [issue.loc?.slice(1).join("."), issue.msg].filter(Boolean).join(" · "))
-      if (issues.length) throw new Error(issues.join(" / "))
-    }
-    throw new Error(response.status >= 500
-      ? `Portal server error (HTTP ${response.status}). Check Activity and GitOps before retrying.`
-      : `Project request failed (HTTP ${response.status}).`)
-  }
+  const response = await postApi("/admin/projects", change, status => status >= 500
+    ? `Portal server error (HTTP ${status}). Check Activity and GitOps before retrying.`
+    : `Project request failed (HTTP ${status}).`)
   return response.json()
 }
 
@@ -82,10 +73,10 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
   const [review, setReview] = useState<Change | null>(null)
   const needsCapacity = mode === "create" || mode === "resources" || prodOnly
   const cluster = useQuery({
-    ...infrastructureQuery(false), enabled: needsCapacity, refetchInterval: 30_000,
+    ...infrastructureQuery(), enabled: needsCapacity, refetchInterval: dashboardRefreshMs,
   })
   const snapshot = !cluster.isError && cluster.data && "nodes" in cluster.data ? cluster.data : null
-  const reserve = useQuery({...poolQuery, enabled:needsCapacity, refetchInterval:30000})
+  const reserve = useQuery({...poolQuery, enabled:needsCapacity, refetchInterval:dashboardRefreshMs})
   const rows = budget(snapshot, reserve.isError ? undefined : reserve.data,
     Object.values({...options.holds,...options.projects}).filter(p => p.id !== selected))
   const unavailable = !rows
@@ -105,7 +96,7 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
   })
   const allocated = useQuery({
     ...apiQuery<Definition["development"]>(`/admin/projects/${selected}/allocated`),
-    enabled: mode === "resources" && options.enabled, refetchInterval: 30000, retry: false,
+    enabled: mode === "resources" && options.enabled, refetchInterval: dashboardRefreshMs, retry: false,
   })
   const reducing = mode === "resources" && Object.keys(fields).some(k => development[k as Field] < initial[k as Field])
   if (needsCapacity) {
@@ -169,8 +160,9 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
     </a>
     <Button variant="outline" onClick={() => {
       void client.invalidateQueries({queryKey:optionsQuery.queryKey})
-      void client.invalidateQueries({queryKey:["/projects"]})
-      void client.invalidateQueries({queryKey:["/projects/"+mutation.variables.id+"/production"]})
+      void client.invalidateQueries(projectsQuery)
+      void client.invalidateQueries(projectQuery(mutation.variables.id))
+      void client.invalidateQueries(productionQuery(mutation.variables.id))
       close()
     }}>Close</Button>
   </div>
@@ -320,15 +312,14 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
   </form>
 }
 
-export function ProjectManager({ close, editor }: { editor: Editor; close: () => void }) {
-  const query = useQuery({ ...optionsQuery, refetchOnMount: "always", refetchInterval: 30000 })
+function ProjectManager({ close, editor }: { editor: Editor; close: () => void }) {
+  const query = useDashboardQuery({ ...optionsQuery, refetchOnMount: "always" })
   return <Card className="p-5 shadow-none">
     <div>
       <CardTitle>{titles[editor.mode]} {editor.id && "· " + editor.id}</CardTitle>
       <CardDescription>Changes are committed directly to GitOps main. Argo CD applies them asynchronously.</CardDescription>
     </div>
-    {query.isPending && <LoadingState />}
-    {query.isError && <ErrorState error={query.error} retry={() => void query.refetch()} />}
+    <QueryFeedback query={query} />
     {query.data && <ProjectForm options={query.data} editor={editor} close={close} />}
     {query.isError && !query.data && <Button onClick={close}>Close</Button>}
   </Card>

@@ -1,3 +1,4 @@
+import { QueryFeedback } from "@/components/common/feedback"
 import { Choice, SearchField, ClearFilters } from "@/components/common/filters"
 import { MetricHelp } from "./metric-help"
 import { useUrlFilter } from "@/hooks/use-url-filter"
@@ -46,8 +47,8 @@ function ServiceDetail({row, dashboard}: {row: NamespaceMetrics; dashboard?: str
       {link && <a className="focus-ring inline-flex items-center gap-1 underline underline-offset-4" href={link.href} target="_blank" rel="noreferrer">
         Open in Grafana <ExternalLink size={14} /></a>}
     </div>
-    {history.isPending ? <p>Loading history…</p> : history.isError || !points ? <p>History unavailable</p> :
-      <UsageCharts range="1h" points={points} />}
+    <QueryFeedback query={history} />
+    {history.data && (points ? <UsageCharts range="1h" points={points} /> : <p>History unavailable</p>)}
     <div className="flex flex-wrap gap-x-5 gap-y-1 border-t pt-3">
       <strong>Limits</strong>
       {metrics.map(({key,title,format}) => {

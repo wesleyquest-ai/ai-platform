@@ -1,15 +1,15 @@
+import { QueryFeedback } from "@/components/common/feedback"
+import { useDashboardQuery } from "@/lib/dashboard-query"
 import { UsageCharts, type UsagePoint } from "@/components/charts/usage-charts"
 import { useState } from "react"
-import { useQuery } from "@tanstack/react-query"
 import { Card, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { LoadingState, ErrorState } from "@/components/common/feedback"
 import { apiQuery } from "@/lib/api"
 
 export function UsageHistory({ id, production = false }: { id?: string; production?: boolean }) {
   const [range, setRange] = useState("1h")
   const endpoint = id ? `/projects/${id}` : "/overview"
-  const query = useQuery({
+  const query = useDashboardQuery({
     ...apiQuery<UsagePoint[]>(`${endpoint}/history?window=${range}${production ? "&environment=prod" : ""}`),
     queryKey: id
       ? [production ? "production" : "development", id, "history", range]
@@ -26,8 +26,7 @@ export function UsageHistory({ id, production = false }: { id?: string; producti
             </h2>
           </CardTitle>
           <CardDescription>
-            {!id && "All nodes · Kubernetes containers · "}Gaps indicate missing samples · Refreshes every{" "}
-            {range === "1h" ? "minute" : "5 minutes"}
+            {!id && "All nodes · Kubernetes containers · "}Gaps indicate missing samples
           </CardDescription>
         </div>
         <div className="flex rounded-lg border p-0.5">
@@ -44,11 +43,8 @@ export function UsageHistory({ id, production = false }: { id?: string; producti
           ))}
         </div>
       </CardHeader>
-      {query.isPending ? (
-        <LoadingState />
-      ) : query.isError ? (
-        <ErrorState error={query.error} retry={() => void query.refetch()} />
-      ) : (
+      <QueryFeedback query={query} />
+      {query.data && (
         <>
           {query.data.some((p) => p.cpu == null || p.memory == null) && (
             <p role="status" className="rounded-md bg-muted px-3 py-2 text-xs">

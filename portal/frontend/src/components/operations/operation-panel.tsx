@@ -1,3 +1,5 @@
+import { postApi } from "@/lib/api"
+import { runningRefreshMs } from "@/lib/dashboard-query"
 import { useEffect, useState } from "react"
 import { Clock3 } from "lucide-react"
 import { Logs } from "./operation-logs"
@@ -8,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Button } from "@/components/ui/button"
 import { ErrorState, LoadingState } from "@/components/common/feedback"
 import { StatusBadge } from "@/components/common/status-badge"
-import { runningRefreshMs, elapsed, timeline } from "./api"
+import { elapsed, timeline } from "./api"
 export function OperationPanel({ id, service = false }: { id: string; service?: boolean }) {
   const [tab, setTab] = useState("overview")
   return <OperationContent service={service} key={id} id={id} tab={tab} onTabChange={setTab} />
@@ -37,10 +39,8 @@ function OperationContent({
   }, [client, service, status])
   const retry = useMutation({
     mutationFn: async (project: string) => {
-      const res = await fetch("/api/v1/admin/deletions/" + encodeURIComponent(project) + "/retry", {
-        method: "POST",
-      })
-      if (!res.ok) throw new Error("Unable to retry cleanup. Refresh Activity.")
+      await postApi("/admin/deletions/" + encodeURIComponent(project) + "/retry", undefined,
+        "Unable to retry cleanup. Refresh Activity.")
     },
     retry: false,
     onSuccess: () => client.invalidateQueries({ queryKey: ["operations"] }),

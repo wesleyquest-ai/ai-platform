@@ -1,5 +1,8 @@
+import { QueryFeedback } from "@/components/common/feedback"
+import { useDashboardQuery } from "@/lib/dashboard-query"
 import { Choice, choices, SearchField, ClearFilters } from "@/components/common/filters"
-import { mineQuery, Workspaces as ProjectWorkspaces } from "../projects/workspaces"
+import { mineQuery } from "./api"
+import { Workspaces as ProjectWorkspaces } from "./workspace-list"
 import { projectsQuery } from "../projects/api"
 import { useSearchParams } from "react-router"
 import { useQuery } from "@tanstack/react-query"
@@ -7,7 +10,7 @@ import type { ColumnDef } from "@tanstack/react-table"
 import { Terminal } from "lucide-react"
 import { Link } from "react-router"
 import { DataTable } from "@/components/common/data-table"
-import { ErrorState, LoadingState } from "@/components/common/feedback"
+import { Refresh } from "@/components/common/refresh"
 import { PageHeading } from "@/components/common/page-heading"
 import { StatusBadge } from "@/components/common/status-badge"
 import { apiQuery, type DemoList } from "@/lib/api"
@@ -33,33 +36,31 @@ const columns: ColumnDef<Workspace>[] = [
 ]
 
 export function Workspaces() {
-  const projects=useQuery(projectsQuery)
+  const projects=useDashboardQuery({ ...projectsQuery, refetchInterval: false })
   const query = useQuery({...workspacesQuery,enabled:!!projects.data?.demo})
-  if(projects.isError)return <ErrorState error={projects.error} retry={()=>void projects.refetch()}/>
-  if(!projects.data)return <LoadingState/>
-  if(!projects.data.demo)return <PersonalWorkspaces/>
+  if (!projects.data) return <QueryFeedback query={projects} />
+  if (!projects.data.demo) return <><QueryFeedback query={projects} /><PersonalWorkspaces /></>
   return <>
     <PageHeading title="Workspaces" description="Browse development environments and their current status." />
-    {query.isPending && <LoadingState />}
-    {query.isError && <ErrorState error={query.error} retry={() => void query.refetch()} />}
+    <QueryFeedback query={query} />
     {query.data && <DataTable data={query.data.items} columns={columns} noun="workspaces" />}
   </>
 }
 
 function PersonalWorkspaces() {
-  const query=useQuery({...mineQuery,refetchInterval:15000})
+  const query=useDashboardQuery(mineQuery)
   const [params,setParams]=useSearchParams()
   const project=params.get("project")??""
   const state=params.get("state")??""
   const search=params.get("q")??""
   function filter(key:string,value:string) {
     const next=new URLSearchParams(params)
+    if (key === "project") next.delete("create")
     if(value) next.set(key,value)
     else next.delete(key)
     setParams(next,{replace:true})
   }
-  if(query.isPending)return <LoadingState/>
-  if(query.isError)return <ErrorState error={query.error} retry={()=>void query.refetch()}/>
+  if (!query.data) return <QueryFeedback query={query} />
   const entries=Object.entries(query.data.projects)
   const filtered = !!state || !!search.trim()
   const visible = entries.filter(([key])=>!project || project===key).map(([key,inv])=>{
@@ -68,7 +69,8 @@ function PersonalWorkspaces() {
   }).filter(([,inv])=>!filtered || !inv || inv.items.length)
   const count = visible.reduce((n,[,inv])=>n+(inv?.items.length??0),0)
   return <>
-    <PageHeading title="Workspaces" description="Your personal development environments" demo={false}/>
+    <PageHeading title="Workspaces" description="Your personal development environments" demo={false} action={<Refresh updated={query.dataUpdatedAt} />}/>
+    <QueryFeedback query={query} />
     {!query.data.enabled ? <p>Workspaces are disabled.</p> : !entries.length ?
       <p>Workspace access requires the developer or owner role.</p> : <>
       <div className="flex flex-wrap gap-2">
@@ -83,7 +85,7 @@ function PersonalWorkspaces() {
         !visible.length ? "No matching workspaces." : count+" workspace"+(count===1?"":"s")}</p>
       {visible.map(([key,inv])=>{
         if(!inv)return <p key={key} role="alert">{key} · Workspaces unavailable</p>
-        return <ProjectWorkspaces key={key} project={key} filtered={!!state || !!search} inventory={inv} refresh={()=>void query.refetch()}/>
+        return <ProjectWorkspaces key={key} project={key} inventory={inv} refresh={()=>void query.refetch()}/>
       })}
     </>}
   </>

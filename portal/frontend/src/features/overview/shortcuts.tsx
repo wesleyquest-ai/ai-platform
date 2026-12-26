@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query"
+import { QueryFeedback } from "@/components/common/feedback"
+import { useDashboardQuery } from "@/lib/dashboard-query"
 import { Link } from "react-router"
 import { History, Star } from "lucide-react"
 import { Card, CardTitle } from "@/components/ui/card"
@@ -42,8 +43,8 @@ export function Shortcuts({ projects }: { projects: ProjectDirectory }) {
 }
 
 export function ServiceSummary() {
-  const query = useQuery({ ...infrastructureQuery(false), refetchInterval: 30000 })
-  const rows = query.data?.status === "live" && "nodes" in query.data ? platformRows(query.data) : []
+  const query = useDashboardQuery(infrastructureQuery())
+  const rows = query.data?.status === "live" ? platformRows(query.data) : []
   return (
     <Card className="gap-3 p-5 shadow-none">
       <div className="flex items-center justify-between gap-2">
@@ -52,10 +53,11 @@ export function ServiceSummary() {
           View all
         </Link>
       </div>
-      <p className="text-xs text-muted-foreground">{query.data?.status==="live" && "nodes" in query.data && query.data.running_pods!=null && <strong className="text-foreground">{query.data.running_pods} running pods across the cluster · </strong>}Readiness by namespace</p>
-      {!rows.length && (
+      <p className="text-xs text-muted-foreground">{query.data?.status==="live" && query.data.running_pods!=null && <strong className="text-foreground">{query.data.running_pods} running pods across the cluster · </strong>}Readiness by namespace</p>
+      <QueryFeedback query={query} />
+      {query.data && !rows.length && (
         <p className="text-sm text-muted-foreground">
-          {query.isPending ? "Loading…" : "Service metrics unavailable."}
+          Service metrics unavailable.
         </p>
       )}
       <div className="divide-y">

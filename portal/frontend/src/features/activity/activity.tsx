@@ -1,14 +1,14 @@
+import { EmptyState, LoadingState, QueryFeedback } from "@/components/common/feedback"
+import { useDashboardQuery } from "@/lib/dashboard-query"
 import { Choice, SearchField, ClearFilters } from "@/components/common/filters"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { Navigate, useSearchParams } from "react-router"
 import { X } from "lucide-react"
 import { sessionQuery } from "../auth/api"
 import { PageHeading } from "@/components/common/page-heading"
 import { Refresh } from "@/components/common/refresh"
-import { ErrorState, LoadingState } from "@/components/common/feedback"
 import { StatusBadge } from "@/components/common/status-badge"
 import { Button } from "@/components/ui/button"
-
 import { operations, elapsed } from "@/components/operations/api"
 import { OperationSheet } from "@/components/operations/operation-sheet"
 import { OperationPanel } from "@/components/operations/operation-panel"
@@ -29,7 +29,6 @@ const statuses = [
 const columns =
   "grid grid-cols-[minmax(0,1fr)_7rem] @sm/list:grid-cols-[minmax(0,1fr)_7rem_5rem] @3xl/list:grid-cols-[minmax(0,1.3fr)_7rem_minmax(0,1fr)_10rem_5rem] items-center gap-2 px-4"
 function History() {
-  const client = useQueryClient()
   const [url, setParams] = useSearchParams()
   const id = url.get("operation")
   const inline = useMediaQuery("(min-width: 1100px)")
@@ -44,7 +43,7 @@ function History() {
   if (project) params.set("project", project)
   if (kind) params.set("kind", kind)
   if (hours) params.set("hours", hours)
-  const query = useQuery(operations(params.toString()))
+  const query = useDashboardQuery(operations(params.toString()))
   function change(key: string, value: string) {
     const next = new URLSearchParams(url)
     if (value) next.set(key, value)
@@ -63,11 +62,7 @@ function History() {
         description="Project changes and cluster verification"
         demo={false}
         action={
-          <Refresh
-            updated={query.dataUpdatedAt}
-            busy={query.isFetching}
-            refresh={() => void client.invalidateQueries({ queryKey: ["operations"] })}
-          />
+          <Refresh updated={query.dataUpdatedAt} />
         }
       />
       <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by status">
@@ -119,9 +114,8 @@ function History() {
             <span className="hidden text-right @sm/list:block">Duration</span>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-            {query.isPending && <LoadingState />}
-            {query.isError && <ErrorState error={query.error} retry={() => void query.refetch()} />}
-            {query.data?.items.length === 0 && <p className="p-6">No matching operations.</p>}
+            <QueryFeedback query={query} />
+            {query.data?.items.length === 0 && <EmptyState message="No matching operations." />}
             {query.data?.items.map((o) => {
               const duration = elapsed(
                 o.started_at,

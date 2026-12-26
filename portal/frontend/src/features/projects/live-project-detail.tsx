@@ -1,9 +1,11 @@
+import { useDashboardQuery } from "@/lib/dashboard-query"
 import { Choice, environments } from "@/components/common/filters"
 import { EnvironmentCard, productionQuery } from "./production"
-import { Workspaces, WorkspaceSummary } from "./workspaces"
-import { RecentDeployments, Deployments, deploymentQuery } from "./deployments"
+import { Workspaces, WorkspaceSummary } from "../workspaces/workspace-list"
+import { RecentDeployments } from "../deployments/recent-deployments"
+import { Deployments } from "../deployments/deployments"
 import { Inventory, Pods } from "./development-resources"
-import { ErrorState, LoadingState } from "@/components/common/feedback"
+import { QueryFeedback } from "@/components/common/feedback"
 import { hasWorkspaceRole } from "@/config/navigation"
 import { QuotaMeter,quantity, quotaLabel } from "./quota-meter"
 import { Favorite, usePreferences, useVisit, roleFor } from "./preferences"
@@ -15,23 +17,22 @@ import { sessionQuery } from "../auth/api"
 import { Navigate, Link, useLocation, useNavigate, useSearchParams } from "react-router"
 import { Refresh } from "@/components/common/refresh"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { Badge } from "@/components/ui/badge"
 import { PageHeading } from "@/components/common/page-heading"
 import { Card, CardDescription, CardTitle } from "@/components/ui/card"
 import type { KubernetesProjectDetail } from "./api"
 import { ProjectUsage } from "./project-usage"
 
-export function LiveProjectDetail({ data, updated, busy, refresh }: {
-  data: KubernetesProjectDetail; updated: number; busy: boolean; refresh: () => void
+export function LiveProjectDetail({ data, updated }: {
+  data: KubernetesProjectDetail; updated: number
 }) {
   const navigate = useNavigate()
-  const client = useQueryClient()
   const [, , , section, child] = useLocation().pathname.split("/")
   const tab = section || "overview"
   const [params,setParams] = useSearchParams()
   const prod = params.get("env")==="prod"
-  const production=useQuery({...productionQuery(data.id),enabled:tab==="overview" || tab==="deployments" || (tab==="resources" && prod),refetchInterval:30000})
+  const production=useDashboardQuery({...productionQuery(data.id),enabled:tab==="overview" || tab==="deployments" || (tab==="resources" && prod)})
   const base = "/projects/" + encodeURIComponent(data.id)
   const session = useQuery(sessionQuery)
   const user=session.data?.user
@@ -55,22 +56,14 @@ export function LiveProjectDetail({ data, updated, busy, refresh }: {
   return <>
     <PageHeading title={data.name ?? data.id} description={data.name ? data.id + " · Project environments and resources" : "Project environments and resources"}
       demo={false}
-      action={<><Favorite id={data.id} info={info}/><Refresh updated={updated} busy={busy || production.isFetching} refresh={() => {
-        refresh()
-        void client.invalidateQueries({queryKey:["/projects/"+data.id+"/workspaces"]})
-        void client.invalidateQueries(productionQuery(data.id))
-        void client.invalidateQueries({queryKey:["production",data.id]})
-        void client.invalidateQueries({queryKey:["/projects/"+data.id+"/usage?environment=prod"]})
-        if (tab === "deployments" || tab==="overview") void client.invalidateQueries(deploymentQuery(data.id))
-        if (tab === "overview") { void prefs.refetch() }
-      }} /></>} />
+      action={<><Favorite id={data.id} info={info}/><Refresh updated={updated} /></>} />
     <Tabs value={tab} className="min-w-0 gap-4"
       onValueChange={next => {
         const env = params.get("env")
         const keep = ["deployments","resources"].includes(next) && (env==="dev" || env==="prod")
         navigate(next === "overview" ? base : base + "/" + next + (keep?"?env="+env:""))
       }}>
-      <TabsList variant="line" aria-label="Project sections" className="max-w-full justify-start overflow-x-auto [&_button]:flex-none">
+      <TabsList variant="line" aria-label="Project sections" className="max-w-full flex-wrap justify-start gap-y-2 group-data-[orientation=horizontal]/tabs:h-auto [&_button]:h-9 [&_button]:flex-none">
         <TabsTrigger value="overview">Overview</TabsTrigger>
         {canWork && <TabsTrigger value="workspaces">Workspaces</TabsTrigger>}
         <TabsTrigger value="deployments">Deployments</TabsTrigger>
@@ -91,9 +84,8 @@ export function LiveProjectDetail({ data, updated, busy, refresh }: {
           </dl>
         </Card>
         <EnvironmentCard id={data.id} data={data} admin={!!admin}/>
-        {production.isError ? <ErrorState error={production.error} retry={()=>void production.refetch()}/> :
-          !production.data ? <LoadingState/> :
-          <EnvironmentCard id={data.id} production admin={!!admin} data={production.data.configured ? {
+        <QueryFeedback query={production} />
+        {production.data && <EnvironmentCard id={data.id} production admin={!!admin} data={production.data.configured ? {
             namespace:production.data.namespace,quotas:production.data.quotas,
             status:production.data.state==="Active" ? production.data.status : production.data.state
           }:null}/>}
@@ -103,6 +95,7 @@ export function LiveProjectDetail({ data, updated, busy, refresh }: {
       </TabsContent>
       {canWork && <TabsContent value="workspaces"><Development data={data}/></TabsContent>}
       <TabsContent value="deployments" className="grid min-w-0 gap-4">
+        {production.error && <QueryFeedback query={production} />}
         {prod && production.data?.configured===false && <EnvironmentCard id={data.id} production data={null} admin={!!admin}/>}
         <Deployments project={data.id} canRegister={!!manager} production={!!production.data?.configured}/>
       </TabsContent>
@@ -111,9 +104,8 @@ export function LiveProjectDetail({ data, updated, busy, refresh }: {
           <Choice label="Environment" options={environments} value={prod?"prod":"dev"} onChange={env=>setParams({env})}/>
           <span className="text-sm text-muted-foreground">{prod?production.data?.configured && production.data.namespace:data.namespace}</span>
         </div>
-        {!prod ? <Resources key="dev" data={data}/> : production.isError ?
-          <ErrorState error={production.error} retry={()=>void production.refetch()}/> :
-          !production.data ? <LoadingState/> : !production.data.configured ?
+        {prod && <QueryFeedback query={production} />}
+        {!prod ? <Resources key="dev" data={data}/> : !production.data ? null : !production.data.configured ?
           <EnvironmentCard id={data.id} production data={null} admin={!!admin}/> : !production.data.pods || !production.data.quotas ?
           <p role="status">Production resources unavailable.</p> :
           <Resources key="prod" production data={{id:data.id, demo:false, namespace:production.data.namespace,

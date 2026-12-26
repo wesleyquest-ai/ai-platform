@@ -1,3 +1,4 @@
+import { dashboardRefreshMs } from "@/lib/dashboard-query"
 import { useQuery } from "@tanstack/react-query"
 import { apiQuery } from "@/lib/api"
 import { StatusBadge } from "@/components/common/status-badge"
@@ -9,7 +10,7 @@ export function ProjectState({id, expected, operation}: {
 }) {
   const query = useQuery({
     ...apiQuery<Observation>(`/admin/projects/${encodeURIComponent(id)}/state`),
-    refetchInterval: operation ? 10000 : 30000, retry: false,
+    refetchInterval: operation ? 10000 : dashboardRefreshMs, retry: false,
   })
   const current = query.data?.definition
   const pending = expected && (

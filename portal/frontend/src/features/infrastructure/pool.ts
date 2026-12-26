@@ -42,3 +42,11 @@ export function budget(data: InfrastructureSnapshot | null, reserve: Reserve | u
   })
 }
 export type Budget = NonNullable<ReturnType<typeof budget>>
+
+type Key = "cpu_cores" | "memory_bytes"
+export function nodeRemaining(node: InfrastructureNode, key: Key) {
+  const total = node.allocatable[key]
+  const requested = node.requests?.[key]
+  if (total == null || requested == null || !eligible(node)) return null
+  return Math.max(0, total - requested)
+}
