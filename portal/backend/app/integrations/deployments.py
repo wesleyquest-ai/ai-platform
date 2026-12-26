@@ -105,4 +105,8 @@ def read(settings, allowed):
                 ):
                     row["ready"] = deployment.status.ready_replicas or 0
                     row["desired"] = deployment.spec.replicas
+                    containers = deployment.spec.template.spec.containers
+                    images = list(dict.fromkeys(c.image for c in containers if c.image))
+                    if images:
+                        row["images"] = images
         return sorted(rows, key=lambda row: row["application"])

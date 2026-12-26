@@ -22,6 +22,11 @@ const control = "h-9 rounded-md border bg-background px-3 text-sm"
 const attention = (r: Release) => r.sync !== "Synced" || ["Failed","Error"].includes(r.operation ?? "") ||
   !["Healthy","Progressing"].includes(r.health)
 
+function imageVersion(image: string) {
+  const name = image.split("/").pop() ?? image
+  return name.replace(/@sha256:([a-f0-9]{12})[a-f0-9]{52}$/, "@$1")
+}
+
 export function Deployments({project,environment}: {project?: string;environment?:"dev"|"prod"}) {
   const query = useQuery({...deploymentQuery(project), refetchInterval: 30_000})
   const [params, setParams] = useSearchParams()
@@ -37,7 +42,7 @@ export function Deployments({project,environment}: {project?: string;environment
   const filter = params.get("status") ?? ""
   const selected = project ?? params.get("project")
   const scoped = rows.filter(r => (!selected || r.project === selected) &&
-    [r.project,r.service,r.environment,...r.images].join(" ").toLowerCase().includes(search.toLowerCase()))
+    [r.project,r.service,r.environment,...r.images,...r.history.map(h=>h.revision)].join(" ").toLowerCase().includes(search.toLowerCase()))
   const groups = [
     {label:"All", value:"", count:scoped.length},
     {label:"Healthy", value:"Healthy", count:scoped.filter(r => r.health==="Healthy").length},
@@ -59,7 +64,7 @@ export function Deployments({project,environment}: {project?: string;environment
         </div>
         <div className="flex flex-wrap gap-2">
           <input className={control+" min-w-0 flex-1"} type="search" aria-label="Search deployments"
-            placeholder="Search services, projects or images" value={search} onChange={e=>update("q",e.target.value)}/>
+            placeholder="Search services, projects, images or revisions" value={search} onChange={e=>update("q",e.target.value)}/>
           {!project && <select className={control} aria-label="Project" value={selected ?? ""} onChange={e=>update("project",e.target.value)}>
             <option value="">All projects</option>
             {[...new Set(rows.map(r=>r.project))].sort().map(id=><option key={id}>{id}</option>)}
@@ -68,7 +73,7 @@ export function Deployments({project,environment}: {project?: string;environment
         {!visible.length ? <p role="status" className="py-10 text-center text-sm text-muted-foreground">
           {rows.length ? "No deployments match these filters." : "No service deployments registered yet."}</p> :
           <Table>
-            <TableHeader><TableRow>{["Service","Environment","Image","Sync","Health","Ready pods","Last deployment"].map(h=>
+            <TableHeader><TableRow>{["Service","Environment","Image","Deployed GitOps","Sync","Health","Ready pods","Last deployment"].map(h=>
               <TableHead key={h}>{h}</TableHead>)}</TableRow></TableHeader>
             <TableBody>{visible.map(r=><TableRow key={r.application} data-state={detail===r?"selected":undefined}>
               <TableCell><button className="focus-ring font-medium underline underline-offset-4" aria-expanded={detail===r}
@@ -76,7 +81,9 @@ export function Deployments({project,environment}: {project?: string;environment
                 {!project && <Link className="block text-xs text-muted-foreground hover:underline"
                   to={"/projects/"+r.project+(r.environment==="prod"?"/production":"/development/deployments")}>{r.project}</Link>}</TableCell>
               <TableCell>{r.environment}</TableCell>
-              <TableCell className="max-w-56 truncate" title={r.images.join(", ")}>{r.images[0]?.split("/").pop() ?? "—"}</TableCell>
+              <TableCell className="max-w-56 truncate" title={r.images.join(", ")}>{r.images[0] ? imageVersion(r.images[0]) : "—"}
+                {r.images.length>1 && <span> +{r.images.length-1}</span>}</TableCell>
+              <TableCell><code title={r.history[0]?.revision ?? undefined}>{r.history[0]?.revision?.slice(0,8) || "—"}</code></TableCell>
               <TableCell><Badge variant={r.sync==="Synced"?"secondary":"outline"}>{r.sync}</Badge></TableCell>
               <TableCell className={r.health==="Healthy"?"text-emerald-700 dark:text-emerald-400":r.health==="Degraded"?"text-destructive":""}>
                 {r.health}{["Failed","Error"].includes(r.operation ?? "") && <div className="text-destructive">Sync {r.operation}</div>}</TableCell>
@@ -86,13 +93,15 @@ export function Deployments({project,environment}: {project?: string;environment
           </Table>}
         {detail && <section className="space-y-2 border-t pt-4 text-sm [overflow-wrap:anywhere]">
           <h2 className="font-semibold">{detail.application} · {detail.namespace}</h2>
-          <p>Compared Git revision · <code>{detail.revision ?? "—"}</code></p>
+          <p>Compared GitOps revision · <code>{detail.revision ?? "—"}</code></p>
           <p>Last operation · {detail.operation ?? "—"}</p>
           {detail.conditions.map((c,i)=><p key={i} className="text-destructive">{c}</p>)}
+          <h3 className="pt-2 font-medium">Container images</h3>
+          {!detail.images.length && <p>No image reported.</p>}
           {detail.images.map(image=><code key={image} className="block">{image}</code>)}
-          <h3 className="pt-2 font-medium">Recent Argo CD deployments</h3>
+          <h3 className="pt-2 font-medium">Recent deployments · GitOps revisions</h3>
           {!detail.history.length && <p>No history available.</p>}
-          {detail.history.map((h,i)=><p key={i}>{h.deployed ? new Date(h.deployed).toLocaleString():"—"} · <code>{h.revision}</code></p>)}
+          {detail.history.map((h,i)=><p key={i}>{h.deployed ? new Date(h.deployed).toLocaleString():"—"} · <code>{h.revision ?? "—"}</code></p>)}
         </section>}
       </Card>}
   </>

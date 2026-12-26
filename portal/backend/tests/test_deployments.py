@@ -75,9 +75,14 @@ def test_paging_and_counts(monkeypatch):
     dep.metadata.labels = {"app.kubernetes.io/name": "api"}
     dep.status.ready_replicas = 2
     dep.spec.replicas = 3
+    image = "example.org/api@sha256:" + "a" * 64
+    dep.spec.template.spec.containers = [
+        SimpleNamespace(image=value) for value in (image, "example.org/sidecar:v1", image)
+    ]
     monkeypatch.setattr(deployments, "_pages", lambda _, ns: [dep] if ns == "project-a-dev" else [])
     settings = SimpleNamespace(gitops_web_url=None, kubernetes_mode="in-cluster", kubeconfig=None)
     (row,) = deployments.read(settings, {"project-a"})
+    assert row["images"] == [image, "example.org/sidecar:v1"]
     assert (row["ready"], row["desired"]) == (2, 3)
     assert argo.list_namespaced_custom_object.call_args.kwargs["_continue"] == "next"
     with pytest.raises(HTTPException):
