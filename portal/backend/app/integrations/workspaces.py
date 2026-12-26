@@ -93,6 +93,22 @@ def check_policies(policies, expected_egress=None):
         raise HTTPException(409, "Review service gateway isolation before starting.")
     local = rules.get("allow-same-namespace-ingress", {})
     excluded = {"matchExpressions": [{"key": APP, "operator": "NotIn", "values": [NAME]}]}
+    # During rollout a namespace can still have the previous policy set.
+    deny = rules.pop("default-deny", None)
+    if deny is not None and (
+        deny.get("podSelector") != {}
+        or set(deny.get("policyTypes", [])) != {"Ingress", "Egress"}
+        or deny.get("ingress")
+        or deny.get("egress")
+    ):
+        raise HTTPException(409, "Review namespace isolation before starting.")
+    outbound = rules.pop("service-egress", None)
+    if outbound is not None and (
+        outbound.get("podSelector") != excluded
+        or outbound.get("policyTypes") != ["Egress"]
+        or outbound.get("ingress")
+    ):
+        raise HTTPException(409, "Review service egress isolation before starting.")
     portal = {
         "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "portal-dev"}},
         "podSelector": {"matchLabels": {APP: "portal-backend"}},

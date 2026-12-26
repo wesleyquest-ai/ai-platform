@@ -418,6 +418,26 @@ def test_workspace_egress_must_match_site():
         "spec": {"podSelector": selector, "policyTypes": ["Egress"], "egress": grant},
     }
     w.check_policies(baseline)
+    deny = {"podSelector": {}, "policyTypes": ["Ingress", "Egress"]}
+    outbound = {
+        "podSelector": baseline[1]["spec"]["podSelector"],
+        "policyTypes": ["Egress"],
+        "egress": grant,
+    }
+    for name, spec, unsafe in [
+        ("default-deny", deny, dict(deny, egress=[{}])),
+        ("default-deny", deny, dict(deny, ingress=[{}])),
+        ("service-egress", outbound, dict(outbound, podSelector={})),
+    ]:
+        with pytest.raises(HTTPException):
+            w.check_policies([*baseline, {"metadata": {"name": name}, "spec": unsafe}])
+    baseline.extend(
+        [
+            {"metadata": {"name": "default-deny"}, "spec": deny},
+            {"metadata": {"name": "service-egress"}, "spec": outbound},
+        ]
+    )
+    w.check_policies(baseline)
     local = [*grant, w.SERVICE_EGRESS]
     egress = {"metadata": policy["metadata"], "spec": dict(policy["spec"], egress=local)}
     ingress = {"metadata": {"name": "workspace-service-ingress"}, "spec": w.SERVICE_INGRESS}
