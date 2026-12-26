@@ -63,7 +63,7 @@ class GitLab:
     def _read(self, paths):
         self.git("init", "--bare", "--quiet")
         self.git("fetch", "--no-tags", "--depth=1", self.url + ".git", "refs/heads/main")
-        head = self.git("rev-parse", "FETCH_HEAD").strip()
+        self.head = head = self.git("rev-parse", "FETCH_HEAD").strip()
         files = dict.fromkeys(paths)
         for line in self.git("ls-tree", "-l", head, "--", *paths).splitlines():
             meta, path = line.split("\t", 1)
@@ -72,6 +72,20 @@ class GitLab:
                 raise HTTPException(409, "Unexpected GitLab file type or size.")
             files[path] = self.git("cat-file", "blob", oid)
         return head, files
+
+    async def tree_files(self, revision):
+        return await asyncio.to_thread(self._tree_files, revision)
+
+    def _tree_files(self, revision):
+        if revision != self.head:
+            self.git("fetch", "--no-tags", "--depth=1", self.url + ".git", revision)
+        entries = {}
+        for line in self.git("ls-tree", "-rz", revision).split("\0"):
+            if line:
+                meta, path = line.split("\t", 1)
+                mode, _, oid = meta.split()
+                entries[path] = (mode, oid)
+        return entries
 
     async def write(self, head, updates, headline, body):
         with request("GIT", "/gitlab/write") as call:

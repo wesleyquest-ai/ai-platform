@@ -191,6 +191,22 @@ class GitHub:
         self.client = client
         self.repository = repository
 
+    async def _tree(self, revision, get):
+        root = (await get(f"git/commits/{revision}"))["tree"]["sha"]
+        tree = await get(f"git/trees/{root}", params={"recursive": "1"})
+        if tree["truncated"]:
+            raise conflict()
+        return {item["path"]: item for item in tree["tree"]}
+
+    async def tree_files(self, revision):
+        async def get(path, **kwargs):
+            return (await self.client.get(path, **kwargs)).raise_for_status().json()
+
+        entries = self.entries if revision == self.head else await self._tree(revision, get)
+        return {
+            path: (item["mode"], item["sha"]) for path, item in entries.items() if item["type"] != "tree"
+        }
+
     async def read(self, paths):
         # Reuse a single connection and allow only one reconnect per snapshot.
         retried = False
@@ -209,11 +225,8 @@ class GitHub:
             return response.raise_for_status().json()
 
         head = (await get("git/ref/heads/main"))["object"]["sha"]
-        root = (await get(f"git/commits/{head}"))["tree"]["sha"]
-        tree = await get(f"git/trees/{root}", params={"recursive": "1"})
-        if tree["truncated"]:
-            raise conflict()
-        entries = {item["path"]: item for item in tree["tree"]}
+        self.head = head
+        self.entries = entries = await self._tree(head, get)
 
         async def read(path):
             item = entries.get(path)

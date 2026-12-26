@@ -105,6 +105,37 @@ def overlay(text, namespace, name):
         ) from exc
 
 
+def local_layout(text, base):
+    """Only relax revision equality for the self-contained service template."""
+    try:
+        overlay_doc = yaml.safe_load(text)
+        base_doc = yaml.safe_load(base or "")
+        common = {"apiVersion", "kind", "resources", "labels"}
+        return (
+            isinstance(base_doc, dict)
+            and base_doc.get("kind") == "Kustomization"
+            and set(base_doc) <= common
+            and base_doc.get("resources") == ["deployment.yaml", "service.yaml"]
+            and set(overlay_doc) <= common | {"namespace", "images", "replicas"}
+            and overlay_doc.get("resources") == ["../../base"]
+        )
+    except yaml.YAMLError:
+        return False
+
+
+def release_inputs(files, service):
+    # Allow changes only inside other applications. Keep shared files, policies
+    # and the whole target (including base and both overlays) in the comparison.
+    inputs = {}
+    for path, entry in files.items():
+        other_app = path == "apps/portal/overlays/development/kustomization.yaml" or re.match(
+            r"apps/project-[a-z0-9-]+/[a-z][a-z0-9-]*/(?:base|overlays)/", path
+        )
+        if path.startswith(service + "/") or not other_app:
+            inputs[path] = entry
+    return inputs
+
+
 @asynccontextmanager
 async def upstream():
     try:
@@ -193,18 +224,49 @@ async def release(ctx, user, project, env, name, change=None):
             s.gitops_write_token,
             s.gitops_web_url if s.gitops_provider == "gitlab" else None,
         ) as writer:
-            head, files = await writer.read([path])
+            service = f"apps/{project}/{name}"
+            base = service + "/base/kustomization.yaml"
+            head, files = await writer.read([path, base])
             text = files[path]
             repo, current = overlay(text, f"{project}-{env}", name)
             current_image = repo + "@" + current
+            compared = {head: True}
+            inputs = None
+
+            async def matches(revision):
+                nonlocal inputs
+                if not revision or not re.fullmatch(SHA, revision):
+                    return False
+                if revision not in compared:
+                    if not local_layout(text, files.get(base)):
+                        return False
+                    if inputs is None:
+                        current_files = await writer.tree_files(head)
+                        if any(
+                            current_files.get(file, (None,))[0] != "100644"
+                            for file in (
+                                service + "/base/deployment.yaml",
+                                service + "/base/service.yaml",
+                                base,
+                                path,
+                            )
+                        ):
+                            return False
+                        inputs = release_inputs(current_files, service)
+                    compared[revision] = inputs == release_inputs(
+                        await writer.tree_files(revision), service
+                    )
+                return compared[revision]
+
             last = records[0] if records else None
             retry = bool(
                 not auto
                 and last
                 and last["target_image"] == current_image
-                and head == last["revision"]
                 and (not last["submitted"] or row["operation"] in ("Failed", "Error"))
                 and row["sync"] != "Synced"
+                and not row["busy"]
+                and await matches(last["revision"])
             )
             if not change:
                 return dict(
@@ -214,25 +276,26 @@ async def release(ctx, user, project, env, name, change=None):
                     current=current,
                     history=records,
                     busy=row["busy"],
-                    retry=retry and not row["busy"],
+                    retry=retry,
                     configured=auto or bool(s.argocd_url and s.argocd_token),
                 )
-            if change.head != head or change.uid != uid or change.current != current:
+            if change.uid != uid or change.current != current or not await matches(change.head):
                 raise gitops.conflict()
             if env == "prod" and change.confirmation != app:
                 raise HTTPException(400, "Confirm the production application name.")
             target = repo + "@" + change.target
             if change.action == "retry":
-                if not retry or target != current_image or head != last["revision"]:
+                if not retry or target != current_image:
                     raise HTTPException(409, "Inspect the recorded revision in Argo CD before syncing.")
-                revision = head
+                revision = last["revision"]
                 await sync(s, app, scope, expected_uid=uid)
             else:
                 if target == current_image:
                     raise HTTPException(409, "This digest is already selected.")
-                if row["revision"] != head:
+                if not await matches(row["revision"]):
                     raise HTTPException(
-                        409, "Wait for Argo CD to compare the latest main revision and refresh."
+                        409,
+                        "Check deployment files and refresh the application in Argo CD.",
                     )
                 if row["sync"] != "Synced" or (
                     row["health"] == "Progressing" and change.action != "rollback"

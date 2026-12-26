@@ -52,6 +52,8 @@ async def test_gitlab_fast_forward(tmp_path, anyio_backend):
     c = session("c")
     head, files = await c.read(["projects/a.yaml", "pool"])
     assert files == {"projects/a.yaml": "hello\n", "pool": "data"}
+    assert set(await c.tree_files(head)) == {"projects/a.yaml", "pool"}
+    assert await c.tree_files(first) == {}
     await c.write(head, {"projects/a.yaml": None, "pool": "updated"}, "delete", "actor")
     _, files = await session("d").read(["projects/a.yaml", "pool"])
     assert files == {"projects/a.yaml": None, "pool": "updated"}

@@ -24,12 +24,40 @@ SECOND = "sha256:" + "2" * 64
 FILE = f"""apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: project-lab-prod
+resources: [../../base]
 images:
 - name: demo-api
   newName: registry.test/team/demo-api
   digest: {FIRST}
 """
 PATH = "apps/project-lab/demo-api/overlays/production/kustomization.yaml"
+
+
+BASE = "apps/project-lab/demo-api/base/"
+BASE_YAML = "kind: Kustomization\nresources: [deployment.yaml, service.yaml]\n"
+
+
+def test_shared_inputs_and_other_services():
+    files = {
+        path: ("100644", "oid")
+        for path in (
+            PATH,
+            BASE + "service.yaml",
+            "projects/base/policies/a.yaml",
+            "apps/common/file",
+            "apps/portal/overlays/development/projects.json",
+        )
+    }
+    other = [
+        "apps/portal/overlays/development/kustomization.yaml",
+        "apps/project-lab/demo-api-2/base/deployment.yaml",
+        "apps/project-other/demo-api/overlays/production/kustomization.yaml",
+    ]
+    assert releases.release_inputs(files | dict.fromkeys(other), "apps/project-lab/demo-api") == files
+    assert releases.local_layout(FILE, BASE_YAML)
+    assert not releases.local_layout(FILE + "components: [../../../external]", BASE_YAML)
+    assert not releases.local_layout(FILE, BASE_YAML.replace("service.yaml", "../../shared"))
+    assert not releases.local_layout(FILE, None)
 
 
 def context():
@@ -201,10 +229,37 @@ def test_manual_deploy_rollback_and_retry(monkeypatch):
             assert git.write.await_count == 1
             state["busy"] = False
             assert not (await submit())["busy"]
+            # The portal updated main after review and after Argo compared demo-api.
+            old_tree = {
+                path: ("100644", "oid")
+                for path in (
+                    PATH,
+                    BASE + "kustomization.yaml",
+                    BASE + "deployment.yaml",
+                    BASE + "service.yaml",
+                )
+            }
+            new_tree = old_tree | {"apps/portal/overlays/development/kustomization.yaml": ("100644", "new")}
+            git.tree_files = AsyncMock(side_effect=lambda rev: new_tree if rev == "d" * 40 else old_tree)
+            git.read.return_value = (
+                "d" * 40,
+                {PATH: FILE.replace(FIRST, SECOND), BASE + "kustomization.yaml": BASE_YAML},
+            )
+            for changed in (BASE + "deployment.yaml", "projects/base/policies/new.yaml"):
+                original = new_tree.get(changed)
+                new_tree[changed] = ("100644", "changed")
+                with pytest.raises(HTTPException) as exc:
+                    await submit(rollback)
+                assert exc.value.status_code == 409
+                if original:
+                    new_tree[changed] = original
+                else:
+                    del new_tree[changed]
             git.write.return_value = {"commit": "c" * 40}
             sync.side_effect = [None, httpx.ConnectTimeout("timeout")]
             assert not (await submit(rollback))["submitted"]
-            git.read.return_value = ("c" * 40, {PATH: FILE})
+            assert git.write.call_args.args[0] == "d" * 40
+            git.read.return_value = ("e" * 40, {PATH: FILE, BASE + "kustomization.yaml": BASE_YAML})
             state["sync"] = "OutOfSync"
             assert (await submit())["retry"]
             sync.side_effect = None
@@ -212,9 +267,47 @@ def test_manual_deploy_rollback_and_retry(monkeypatch):
                 action="retry", current=FIRST, target=FIRST, head="c" * 40, uid="uid", confirmation=APP
             )
             assert (await submit(retry))["submitted"]
+            sync.assert_awaited_with(ctx.settings, APP, "project-lab-prod-apps", "c" * 40)
             assert git.write.await_count == 2
             assert [r["action"] for r in (await submit())["history"]] == ["retry", "rollback", "deploy"]
         finally:
             await db.pool.close()
+
+    run(exercise)
+
+
+def test_github_tree_comparison():
+    from app.integrations.gitops import GitHub
+
+    def handler(request):
+        path = request.url.path
+        if path.endswith("/main"):
+            return httpx.Response(200, json={"object": {"sha": HEAD}})
+        revision = path.split("/")[-1]
+        if "/commits/" in path:
+            return httpx.Response(200, json={"tree": {"sha": revision}})
+        assert request.url.params["recursive"] == "1"
+        return httpx.Response(
+            200,
+            json={
+                "truncated": revision == "f" * 40,
+                "tree": [
+                    dict(path="apps", type="tree"),
+                    dict(path=PATH, type="blob", mode="100644", sha=revision),
+                ],
+            },
+        )
+
+    async def exercise():
+        async with httpx.AsyncClient(
+            base_url="https://git.test/", transport=httpx.MockTransport(handler)
+        ) as client:
+            writer = GitHub(client, "org/repo")
+            await writer.read([])
+            for revision in (HEAD, "b" * 40):
+                assert await writer.tree_files(revision) == {PATH: ("100644", revision)}
+            with pytest.raises(HTTPException) as exc:
+                await writer.tree_files("f" * 40)
+            assert exc.value.status_code == 409
 
     run(exercise)
