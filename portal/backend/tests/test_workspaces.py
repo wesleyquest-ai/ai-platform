@@ -417,3 +417,22 @@ def test_workspace_egress_must_match_site():
     policy["spec"]["egress"] = [{}]
     with pytest.raises(HTTPException):
         w.check_policies([*baseline, policy], grant)
+
+
+def test_preview_port_bound_to_ticket(portal):
+    client, manager, auth = portal
+    url = f"{BASE}/ws-{uuid4()}/access/open"
+    headers = {"Origin": ORIGIN}
+    for bad in ("0", "65536", "8080", "8000/../", "//example.org"):
+        assert client.post(url, params={"port": bad}, headers=headers).status_code == 422
+    assert client.post(url + "?port=8000").status_code == 403
+    launch = client.post(url + "?port=8000", headers=headers).json()
+    data = {"ticket": launch["ticket"], "port": "9000"}
+    response = client.post(launch["url"], data=data, headers=headers, follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/proxy/8000/"
+    assert client.post(launch["url"], data=data, headers=headers).status_code == 403
+    manager.deployment.return_value.status.ready_replicas = 0
+    assert client.post(url + "?port=8000", headers=headers).status_code == 409
+    auth.memberships.roles.return_value = {PROJECT: "viewer"}
+    assert client.post(url + "?port=8000", headers=headers).status_code == 403

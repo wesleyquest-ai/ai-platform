@@ -12,7 +12,7 @@ type Workspace = {
   cpu: number; memory: number; gpu: number; home: number
 }
 type Inventory = { items: Workspace[]; images: string[] }
-type Change = { path: string; body?: object }
+type Change = { path: string; body?: object; port?: number }
 
 const resources = [
   ["cpu", "CPU (m)", 100, 128000, 500],
@@ -21,10 +21,14 @@ const resources = [
   ["home", "Home (GiB)", 1, 4096, 10],
 ] as const
 
-function openEditor(url: string, ticket: string) {
+function openEditor(url: string, ticket: string, preview: boolean) {
   const form = document.createElement("form")
   form.method = "post"
   form.action = url
+  if (preview) {
+    form.target = "_blank"
+    form.rel = "noopener"
+  }
   const field = document.createElement("input")
   field.type = "hidden"
   field.name = "ticket"
@@ -39,14 +43,15 @@ export function Workspaces({project}: {project: string}) {
   const base = `/projects/${encodeURIComponent(project)}/workspaces`
   const { data, error, refetch } = useQuery({...apiQuery<Inventory>(base), refetchInterval: 10000})
   const [creating, setCreating] = useState(false)
+  const [preview, setPreview] = useState<string | null>(null)
   const change = useMutation({
-    mutationFn: async ({path, body}: Change) => {
-      const response = await fetch("/api/v1" + base + path, {
+    mutationFn: async ({path, body, port}: Change) => {
+      const response = await fetch("/api/v1" + base + path + (port ? `?port=${port}` : ""), {
         method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)
       })
       const result = await response.json()
       if (!response.ok) throw new Error(typeof result.detail === "string" ? result.detail : "Check the workspace settings.")
-      if (path.endsWith("/open")) openEditor(result.url, result.ticket)
+      if (path.endsWith("/open")) openEditor(result.url, result.ticket, port !== undefined)
       if (!path) setCreating(false)
     },
     onSettled: () => refetch(),
@@ -96,12 +101,28 @@ export function Workspaces({project}: {project: string}) {
           <p className="text-xs text-muted-foreground">{w.image} · {w.cpu}m CPU · {w.memory} MiB · {w.gpu} GPU · {w.home} GiB home</p>
         </div>
         {running && <Button size="sm" disabled={change.isPending} onClick={()=>act("access/open")}>Open IDE <ExternalLink/></Button>}
+        <Button size="sm" variant="outline" disabled={!running || change.isPending}
+          aria-expanded={running && preview === w.id}
+          onClick={() => setPreview(preview === w.id ? null : w.id)}>Preview</Button>
         {running && <Button size="sm" variant="outline" disabled={change.isPending} onClick={()=>act("restart")}>Restart</Button>}
         {(running || stopped || w.state === "Starting") && <Button variant="outline" size="sm" disabled={change.isPending}
           onClick={()=>act(stopped?"start":"stop")}>{stopped?"Start":"Stop"}</Button>}
         {stopped && <Button size="sm" variant="destructive" disabled={change.isPending} onClick={()=>{
           if (window.confirm(`Permanently delete ${w.name} and its private home? Shared files will stay.`)) act("delete")
         }}>Delete</Button>}
+        {running && preview === w.id && <form className="flex w-full flex-wrap items-center gap-3 rounded-lg border bg-muted/20 p-3 text-sm"
+          onSubmit={event => {
+            event.preventDefault()
+            const port = Number(new FormData(event.currentTarget).get("port"))
+            change.mutate({path: `/${w.id}/access/open`, port})
+          }}>
+          <label className="flex items-center gap-2">Port
+            <Input name="port" className="w-24" type="number" required min={1} max={65535} defaultValue={8000}
+              onInput={e => e.currentTarget.setCustomValidity(e.currentTarget.valueAsNumber === 8080 ? "Port 8080 is reserved for the IDE." : "")}/>
+          </label>
+          <Button size="sm" type="submit" disabled={change.isPending}>Open in new tab <ExternalLink/></Button>
+          <span className="text-xs text-muted-foreground">Only preview apps you trust. They share the IDE’s browser origin.</span>
+        </form>}
       </div>
     })}
   </Card>

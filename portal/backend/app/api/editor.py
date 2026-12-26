@@ -6,7 +6,7 @@ from urllib.parse import parse_qs
 from uuid import UUID
 
 import aiohttp
-from fastapi import APIRouter, FastAPI, HTTPException, Request, WebSocket
+from fastapi import APIRouter, FastAPI, HTTPException, Query, Request, WebSocket
 from fastapi.responses import RedirectResponse, StreamingResponse
 from pydantic import TypeAdapter
 from starlette.concurrency import run_in_threadpool
@@ -53,7 +53,13 @@ def install(app: FastAPI, api: APIRouter, ctx):
             return dep.metadata.uid
 
     @api.post("/projects/{project}/workspaces/ws-{uid}/access/open")
-    async def launch(project: ProjectId, uid: UUID, user: Viewer, request: Request):
+    async def launch(
+        project: ProjectId,
+        uid: UUID,
+        user: Viewer,
+        request: Request,
+        port: int | None = Query(None, ge=1, le=65535),
+    ):
         if (
             not user
             or user.roles.get(project) not in ROLES
@@ -62,6 +68,8 @@ def install(app: FastAPI, api: APIRouter, ctx):
             or request.headers.get("origin") != auth.origin
         ):
             raise HTTPException(403)
+        if port == 8080:
+            raise HTTPException(422, "Port 8080 is reserved for the IDE.")
         name = f"ws-{uid}"
         deployment = await run_in_threadpool(ready, project, name, user)
         ticket = await tickets.add(
@@ -69,6 +77,7 @@ def install(app: FastAPI, api: APIRouter, ctx):
                 "project": project,
                 "name": name,
                 "deployment": deployment,
+                "port": port,
                 "session": request.cookies[auth.session_cookie],
             }
         )
@@ -104,8 +113,9 @@ def install(app: FastAPI, api: APIRouter, ctx):
         grant = await tickets.get(fields.get("ticket", [""])[0], consume=True)
         if await denial_reason(request, grant):
             raise HTTPException(403)
+        port = grant.pop("port", None)
         response = RedirectResponse(
-            f"/?folder={HOME_PATH}",
+            f"/proxy/{port}/" if port else f"/?folder={HOME_PATH}",
             303,
             headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
         )
