@@ -1,3 +1,4 @@
+import { modeName } from "./service-exposure"
 import { Choice, choices, environments, SearchField, ClearFilters } from "@/components/common/filters"
 import { Promote } from "./promotion"
 import { ServiceOperations } from "./service-operations"
@@ -15,6 +16,7 @@ import { RegisterService } from "./register-service"
 import { DeploymentSheet, refreshInterval } from "./deployment-sheet"
 
 export type Release = {
+  exposure?:string; external_url?:string
   managed?:boolean; production_configured?:boolean
   project: string; service: string; application: string; environment: string; namespace: string
   health: string; sync: string; revision: string | null; operation: string | null
@@ -44,7 +46,7 @@ function ServiceTable({rows,select,project}:{rows: Release[];select:(row:Release
   }
   function cell(row?:Release){
     if(!row)return <span className="text-muted-foreground">—</span>
-    return <button className="focus-ring flex max-w-full flex-col items-start gap-1 text-left hover:underline"
+    return <><button className="focus-ring flex max-w-full flex-col items-start gap-1 text-left hover:underline"
       onClick={()=>select(row)} aria-label={[row.service,row.environment,row.health,row.sync,failed(row)?row.operation:""].join(" ")}>
       <span className="flex flex-wrap items-center gap-2"><StatusBadge status={row.health}/>
         {row.ready!=null && <span>{row.ready} / {row.desired} ready</span>}
@@ -58,6 +60,9 @@ function ServiceTable({rows,select,project}:{rows: Release[];select:(row:Release
         {row.history[0].revision?.slice(0,8)} {row.history[0].deployed && new Date(row.history[0].deployed!).toLocaleString()}
       </span>}
     </button>
+    {row.external_url ? <a href={row.external_url} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block text-xs font-medium underline">
+      {modeName(row.exposure)} · Open ↗
+    </a> : row.managed && row.exposure==="internal" && <span className="text-xs text-muted-foreground">Internal</span>}</>
   }
   return <Table className="table-fixed @max-3xl/main:block @max-3xl/main:[&_td]:block [&_td]:whitespace-normal [&_td]:align-top [&_td]:[overflow-wrap:anywhere]">
     <TableHeader className="@max-3xl/main:sr-only"><TableRow>{["Service","Development","Production","Action"].map(h=><TableHead key={h} className={h==="Action"?"w-28":undefined}>{h}</TableHead>)}</TableRow></TableHeader>

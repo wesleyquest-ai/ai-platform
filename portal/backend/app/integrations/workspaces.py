@@ -81,6 +81,16 @@ def check_policies(policies, expected_egress=None):
         raise HTTPException(409, "Review workspace service access before starting.")
     if SERVICE_EGRESS in (expected_egress or []) and not service:
         raise HTTPException(409, "Wait for workspace service access policies.")
+    gateway = rules.pop("service-gateway", None)
+    if gateway is not None and gateway.get("podSelector", {}).get("matchExpressions") != [
+        {"key": APP, "operator": "NotIn", "values": [NAME]},
+        {
+            "key": "platform.ai-platform.io/http-access",
+            "operator": "In",
+            "values": ["authenticated", "public"],
+        },
+    ]:
+        raise HTTPException(409, "Review service gateway isolation before starting.")
     local = rules.get("allow-same-namespace-ingress", {})
     excluded = {"matchExpressions": [{"key": APP, "operator": "NotIn", "values": [NAME]}]}
     portal = {

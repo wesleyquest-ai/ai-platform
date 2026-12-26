@@ -17,6 +17,7 @@ from .service_settings import original
 
 
 class Production(services.Resources):
+    exposure: services.Exposure = "internal"
     readiness_path: services.ReadinessPath = "/"
 
 
@@ -112,9 +113,10 @@ async def plan(ctx, user, project, name, request=None):
                 current=existing.digest if existing else None,
                 initial=initial,
                 resources=Production(
+                    exposure=existing.exposure if existing else "internal",
                     **(existing or source).model_dump(
                         include={"cpu", "memory", "replicas", "readiness_path"}
-                    )
+                    ),
                 ).model_copy(update={} if existing else {"replicas": 2}),
             )
         if (request.head, request.uid, request.production_uid, request.digest, request.confirmation) != (

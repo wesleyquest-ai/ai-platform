@@ -11,6 +11,12 @@ from . import workspaces
 from .kubernetes import _TIMEOUT, _core_api, _pages, _pod, recent_events
 
 PREFIX = "platform.ai-platform.io/"
+ACCESS = PREFIX + "http-access"
+
+
+def exposure(deployment):
+    labels = deployment.spec.template.metadata.labels or {}
+    return labels.get(ACCESS, "internal")
 
 
 def applications(api):
@@ -212,6 +218,12 @@ def read(settings, allowed, application=None):
                     row
                     and (deployment.metadata.labels or {}).get("app.kubernetes.io/name") == row["service"]
                 ):
+                    if row["managed"]:
+                        mode = exposure(deployment)
+                        row["exposure"] = mode
+                        domain = getattr(settings, "apps_domain", None)
+                        if domain and mode in ("authenticated", "public"):
+                            row["external_url"] = f"https://{row['application']}.{domain}/"
                     row["ready"] = deployment.status.ready_replicas or 0
                     row["desired"] = deployment.spec.replicas
                     if application:

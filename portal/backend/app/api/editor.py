@@ -1,13 +1,11 @@
 """Separate HTTPS origins for untrusted IDE content. Never proxy Portal credentials."""
 
-import asyncio
 import logging
 from urllib.parse import parse_qs
 from uuid import UUID
 
-import aiohttp
 from fastapi import APIRouter, FastAPI, HTTPException, Query, Request, WebSocket
-from fastapi.responses import RedirectResponse, StreamingResponse
+from fastapi.responses import RedirectResponse
 from pydantic import TypeAdapter
 from starlette.concurrency import run_in_threadpool
 from starlette.routing import Host
@@ -16,6 +14,7 @@ from ..auth import SESSION_TTL, RedisStore
 from ..catalog import ProjectId
 from ..integrations.workspaces import HOME_PATH, identity
 from ..project_renderer import development_namespace
+from .forward import forward_http, forward_socket
 from .workspaces import ROLES, connect
 
 logger = logging.getLogger(__name__)
@@ -145,41 +144,7 @@ def install(app: FastAPI, api: APIRouter, ctx):
         headers.update(
             {"Host": request.url.hostname, "X-Forwarded-Proto": "https", "Accept-Encoding": "identity"}
         )
-        session = aiohttp.ClientSession(auto_decompress=False, timeout=aiohttp.ClientTimeout(total=120))
-        try:
-            resp = await session.request(
-                request.method,
-                "http://" + target(request, grant),
-                headers=headers,
-                data=request.stream() if request.method not in ("GET", "HEAD") else None,
-                allow_redirects=False,
-            )
-        except BaseException:
-            await session.close()
-            raise
-
-        async def stream():
-            try:
-                async for part in resp.content.iter_chunked(65536):
-                    yield part
-            finally:
-                await session.close()
-
-        allowed = {
-            "content-type",
-            "content-encoding",
-            "content-range",
-            "content-disposition",
-            "location",
-            "content-security-policy",
-            "cross-origin-opener-policy",
-            "cross-origin-embedder-policy",
-        }
-        output = {k: v for k, v in resp.headers.items() if k.lower() in allowed}
-        output.update(
-            {"Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer"}
-        )
-        return StreamingResponse(stream(), status_code=resp.status, headers=output)
+        return await forward_http(request, target(request, grant), headers)
 
     @editor.websocket("/{path:path}")
     async def socket(ws: WebSocket):
@@ -209,51 +174,6 @@ def install(app: FastAPI, api: APIRouter, ctx):
             await ws.close()
             return
 
-        async def reject_redirect(*_):
-            raise HTTPException(502, "Unexpected editor redirect.")
-
-        trace = aiohttp.TraceConfig()
-        trace.on_request_redirect.append(reject_redirect)
-        async with aiohttp.ClientSession(trace_configs=[trace]) as session:
-            async with session.ws_connect(
-                "ws://" + target(ws, grant),
-                headers={"Host": ws.url.hostname},
-                protocols=ws.scope["subprotocols"],
-                max_msg_size=16 * 1024 * 1024,
-            ) as upstream:
-                await ws.accept(subprotocol=upstream.protocol)
-
-                async def send():
-                    while True:
-                        msg = await ws.receive()
-                        if msg["type"] == "websocket.disconnect":
-                            return
-                        if msg.get("bytes") is not None:
-                            await upstream.send_bytes(msg["bytes"])
-                        else:
-                            await upstream.send_str(msg["text"])
-
-                async def receive():
-                    async for msg in upstream:
-                        if msg.type == aiohttp.WSMsgType.BINARY:
-                            await ws.send_bytes(msg.data)
-                        elif msg.type == aiohttp.WSMsgType.TEXT:
-                            await ws.send_text(msg.data)
-
-                async def guard():
-                    while True:
-                        await asyncio.sleep(15)
-                        if not await check_access("recheck"):
-                            return
-
-                tasks = [asyncio.create_task(coro()) for coro in (send, receive, guard)]
-                try:
-                    await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-                finally:
-                    for task in tasks:
-                        task.cancel()
-                    await asyncio.gather(*tasks, return_exceptions=True)
-                    if ws.client_state.name == "CONNECTED":
-                        await ws.close()
+        await forward_socket(ws, target(ws, grant), {"Host": ws.url.hostname}, check_access)
 
     app.router.routes.insert(0, Host("{workspace}." + domain, app=editor))

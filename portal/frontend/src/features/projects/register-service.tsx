@@ -1,3 +1,4 @@
+import { ServiceExposure, modeName } from "./service-exposure"
 import { bounds, scale, toApi } from "@/lib/resource-units"
 import { Choice, environments } from "@/components/common/filters"
 import { useServiceProgress } from "./service-operations"
@@ -23,6 +24,7 @@ function Registration({project,production,env,close}:Props & {close:()=>void}) {
   const client=useQueryClient()
   const [,setParams]=useSearchParams()
   const [target,setTarget]=useState(env==="prod" && production?"prod":"dev")
+  const [exposure,setExposure]=useState("internal")
   const [name,setName]=useState("")
   const [repository,setRepository]=useState("")
   const [readiness,setReadiness]=useState("/")
@@ -46,7 +48,7 @@ function Registration({project,production,env,close}:Props & {close:()=>void}) {
         method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({name,repository,source:source||null,...image,readiness_path:prod?readiness:"/",
           ...Object.fromEntries(resources.map(([k])=>[k,Number(settings[k])])),
-          confirmation:prod?app:""}),
+          exposure,confirmation:prod||exposure==="public"?app:""}),
       })
       const data=await response.json()
       if(!response.ok)throw new Error(typeof data.detail==="string"?data.detail:"Check the service details and repository URL.")
@@ -70,14 +72,15 @@ function Registration({project,production,env,close}:Props & {close:()=>void}) {
         <p>ClusterIP · TCP {settings.port} · {settings.replicas} pod(s)</p>
         <p>{Number(settings.cpu)/1000} cores · {Number(settings.memory)/1024} GiB per pod</p>
         {prod&&<p>HTTP readiness · {readiness} · Allow one temporary pod for updates.</p>}
-        {prod?<label className="flex items-start gap-2 rounded-md border border-amber-500 p-3">
+        <p>Service access · {modeName(exposure)}</p>
+        {prod||exposure==="public"?<label className="flex items-start gap-2 rounded-md border border-amber-500 p-3">
           <input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} className="mt-1"/>
-          Register in production · {app}. The first deployment requires a separate action.
+          {exposure==="public"?"Allow unauthenticated external access":"Register in production"} · {app}. {prod?"The first deployment requires a separate action.":"Development deploys automatically."}
         </label>:<p>Development deploys automatically. Use Promote to add production later.</p>}
         {save.error && <p className="text-destructive" role="alert">{save.error.message}</p>}
         <div className="flex gap-2">
           <Button variant="outline" disabled={save.isPending} onClick={()=>{setReview(false);save.reset()}}>Back</Button>
-          <Button disabled={save.isPending || save.isError || (prod&&!confirmed)} onClick={()=>save.mutate()}>
+          <Button disabled={save.isPending || save.isError || ((prod||exposure==="public")&&!confirmed)} onClick={()=>save.mutate()}>
             {save.isPending?"Registering…":prod?"Register service":"Register and deploy"}
           </Button>
         </div>
@@ -86,7 +89,7 @@ function Registration({project,production,env,close}:Props & {close:()=>void}) {
           <label>Service name<Input required maxLength={Math.min(48,63-project.length-target.length-2)}
             pattern="[a-z]([a-z0-9\-]*[a-z0-9])?" placeholder="demo-api" value={name} onChange={e=>setName(e.target.value)}/></label>
           <label>Environment<Choice label="Environment" className="w-full" options={production?environments:environments.slice(0,1)} value={target}
-            onChange={v=>{setTarget(v);setSettings({...settings,replicas:v==="prod"?"2":"1"});setImage({digest:""})}}/></label>
+            onChange={v=>{setTarget(v);setExposure("internal");setSettings({...settings,replicas:v==="prod"?"2":"1"});setImage({digest:""})}}/></label>
         </div>
         <label className="block">Image repository<Input required placeholder="registry.example.org/team/api" value={repository}
           onChange={e=>{setRepository(e.target.value.trim());setImage({digest:""})}}/></label>
@@ -99,8 +102,9 @@ function Registration({project,production,env,close}:Props & {close:()=>void}) {
               onChange={e=>setSettings({...settings,[k]:String(toApi(k,e.target))})}/>
           </label>)}
         </div>
+        <ServiceExposure value={exposure} onChange={setExposure}/>
         {prod?<label className="block">HTTP readiness path<Input maxLength={128} required value={readiness} onChange={e=>setReadiness(e.target.value)}/></label>:<p>Register once here, then use Promote to deploy the tested image to production.</p>}
-        <p className="text-xs text-muted-foreground">CPU and memory requests equal limits. The image must run as UID 10001 with a read-only root filesystem. Internal TCP service only.</p>
+        <p className="text-xs text-muted-foreground">CPU and memory requests equal limits. The image must run as UID 10001 with a read-only root filesystem. External routes support HTTP and WebSockets.</p>
         <div className="sticky bottom-0 bg-background py-2"><Button type="submit" disabled={!/^sha256:[0-9a-f]{64}$/.test(image.digest) || app.length>63}>Review registration</Button></div>
       </form>}
     </SheetContent>

@@ -1,3 +1,4 @@
+import { modeName } from "./service-exposure"
 import { CopyButton } from "@/components/operations/copy-button"
 import { sessionQuery } from "../auth/api"
 import { ServiceSettings } from "./service-settings"
@@ -42,6 +43,13 @@ function ServiceAccess({ row }: { row: Detail }) {
   </p>
   const command = "curl " + endpoint.url
   return <>
+    {row.managed && <div className="space-y-2 border-b pb-4">
+      <h3 className="font-semibold">Service access · {modeName(row.exposure)}</h3>
+      {row.external_url ? <div className="flex flex-wrap items-center gap-2">
+        <a className="min-w-0 flex-1 break-all underline" href={row.external_url} target="_blank" rel="noopener noreferrer">{row.external_url} ↗</a>
+        <CopyButton text={row.external_url} label="Copy external URL" />
+      </div> : <p className="text-muted-foreground">No external endpoint configured.</p>}
+    </div>}
     <h3 className="font-semibold">Internal endpoint</h3>
     <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 p-3">
       <code className="min-w-0 flex-1 select-all break-all">{endpoint.url}</code>

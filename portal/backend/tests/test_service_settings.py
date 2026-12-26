@@ -178,6 +178,14 @@ def test_manage(monkeypatch):
         submit("configure", confirmation=APP, resources=dict(cpu=150, memory=192, replicas=2))
     quota.used.update({"pods": "3", "requests.cpu": "600m", "limits.cpu": "600m"})
     git.write.assert_not_called()
+    resources = dict(cpu=100, memory=128, replicas=1)
+    with pytest.raises(HTTPException, match="configure service HTTPS"):
+        submit("configure", confirmation=APP, exposure="public", resources=resources)
+    ctx.settings.apps_domain = "apps.example.test"
+    submit("configure", confirmation=APP, exposure="public", resources=resources)
+    changed = git.write.call_args.args[1]
+    assert set(changed) == {PATH}
+    assert settings.original(PROD | changed, KEY, "prod", "sample", PATH, URL).exposure == "public"
     submit("configure", confirmation=APP, resources=dict(cpu=150, memory=192, replicas=2))
     updated = git.write.call_args.args[1]
     assert set(updated) == {PATH}

@@ -13,11 +13,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..catalog import ProjectId
 from ..integrations import deployments, gitops
 from ..integrations.kubernetes import _TIMEOUT, _core_api
+from ..integrations.workspaces import SERVICE_ACCESS
 from ..services.service_operations import track
 from . import releases
 from .dependencies import Context
 from .rollout import capacity, current_quota
-from .services import MANAGED, Environment, ReadinessPath, Resources, Service, manifests
+from .services import MANAGED, Environment, Exposure, ReadinessPath, Resources, Service, manifests
 
 
 class Edit(BaseModel):
@@ -25,6 +26,7 @@ class Edit(BaseModel):
     action: Literal["configure", "delete"]
     uid: str = Field(min_length=1, max_length=128)
     head: str = Field(pattern=f"^{releases.SHA}$")
+    exposure: Exposure | None = None
     resources: Resources | None = None
     readiness_path: ReadinessPath | None = None
     confirmation: str = ""
@@ -84,7 +86,9 @@ def original(files, project, env, name, path, url):
         container = patch["spec"]["template"]["spec"]["containers"][0]
         amounts = container["resources"]["requests"]
         port = yaml.safe_load(files[f"apps/{project}/{name}/base/service.yaml"])["spec"]["ports"][0]["port"]
+        labels = patch["spec"]["template"].get("metadata", {}).get("labels", {})
         spec = Service(
+            exposure=labels.get(deployments.ACCESS, "internal"),
             name=name,
             readiness_path=container.get("readinessProbe", {}).get("httpGet", {}).get("path", "/"),
             repository=doc["images"][0]["newName"],
@@ -101,7 +105,7 @@ def original(files, project, env, name, path, url):
             env,
             spec,
             url,
-            workspace_access="metadata" in patch["spec"]["template"],
+            workspace_access=SERVICE_ACCESS in labels,
             rolling="strategy" in patch["spec"],
         )
         if any(files.get(key) != value for key, value in expected.items()):
@@ -175,6 +179,7 @@ async def manage(ctx, user, project, env, name, edit=None):
             if not edit:
                 return dict(
                     readiness_path=original_spec.readiness_path if env == "prod" and standard else None,
+                    exposure=original_spec.exposure,
                     head=head,
                     uid=uid,
                     prune=prune,
@@ -206,6 +211,14 @@ async def manage(ctx, user, project, env, name, edit=None):
                 ):
                     raise HTTPException(409, "Wait for a healthy, synced deployment.")
                 new = original_spec.model_copy(update=edit.resources.model_dump())
+                if edit.exposure is not None:
+                    if edit.exposure == "public" and edit.confirmation != app:
+                        raise HTTPException(400, "Confirm public access.")
+                    if edit.exposure != "internal" and not getattr(s, "apps_domain", None):
+                        raise HTTPException(
+                            409, "Ask an administrator to configure service HTTPS endpoints."
+                        )
+                    new.exposure = edit.exposure
                 if env == "prod":
                     if not standard and not edit.readiness_path:
                         raise HTTPException(
@@ -264,6 +277,7 @@ def router(ctx: Context):
             edit.action,
             dict(
                 uid=edit.uid,
+                **({"exposure": edit.exposure} if edit.exposure else {}),
                 **(edit.resources.model_dump() if edit.resources else {}),
                 **(
                     {"readiness_path": edit.readiness_path} if env == "prod" and edit.readiness_path else {}

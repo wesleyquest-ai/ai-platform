@@ -10,6 +10,7 @@ from .integrations import kubernetes
 
 class Settings(BaseSettings, OIDCSettings):
     model_config = SettingsConfigDict(env_file=".env", env_prefix="PORTAL_")
+    apps_domain: str | None = Field(None, pattern=r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
     service_urls: dict[str, HttpUrl] = {}
     workspace_pull_secret: Literal["workspace-pull"] | None = None
     workspace_egress: list[dict] = []
@@ -21,6 +22,18 @@ class Settings(BaseSettings, OIDCSettings):
     def workspace_config(self):
         import re
 
+        if self.apps_domain and (
+            not self.origin
+            or self.origin.scheme != "https"
+            or self.origin.host == self.apps_domain
+            or self.origin.host.endswith("." + self.apps_domain)
+            or self.apps_domain == self.workspace_domain
+            or not self.session_redis_url
+            or not self.database_url
+            or not self.projects_file
+            or self.kubernetes_mode != "in-cluster"
+        ):
+            raise ValueError("Service endpoints require a dedicated domain and authenticated Portal.")
         if self.workspace_enabled and (
             not self.workspace_images
             or not self.workspace_domain

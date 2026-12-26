@@ -1,3 +1,4 @@
+import { ServiceExposure, modeName } from "./service-exposure"
 import { bounds, scale, toApi } from "@/lib/resource-units"
 import { useState } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
@@ -10,7 +11,7 @@ import { sessionQuery } from "../auth/api"
 import { useServiceProgress } from "./service-operations"
 import type { Release } from "./deployments"
 
-type Resources = { cpu: number; memory: number; replicas: number; readiness_path: string }
+type Resources = { exposure: string; cpu: number; memory: number; replicas: number; readiness_path: string }
 type Plan = {
   head: string
   uid: string
@@ -168,6 +169,10 @@ function ReviewForm({
             <h3 className="font-semibold">
               {first ? "First production rollout" : "Production settings stay unchanged"}
             </h3>
+            {first ? <ServiceExposure value={resources.exposure??"internal"} onChange={exposure=>{
+              setConfirmed(false)
+              setResources({...resources,exposure})
+            }}/> : <p>Service access · {modeName(resources.exposure)}</p>}
             {(["cpu", "memory", "replicas"] as const).map((k) => (
               <label className="flex items-center justify-between gap-2" key={k}>
                 {{ cpu: "CPU per pod (cores)", memory: "Memory per pod (GiB)", replicas: "Replicas" }[k]}
@@ -216,7 +221,7 @@ function ReviewForm({
                 checked={confirmed}
                 onChange={(e) => setConfirmed(e.target.checked)}
               />
-              Deploy this image to {data.application}
+              Deploy this image to {data.application}{first && resources.exposure==="public" && " with unauthenticated external access"}
             </label>
           </fieldset>
           {error && (

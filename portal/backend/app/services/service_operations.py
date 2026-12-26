@@ -63,6 +63,8 @@ async def track(ctx, user, project, env, name, action, target, submit):
 
 
 def matches(deployment, target):
+    if "exposure" in target and deployments.exposure(deployment) != target["exposure"]:
+        return False
     containers = deployment.spec.template.spec.containers
     digest = target.get("digest")
     if digest and not any(

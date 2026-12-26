@@ -33,7 +33,11 @@ class Resources(BaseModel):
 ReadinessPath = Annotated[str, Field(pattern=r"^/[A-Za-z0-9/_.-]*$", max_length=128)]
 
 
+Exposure = Literal["internal", "authenticated", "public"]
+
+
 class Service(Resources):
+    exposure: Exposure = "internal"
     model_config = ConfigDict(extra="forbid")
     name: str = Field(pattern=r"^[a-z](?:[a-z0-9-]*[a-z0-9])?$", max_length=48)
     repository: str = Field(pattern=f"^{registry.REPOSITORY}$", max_length=255)
@@ -160,6 +164,9 @@ def manifests(project, env, spec, repo, *, workspace_access=True, rolling=True):
     }
     if env == "dev" and workspace_access:
         patch["spec"]["template"]["metadata"] = {"labels": {SERVICE_ACCESS: "http"}}
+    if spec.exposure != "internal":
+        template = patch["spec"]["template"]
+        template.setdefault("metadata", {"labels": {}})["labels"][deployments.ACCESS] = spec.exposure
     if env == "prod" and rolling:
         patch["spec"].update(
             minReadySeconds=5,
@@ -204,8 +211,10 @@ async def register(ctx, user, project, env, spec, *, verify=None):
     ns = f"{project}-{env}"
     if len(app) > 63 or spec.name.startswith("ws-") or spec.name == "portal-workspace":
         raise HTTPException(422, "Reserved or oversized service name.")
-    if env == "prod" and spec.confirmation != app:
-        raise HTTPException(400, "Confirm production registration.")
+    if spec.exposure != "internal" and not getattr(ctx.settings, "apps_domain", None):
+        raise HTTPException(409, "Ask an administrator to configure service HTTPS endpoints.")
+    if (env == "prod" or spec.exposure == "public") and spec.confirmation != app:
+        raise HTTPException(400, "Confirm service registration.")
     s = ctx.settings
     if env == "prod" and not (s.argocd_url and s.argocd_token):
         raise HTTPException(503, "Configure production sync first.")
@@ -299,7 +308,9 @@ def router(ctx: Context):
             env,
             spec.name,
             "register",
-            spec.model_dump(include={"digest", "cpu", "memory", "replicas", "port", "repository"}),
+            spec.model_dump(
+                include={"digest", "cpu", "memory", "replicas", "port", "repository", "exposure"}
+            ),
             lambda: register(ctx, user, project, env, spec),
         )
 

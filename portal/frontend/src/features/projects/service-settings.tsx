@@ -1,3 +1,4 @@
+import { ServiceExposure, modeName } from "./service-exposure"
 import { bounds, scale, toApi } from "@/lib/resource-units"
 import { useServiceProgress } from "./service-operations"
 import { useState } from "react"
@@ -9,7 +10,7 @@ import { Input } from "@/components/ui/input"
 import type { Release } from "./deployments"
 
 type Resources = {cpu:number; memory:number; replicas:number}
-type Plan = {head:string; uid:string; prune:boolean; readiness_path?:string|null; resources:Resources}
+type Plan = {exposure:string;head:string; uid:string; prune:boolean; readiness_path?:string|null; resources:Resources}
 type Action = "configure" | "delete"
 
 const fields = [
@@ -29,6 +30,7 @@ export function ServiceSettings({row}:{row:Release}) {
 function Editor({row,plan,path,refresh}:{row:Release;plan:Plan;path:string;refresh:()=>void}) {
   const progress=useServiceProgress()
   const client=useQueryClient()
+  const [exposure,setExposure]=useState(plan.exposure??"internal")
   const [draft,setDraft]=useState(plan.resources)
   const [action,setAction]=useState<Action>()
   const [confirmation,setConfirmation]=useState("")
@@ -36,13 +38,13 @@ function Editor({row,plan,path,refresh}:{row:Release;plan:Plan;path:string;refre
   const prod=row.environment==="prod"
   const [readiness,setReadiness]=useState(plan.readiness_path??"/")
   const probeChange=prod && plan.readiness_path!==undefined && readiness!==plan.readiness_path
-  const changed=probeChange||fields.some(([key])=>draft[key]!==plan.resources[key])
+  const changed=exposure!==(plan.exposure??"internal")||probeChange||fields.some(([key])=>draft[key]!==plan.resources[key])
   const save=useMutation({
     retry:false,
     mutationFn:async()=>{
       const response=await fetch("/api/v1"+path,{
         method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({action,head:plan.head,uid:plan.uid,confirmation,readiness_path:prod&&!deleting?readiness:undefined,resources:deleting?null:draft}),
+        body:JSON.stringify({action,head:plan.head,uid:plan.uid,confirmation,exposure:deleting?undefined:exposure,readiness_path:prod&&!deleting?readiness:undefined,resources:deleting?null:draft}),
       })
       const result=await response.json()
       if(!response.ok)throw new Error(typeof result.detail==="string"?result.detail:"Check GitOps before retrying.")
@@ -70,24 +72,26 @@ function Editor({row,plan,path,refresh}:{row:Release;plan:Plan;path:string;refre
       {fields.map(([key,label])=><div key={key} className="flex justify-between border-b pb-2">
         <span>{label}</span><span>{plan.resources[key]/scale(key)} → {draft[key]/scale(key)}</span>
       </div>)}
+      <p>Service access · {modeName(plan.exposure)} → {modeName(exposure)}</p>
       {prod&&<p>HTTP readiness · {plan.readiness_path??"TCP"} → {readiness}. One temporary pod is required.</p>}
       <p>Requests and limits will match. Changing CPU or memory restarts pods. A single replica may cause downtime.</p>
-      {prod && <label className="flex items-start gap-2 rounded-md border border-amber-500 p-3">
+      {(prod||exposure==="public") && <label className="flex items-start gap-2 rounded-md border border-amber-500 p-3">
         <input type="checkbox" className="mt-1" checked={confirmation===row.application}
           onChange={e=>setConfirmation(e.target.checked?row.application:"")}/>
-        Apply to production · {row.application}
+        {exposure==="public"?"Allow unauthenticated external access":"Apply to production"} · {row.application}
       </label>}
     </>}
     {save.error && <p role="alert" className="text-destructive">{save.error.message}</p>}
     <div className="flex gap-2">
       <Button variant="outline" disabled={save.isPending} onClick={()=>{setAction(undefined);setConfirmation("");if(save.isError)refresh()}}>Back</Button>
       <Button variant={deleting?"destructive":"default"}
-        disabled={save.isPending || save.isError || ((deleting || prod) && confirmation!==row.application)}
+        disabled={save.isPending || save.isError || ((deleting || prod || exposure==="public") && confirmation!==row.application)}
         onClick={()=>save.mutate()}>{save.isPending?"Submitting…":deleting?"Confirm deletion":"Apply settings"}</Button>
     </div>
   </div>
   return <div className="space-y-6">
     <form className="space-y-3" onSubmit={e=>{e.preventDefault();setAction("configure")}}>
+      <ServiceExposure value={exposure} onChange={setExposure}/>
       <h3 className="font-semibold">Resources and replicas</h3>
       {fields.map(([key,label,min,max])=><label key={key} className="flex items-center justify-between gap-3">{label}
         <Input className="w-32" type="number" {...bounds(key,min,max)} required defaultValue={draft[key]/scale(key)}

@@ -18,6 +18,7 @@ from .api import (
     projects,
     promotions,
     releases,
+    service_access,
     service_operations,
     service_settings,
     services,
@@ -120,6 +121,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.state.authentication = auth
     editor.install(app, api, ctx)
+    service_access.install(app, public, ctx)
     app.include_router(public)
     app.include_router(auth.router())
     app.include_router(api)

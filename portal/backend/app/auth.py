@@ -233,6 +233,9 @@ class Authentication:
             if self.client is None:
                 raise HTTPException(404, "Sign-in is disabled.", headers=AUTH_HEADERS)
             request.scope["session"] = {}
+            service = request.query_params.get("service", "")
+            if re.fullmatch(r"project-[a-z0-9-]{1,55}", service):
+                request.scope["session"]["service"] = service
             try:
                 metadata = await self.client.load_server_metadata()
                 if metadata.get("issuer") != self.issuer:
@@ -291,7 +294,8 @@ class Authentication:
                 SESSION_TTL,
                 same_site="lax",
             )
-            response.headers["Location"] = "/"
+            service = pending.get("service")
+            response.headers["Location"] = f"/api/v1/service-login/{service}" if service else "/"
             return response
 
         @router.post("/logout")

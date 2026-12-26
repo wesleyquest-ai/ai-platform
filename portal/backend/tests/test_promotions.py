@@ -72,7 +72,9 @@ def test_first_promotion_and_digest_only_update(monkeypatch):
     }
     ctx.definitions = lambda: adapter.validate_python(catalog)
     url = ctx.settings.gitops_web_url
-    files = services.manifests(PROJECT, "dev", SPEC, url) | {gitops.CATALOG: json.dumps(catalog)}
+    ctx.settings.apps_domain = "apps.example.test"
+    development = SPEC.model_copy(update={"exposure": "public"})
+    files = services.manifests(PROJECT, "dev", development, url) | {gitops.CATALOG: json.dumps(catalog)}
     head = "a" * 40
     commits = []
     git = Mock()
@@ -144,13 +146,16 @@ def test_first_promotion_and_digest_only_update(monkeypatch):
             user.roles[PROJECT] = "owner"
             info = await submit()
             assert info["production_uid"] is None and info["resources"].replicas == 2
+            assert info["resources"].exposure == "internal"
             request = promotions.Promotion(
                 head=head,
                 uid=info["uid"],
                 digest=SPEC.digest,
                 production_uid=None,
                 confirmation=info["application"],
-                resources=promotions.Production(cpu=200, memory=256, replicas=3, readiness_path="/ready"),
+                resources=promotions.Production(
+                    cpu=200, memory=256, replicas=3, readiness_path="/ready", exposure="authenticated"
+                ),
             )
             ready = False
             with pytest.raises(HTTPException):
@@ -186,6 +191,7 @@ def test_first_promotion_and_digest_only_update(monkeypatch):
             previous = files[path]
             info = await submit()
             assert info["resources"].replicas == 3
+            assert info["resources"].exposure == "authenticated"
             update = request.model_copy(
                 update=dict(head=head, digest=new, production_uid="prod-uid", resources=None)
             )
