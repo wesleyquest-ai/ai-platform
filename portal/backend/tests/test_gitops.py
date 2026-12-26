@@ -69,7 +69,8 @@ spec:
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("nfs", [False, True])
-async def test_atomic_commit_and_purge(monkeypatch, nfs):
+@pytest.mark.parametrize("last", [False, True])
+async def test_atomic_commit_and_purge(monkeypatch, nfs, last):
     files = fixture_files()
     if nfs:
         files[gitops.storage_config.STORAGE] = files[gitops.storage_config.STORAGE].replace(
@@ -192,13 +193,12 @@ async def test_atomic_commit_and_purge(monkeypatch, nfs):
     await save("update", project, changed)
     assert json.loads(files[gitops.CATALOG])["project-c"]["description"] == "예측 모델 개발"
     assert len(requests[-1]["fileChanges"]["additions"]) == 2
-    with pytest.raises(HTTPException):
-        await save("purge", changed, step="freeze")
     other = project.model_copy(update={"id": "project-a"})
-    files[gitops.CATALOG] = gitops.renderer.catalog(
-        {"project-a": other.model_dump(), "project-c": changed.model_dump()}
-    )
-    files[gitops.INDEX] = gitops.renderer.index(["project-a/namespace", "project-c/namespace"])
+    if not last:
+        files[gitops.CATALOG] = gitops.renderer.catalog(
+            {"project-a": other.model_dump(), "project-c": changed.model_dump()}
+        )
+        files[gitops.INDEX] = gitops.renderer.index(["project-a/namespace", "project-c/namespace"])
     with pytest.raises(HTTPException):
         await save("purge", changed, step="purge")
     for step in ("freeze", "release"):
@@ -206,13 +206,20 @@ async def test_atomic_commit_and_purge(monkeypatch, nfs):
         await save("purge", changed, step=step)
     await save("purge", changed, step="purge")
     await save("purge", changed, step="purge")
-    assert json.loads(files[gitops.CATALOG]) == {"project-a": other.model_dump()}
+    assert json.loads(files[gitops.CATALOG]) == ({} if last else {"project-a": other.model_dump()})
     assert json.loads(files[gitops.renderer.DELETED]) == ["project-c"]
-    assert yaml.safe_load(files[gitops.INDEX])["resources"] == ["project-a/namespace"]
+    assert yaml.safe_load(files[gitops.INDEX])["resources"] == ([] if last else ["project-a/namespace"])
     assert not any("project-c" in path for path in files)
     with pytest.raises(HTTPException):
         await save("create", new=project)
     assert len(requests) == 6
+    if last:
+        project = other
+        await save("create", new=other)
+        assert json.loads(files[gitops.CATALOG]) == {"project-a": other.model_dump()}
+        assert yaml.safe_load(files[gitops.INDEX])["resources"] == ["project-a/namespace"]
+        assert json.loads(files[gitops.renderer.DELETED]) == ["project-c"]
+        return
     zero = gitops.Reserve(cpuMillis=0, memoryMiB=0)
     change = gitops.ReserveChange(previous=zero, reserved=gitops.Reserve(cpuMillis=500, memoryMiB=512))
 

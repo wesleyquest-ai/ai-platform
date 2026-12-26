@@ -48,7 +48,7 @@ export function DeleteProject({ project, enabled, close }: {
     <CardTitle>Delete {key} permanently</CardTitle>
     <p>New workloads will be blocked. Running jobs will be cancelled and workloads stopped.
       All resources in this namespace will be deleted. The ID cannot be reused.</p>
-    {!enabled && <p>GitOps writing is unavailable or this is the last project.</p>}
+    {!enabled && <p>GitOps writing is unavailable.</p>}
     {enabled && preview.isPending && <LoadingState />}
     {preview.isError && <ErrorState error={preview.error} retry={() => void preview.refetch()} />}
     {data && <dl className="grid grid-cols-1 gap-x-6 rounded-lg border px-4 sm:grid-cols-2">

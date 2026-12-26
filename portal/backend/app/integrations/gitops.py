@@ -62,8 +62,6 @@ def render(
     if current != projects or key in deleted or (phase and not deleting):
         raise conflict()
     if deleting:
-        if len(current) <= 1:
-            raise HTTPException(409, "Automatic deletion of the last project is disabled.")
         transitions = {"freeze": None, "release": "freeze", "purge": "release"}
         if step not in transitions or phase not in (transitions[step], step):
             raise conflict()

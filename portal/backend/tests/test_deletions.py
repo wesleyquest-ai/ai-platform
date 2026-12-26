@@ -107,7 +107,7 @@ async def test_deletion_across_replicas(tmp_path, monkeypatch):
     try:
         key = "project-a"
         path = tmp_path / "projects.json"
-        path.write_text(json.dumps({k: catalog_project(k) for k in (key, "project-b")}))
+        path.write_text(json.dumps({key: catalog_project(key)}))
         projects = catalog.read(path)
         settings = SimpleNamespace(
             gitops_provider="github",
@@ -127,8 +127,6 @@ async def test_deletion_across_replicas(tmp_path, monkeypatch):
             "preview",
             lambda *_: {"uid": "uid", "claims": 0, "workloads": {"pod": 2}, "storage": approved},
         )
-        with pytest.raises(HTTPException, match="last project"):
-            await deletions.enqueue(store, key, "admin", confirm, settings, {key: projects[key]})
         await deletions.enqueue(store, key, "admin", confirm, settings, projects)
         async with other.pool.connection() as conn:
             row = await conn.execute(
@@ -173,7 +171,7 @@ async def test_deletion_across_replicas(tmp_path, monkeypatch):
             await deletions.tick(other, settings)
             assert (await job())["phase"] == phase
         assert [c.kwargs["step"] for c in record.await_args_list] == ["freeze", "release", "purge"]
-        path.write_text(json.dumps({"project-b": catalog_project("project-b")}))
+        path.write_text("{}")
         (tmp_path / "deleted.json").write_text(json.dumps([key]))
         drain.observe.return_value = False
         await deletions.tick(store, settings)
@@ -193,7 +191,7 @@ def test_automation_preflight(monkeypatch):
     argo = Mock()
     monkeypatch.setattr(drain.client, "CustomObjectsApi", lambda _: argo)
 
-    def spec(path, prune=True, empty=False):
+    def spec(path, prune=True, empty=True):
         return {
             "spec": {
                 "source": {"path": path},
@@ -201,7 +199,7 @@ def test_automation_preflight(monkeypatch):
             }
         }
 
-    for invalid in [spec("unknown"), spec("projects", False), spec("projects", True, True)]:
+    for invalid in [spec("unknown"), spec("projects", False), spec("projects", True, False)]:
         argo.get_namespaced_custom_object.return_value = invalid
         with pytest.raises(HTTPException):
             drain.require_automation(Mock())

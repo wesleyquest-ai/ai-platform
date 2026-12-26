@@ -125,7 +125,7 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
   const mutation = useMutation({ mutationFn: submit, retry: false })
   if (!mutation.data && selected && !previous) return <p>Project missing from catalog. <Button variant="outline" onClick={close}>Close</Button></p>
   if (mode === "delete" && previous) return <DeleteProject project={previous}
-    enabled={options.enabled && Object.keys(options.projects).length > 1} close={close} />
+    enabled={options.enabled} close={close} />
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)

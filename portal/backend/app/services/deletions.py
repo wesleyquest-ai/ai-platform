@@ -58,8 +58,6 @@ async def enqueue(store, key, actor, confirm, settings, projects):
         existing = {r["project"] async for r in pending}
         if key in existing:
             raise HTTPException(409, "Deletion already recorded. See deletion history.")
-        if len(projects.keys() - existing) <= 1:
-            raise HTTPException(409, "Automatic deletion of the last project is disabled.")
         await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (key,))
         inserted = await conn.execute(
             """INSERT INTO project_deletions

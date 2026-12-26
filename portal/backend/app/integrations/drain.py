@@ -79,9 +79,12 @@ def require_automation(api):
             spec.get("source", {}).get("path") != path
             or auto.get("enabled") is False
             or not auto.get("prune")
-            or auto.get("allowEmpty")
+            or auto.get("allowEmpty") is not True
         ):
-            raise HTTPException(409, f"Check automatic prune and empty-app protection for {parent}.")
+            raise HTTPException(
+                409,
+                f"Enable automated prune and allowEmpty for {parent} after checking project protections.",
+            )
 
 
 def validate_volumes(api, key, storage, released=False):
