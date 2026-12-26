@@ -1,3 +1,4 @@
+import { Promote } from "./promotion"
 import { ServiceOperations } from "./service-operations"
 import { useQuery } from "@tanstack/react-query"
 import { Link, useSearchParams } from "react-router"
@@ -13,6 +14,7 @@ import { RegisterService } from "./register-service"
 import { DeploymentSheet, refreshInterval } from "./deployment-sheet"
 
 export type Release = {
+  managed?:boolean; production_configured?:boolean
   project: string; service: string; application: string; environment: string; namespace: string
   health: string; sync: string; revision: string | null; operation: string | null
   ready: number | null; desired: number | null; images: string[]; conditions: string[]
@@ -29,6 +31,34 @@ const attention = (r: Release) => r.sync !== "Synced" || ["Failed","Error"].incl
 function imageVersion(image: string) {
   const name = image.split("/").pop() ?? image
   return name.replace(/@sha256:([a-f0-9]{12})[a-f0-9]{52}$/, "@$1")
+}
+
+function ServiceTable({rows,select,project}:{rows: Release[];select:(row:Release)=>void;project?:string}){
+  const groups = new Map<string, {service:string;project:string;dev?:Release;prod?:Release}>()
+  for(const row of rows){
+    const key=row.project+"/"+row.service
+    const group=groups.get(key)??{service:row.service,project:row.project}
+    groups.set(key,{...group,[row.environment]:row})
+  }
+  function cell(row?:Release){
+    if(!row)return <span className="text-muted-foreground">—</span>
+    return <button className="focus-ring flex flex-col items-start gap-1 text-left hover:underline"
+      onClick={()=>select(row)} aria-label={row.service+" "+row.environment}>
+      <span className="flex items-center gap-2"><Badge variant={row.health==="Healthy"?"secondary":"outline"}>{row.health}</Badge>
+      {row.ready!=null && <span>{row.ready} / {row.desired}</span>}{row.sync!=="Synced"&&row.sync}</span>
+      <code title={row.images[0]} className="text-xs">{row.images[0]?imageVersion(row.images[0]):"Pending image"}</code>
+    </button>
+  }
+  return <Table>
+    <TableHeader><TableRow>{["Service","Development","Production","Action"].map(h=><TableHead key={h}>{h}</TableHead>)}</TableRow></TableHeader>
+    <TableBody>{Array.from(groups,([key,g])=><TableRow key={key}>
+      <TableCell><button className="focus-ring font-medium underline underline-offset-4" onClick={()=>select((g.dev??g.prod)!)}>{g.service}</button>
+      {!project&&<Link className="block text-xs text-muted-foreground hover:underline" to={"/projects/"+g.project+"/deployments"}>{g.project}</Link>}</TableCell>
+      <TableCell>{cell(g.dev)}</TableCell><TableCell>{cell(g.prod)}</TableCell>
+      <TableCell>{g.dev && g.prod && g.dev.images[0] && g.dev.images[0]===g.prod.images[0] && g.prod.health==="Healthy" && g.prod.sync==="Synced"
+        ? <span className="text-xs text-muted-foreground">Same image</span> : g.dev && <Promote row={g.dev}/>}</TableCell>
+    </TableRow>)}</TableBody>
+  </Table>
 }
 
 export function Deployments({project,canRegister,production}: {project?: string; canRegister?: boolean; production?: boolean}) {
@@ -49,8 +79,9 @@ export function Deployments({project,canRegister,production}: {project?: string;
   const selected = project ?? params.get("project")
   const scoped = rows.filter(r => (!selected || r.project === selected) &&
     [r.project,r.service,r.environment,...r.images,...r.history.map(h=>h.revision)].join(" ").toLowerCase().includes(search.toLowerCase()))
+  const overview=!environment && !filter && !search
   const groups = [
-    {label:"All", value:"", count:scoped.length},
+    {label:"All deployments", value:"", count:scoped.length},
     {label:"Healthy", value:"Healthy", count:scoped.filter(r => r.health==="Healthy").length},
     {label:"Progressing", value:"Progressing", count:scoped.filter(r => r.health==="Progressing").length},
     {label:"Needs attention", value:"attention", count:scoped.filter(attention).length},
@@ -83,12 +114,13 @@ export function Deployments({project,canRegister,production}: {project?: string;
         </div>
         {!visible.length ? <p role="status" className="py-10 text-center text-sm text-muted-foreground">
           {rows.length ? "No deployments match these filters." : "No service deployments registered yet."}</p> :
+          overview ? <ServiceTable rows={visible} project={project} select={r=>update("release",r.application)}/> :
           <Table>
             <TableHeader><TableRow>{["Service","Environment","Image","Deployed GitOps","Sync","Health","Ready pods","Last deployment"].map(h=>
               <TableHead key={h}>{h}</TableHead>)}</TableRow></TableHeader>
             <TableBody>{visible.map(r=><TableRow key={r.application} data-state={detail===r?"selected":undefined}>
               <TableCell><button className="focus-ring font-medium underline underline-offset-4" aria-expanded={detail===r}
-                onClick={()=>update("release",detail===r?"":r.application)}>{r.service}</button>
+                onClick={()=>update("release",detail===r?"":r.application)}>{r.service}</button> {r.environment==="dev" && <Promote row={r}/>}
                 {!project && <Link className="block text-xs text-muted-foreground hover:underline"
                   to={"/projects/"+r.project+"/deployments?env="+r.environment}>{r.project}</Link>}</TableCell>
               <TableCell>{r.environment==="prod"?"Production":"Development"}</TableCell>

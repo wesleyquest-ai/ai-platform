@@ -124,6 +124,13 @@ def test_service_render(tmp_path, env):
         assert label not in deployment["selector"]["matchLabels"]
         assert objs["Service"]["spec"]["selector"] == deployment["selector"]["matchLabels"]
         c = deployment["template"]["spec"]["containers"][0]
+        if env == "prod":
+            assert deployment["strategy"]["rollingUpdate"] == {"maxUnavailable": 0, "maxSurge": 1}
+            assert c["readinessProbe"] == {"httpGet": {"path": "/", "port": "http"}, "periodSeconds": 5}
+            assert c["lifecycle"]["preStop"]["sleep"]["seconds"] == 5
+        else:
+            assert deployment["strategy"]["rollingUpdate"]["maxSurge"] == 0
+            assert "tcpSocket" in c["readinessProbe"]
         assert c["image"] == REPO + "@" + DIGEST
         assert c["resources"]["requests"] == {"cpu": "100m", "memory": "128Mi"}
 

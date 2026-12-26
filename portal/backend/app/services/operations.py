@@ -99,11 +99,11 @@ async def tick(store, settings):
                 await transition(conn, oid, "done", calls)
 
 
-async def worker(store, settings):
+async def worker(store, settings, first_sync):
     while True:
         try:
             await tick(store, settings)
-            await service_operations.tick(store, settings)
+            await service_operations.tick(store, settings, first_sync)
         except Exception as exc:
             logging.getLogger(__name__).warning("Change worker deferred (%s)", type(exc).__name__)
         await asyncio.sleep(5)

@@ -18,6 +18,7 @@ from ..catalog import ProjectId
 from ..integrations import deployments, gitops, registry
 from ..services.service_operations import track
 from .dependencies import Context
+from .rollout import desired_resources, production_capacity
 
 DIGEST = r"sha256:[a-f0-9]{64}"
 SHA = r"[a-f0-9]{40}"
@@ -218,7 +219,7 @@ async def guard(conn, auth, user, project):
         raise HTTPException(409, "Project deletion in progress.")
 
 
-async def release(ctx, user, project, env, name, change=None):
+async def release(ctx, user, project, env, name, change=None, *, verify=None):
     authorize(ctx, user, project, env)
     s = ctx.settings
     auth = ctx.auth
@@ -303,6 +304,12 @@ async def release(ctx, user, project, env, name, change=None):
                 raise gitops.conflict()
             if env == "prod" and change.confirmation != app:
                 raise HTTPException(400, "Confirm the production application name.")
+            if verify:
+                await verify(head)
+            if env == "prod":
+                await asyncio.to_thread(
+                    production_capacity, s, f"{project}-prod", name, desired_resources(text)
+                )
             target = repo + "@" + change.target
             if initial and change.action == "deploy" and target == current_image:
                 if row["revision"] != head and not await matches(row["revision"]):

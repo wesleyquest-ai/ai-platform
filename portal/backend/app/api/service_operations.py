@@ -56,6 +56,8 @@ def router(ctx: Context):
             raise HTTPException(404, "Operation not found.")
         row = rows[0]
         events = row.pop("events")
+        row["target"].pop("admin", None)
+        row["target"].pop("first", None)
         return {"op": {**row, "kind": "service"}, "events": events}
 
     return api

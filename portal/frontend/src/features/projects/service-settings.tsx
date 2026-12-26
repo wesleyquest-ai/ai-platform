@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input"
 import type { Release } from "./deployments"
 
 type Resources = {cpu:number; memory:number; replicas:number}
-type Plan = {head:string; uid:string; prune:boolean; resources:Resources}
+type Plan = {head:string; uid:string; prune:boolean; readiness_path?:string|null; resources:Resources}
 type Action = "configure" | "delete"
 
 const fields = [
@@ -33,13 +33,15 @@ function Editor({row,plan,path,refresh}:{row:Release;plan:Plan;path:string;refre
   const [confirmation,setConfirmation]=useState("")
   const deleting=action==="delete"
   const prod=row.environment==="prod"
-  const changed=fields.some(([key])=>draft[key]!==plan.resources[key])
+  const [readiness,setReadiness]=useState(plan.readiness_path??"/")
+  const probeChange=prod && plan.readiness_path!==undefined && readiness!==plan.readiness_path
+  const changed=probeChange||fields.some(([key])=>draft[key]!==plan.resources[key])
   const save=useMutation({
     retry:false,
     mutationFn:async()=>{
       const response=await fetch("/api/v1"+path,{
         method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({action,head:plan.head,uid:plan.uid,confirmation,resources:deleting?null:draft}),
+        body:JSON.stringify({action,head:plan.head,uid:plan.uid,confirmation,readiness_path:prod&&!deleting?readiness:undefined,resources:deleting?null:draft}),
       })
       const result=await response.json()
       if(!response.ok)throw new Error(typeof result.detail==="string"?result.detail:"Check GitOps before retrying.")
@@ -67,6 +69,7 @@ function Editor({row,plan,path,refresh}:{row:Release;plan:Plan;path:string;refre
       {fields.map(([key,label])=><div key={key} className="flex justify-between border-b pb-2">
         <span>{label}</span><span>{plan.resources[key]} → {draft[key]}</span>
       </div>)}
+      {prod&&<p>HTTP readiness · {plan.readiness_path??"TCP"} → {readiness}. One temporary pod is required.</p>}
       <p>Requests and limits will match. Changing CPU or memory restarts pods. A single replica may cause downtime.</p>
       {prod && <label className="flex items-start gap-2 rounded-md border border-amber-500 p-3">
         <input type="checkbox" className="mt-1" checked={confirmation===row.application}
@@ -89,8 +92,10 @@ function Editor({row,plan,path,refresh}:{row:Release;plan:Plan;path:string;refre
         <Input className="w-32" type="number" min={min} max={max} required value={draft[key]||""}
           onChange={e=>setDraft({...draft,[key]:Number(e.target.value)})}/>
       </label>)}
+      {prod&&<label className="flex items-center justify-between gap-2">HTTP readiness path<Input className="w-40" required maxLength={128} value={readiness} onChange={e=>setReadiness(e.target.value)}/></label>}
+      {prod&&plan.readiness_path===null&&<p>Saving enables rolling updates with one extra pod. Confirm that the readiness path returns HTTP 200.</p>}
       <p className="text-muted-foreground">Total · {draft.replicas*draft.cpu}m CPU · {draft.replicas*draft.memory} MiB</p>
-      <Button disabled={!changed || row.sync!=="Synced" || row.health!=="Healthy"}>Review settings</Button>
+      <Button disabled={!changed || row.sync!=="Synced" || (row.health!=="Healthy"&& !(probeChange&&row.health==="Degraded"))}>Review settings</Button>
     </form>
     <div className="space-y-3 border-t pt-4">
       <h3 className="font-semibold">Danger zone</h3>

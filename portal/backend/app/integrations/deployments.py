@@ -201,6 +201,8 @@ def read(settings, allowed, application=None):
             and (application is None or row["application"] == application)
             and (row["environment"] == "dev" or row["project"] in production)
         ]
+        for row in rows:
+            row["production_configured"] = row["project"] in production
         apps = client.AppsV1Api(api.api_client)
         index = {(row["namespace"], row["service"]): row for row in rows}
         for ns in sorted({row["namespace"] for row in rows}):

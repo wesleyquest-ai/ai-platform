@@ -16,6 +16,7 @@ from .api import (
     overview,
     preferences,
     projects,
+    promotions,
     releases,
     service_operations,
     service_settings,
@@ -57,6 +58,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         overview,
         infrastructure_api,
         projects,
+        promotions,
         releases,
         service_settings,
         service_operations,
@@ -78,7 +80,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 if settings.projects_file:
                     cleanup = asyncio.gather(
                         deletions.worker(auth.memberships, settings),
-                        changes.worker(auth.memberships, settings),
+                        changes.worker(auth.memberships, settings, promotions.first_sync),
                         *([workspace_service.worker(ctx)] if settings.workspace_enabled else []),
                     )
             elif auth.issuer and settings.projects_file:

@@ -1,13 +1,12 @@
 """Project service registration through one conditional GitOps commit."""
 
 import asyncio
-from typing import Literal
+from typing import Annotated, Literal
 
 import yaml
 from fastapi import APIRouter, HTTPException, Query, Request
 from kubernetes import client
 from kubernetes.client.exceptions import ApiException
-from kubernetes.utils.quantity import parse_quantity
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
 from ..catalog import ProjectId, adapter
@@ -18,6 +17,7 @@ from ..service_renderer import registration
 from ..services.service_operations import track
 from . import releases
 from .dependencies import Context
+from .rollout import capacity, current_quota
 
 MANAGED = "clusters/onprem/services/managed"
 Environment = Literal["dev", "prod"]
@@ -30,10 +30,14 @@ class Resources(BaseModel):
     replicas: int = Field(ge=1, le=100, strict=True)
 
 
+ReadinessPath = Annotated[str, Field(pattern=r"^/[A-Za-z0-9/_.-]*$", max_length=128)]
+
+
 class Service(Resources):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(pattern=r"^[a-z](?:[a-z0-9-]*[a-z0-9])?$", max_length=48)
     repository: str = Field(pattern=f"^{registry.REPOSITORY}$", max_length=255)
+    readiness_path: ReadinessPath = "/"
     source: HttpUrl | None = None
     digest: str = Field(pattern=f"^{releases.DIGEST}$")
     tag: str | None = Field(default=None, pattern=f"^{registry.TAG}$")
@@ -48,34 +52,6 @@ class Service(Resources):
         ):
             raise ValueError("Use an HTTPS repository link without credentials, query or fragment.")
         return value
-
-
-def allocation(spec):
-    requests = {"cpu": f"{spec.cpu}m", "memory": f"{spec.memory}Mi"}
-    needed = {"pods": "1", **{f"{k}.{r}": v for k in ("requests", "limits") for r, v in requests.items()}}
-    return {key: spec.replicas * parse_quantity(value) for key, value in needed.items()}
-
-
-def capacity(quota, spec, previous=None):
-    before = allocation(previous) if previous else {}
-    for key, value in allocation(spec).items():
-        if not quota or key not in (quota.hard or {}) or key not in (quota.used or {}):
-            raise HTTPException(409, "Wait for project quota status.")
-        if parse_quantity(quota.used[key]) + max(0, value - before.get(key, 0)) > parse_quantity(
-            quota.hard[key]
-        ):
-            raise HTTPException(409, f"Insufficient quota for {key}.")
-
-
-def current_quota(api, ns):
-    return next(
-        (
-            item.status
-            for item in _pages(api.list_namespaced_resource_quota, ns)
-            if item.metadata.name == "project-capacity"
-        ),
-        None,
-    )
 
 
 def check_cluster(settings, ns, app, spec):
@@ -118,11 +94,11 @@ def check_cluster(settings, ns, app, spec):
             if any(item.metadata.name == spec.name for item in _pages(listing, ns)):
                 raise HTTPException(409, "Service or deployment name already in use.")
         quota = current_quota(api, ns)
-        capacity(quota, spec)
+        capacity(quota, spec, surge=ns.endswith("-prod"))
         return bool(scope)
 
 
-def manifests(project, env, spec, repo, *, workspace_access=True):
+def manifests(project, env, spec, repo, *, workspace_access=True, rolling=True):
     namespace = f"{project}-{env}"
     environment = "production" if env == "prod" else "development"
     docs = registration(project, [spec.name], repo + ".git", environment)
@@ -184,6 +160,20 @@ def manifests(project, env, spec, repo, *, workspace_access=True):
     }
     if env == "dev" and workspace_access:
         patch["spec"]["template"]["metadata"] = {"labels": {SERVICE_ACCESS: "http"}}
+    if env == "prod" and rolling:
+        patch["spec"].update(
+            minReadySeconds=5,
+            strategy={"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0}},
+        )
+        template = patch["spec"]["template"]["spec"]
+        template["terminationGracePeriodSeconds"] = 35
+        app_container = template["containers"][0]
+        app_container["readinessProbe"] = {
+            "$patch": "replace",
+            "httpGet": {"path": spec.readiness_path, "port": "http"},
+            "periodSeconds": 5,
+        }
+        app_container["lifecycle"] = {"preStop": {"sleep": {"seconds": 5}}}
     overlay = {
         **k,
         "namespace": namespace,
@@ -206,7 +196,7 @@ def manifests(project, env, spec, repo, *, workspace_access=True):
     return {path: yaml.safe_dump(value, sort_keys=False) for path, value in output.items()}
 
 
-async def register(ctx, user, project, env, spec):
+async def register(ctx, user, project, env, spec, *, verify=None):
     releases.authorize(ctx, user, project, env)
     if not user.admin and user.roles.get(project) != "owner":
         raise HTTPException(403, "Project owner required.")
@@ -227,7 +217,25 @@ async def register(ctx, user, project, env, spec):
             s.gitops_write_token,
             s.gitops_web_url if s.gitops_provider == "gitlab" else None,
         ) as writer:
-            head, files = await writer.read([*updates, gitops.CATALOG])
+            sibling = "dev" if env == "prod" else "prod"
+            other = f"{MANAGED}/{project}-{spec.name}-{sibling}.yaml"
+            overlay = (
+                f"apps/{project}/{spec.name}/overlays/"
+                + ("development" if env == "prod" else "production")
+                + "/kustomization.yaml"
+            )
+            head, files = await writer.read([*updates, gitops.CATALOG, other, overlay])
+            if files.get(overlay) is not None or files.get(other) is not None:
+                if not files.get(other):
+                    raise HTTPException(409, "This service is managed separately. Check GitOps.")
+                sibling_repo, _ = releases.overlay(files.get(overlay), f"{project}-{sibling}", spec.name)
+                source = yaml.safe_load(files[other])["metadata"]["annotations"].get(
+                    deployments.PREFIX + "source"
+                )
+                if sibling_repo != spec.repository or source != (str(spec.source) if spec.source else None):
+                    raise HTTPException(
+                        409, "Use the same image and Git repositories in both environments."
+                    )
             catalog = adapter.validate_json(files[gitops.CATALOG] or "{}")
             if project not in catalog or catalog[project] != ctx.definitions().get(project):
                 raise gitops.conflict()
@@ -255,6 +263,8 @@ async def register(ctx, user, project, env, spec):
                 await registry.verify(s, ns, spec.repository, spec.tag, spec.digest)
             else:
                 await asyncio.to_thread(registry.credentials, s, ns, spec.repository)
+            if verify:
+                await verify(head)
             receipt = await writer.write(head, updates, f"register {app}", f"Portal actor: {user.id}")
             return {"application": app, "revision": receipt["commit"]}
 

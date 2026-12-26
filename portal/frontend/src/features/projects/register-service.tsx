@@ -23,6 +23,7 @@ function Registration({project,production,env,close}:Props & {close:()=>void}) {
   const [target,setTarget]=useState(env==="prod" && production?"prod":"dev")
   const [name,setName]=useState("")
   const [repository,setRepository]=useState("")
+  const [readiness,setReadiness]=useState("/")
   const [source,setSource]=useState("")
   const [image,setImage]=useState<ImageChoice>({digest:""})
   const [settings,setSettings]=useState({port:"8000",cpu:"100",memory:"128",replicas:target==="prod"?"2":"1"})
@@ -41,7 +42,7 @@ function Registration({project,production,env,close}:Props & {close:()=>void}) {
     mutationFn:async()=>{
       const response=await fetch("/api/v1/projects/"+project+"/services/"+target,{
         method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({name,repository,source:source||null,...image,
+        body:JSON.stringify({name,repository,source:source||null,...image,readiness_path:prod?readiness:"/",
           ...Object.fromEntries(resources.map(([k])=>[k,Number(settings[k])])),
           confirmation:prod?app:""}),
       })
@@ -66,10 +67,11 @@ function Registration({project,production,env,close}:Props & {close:()=>void}) {
         {source && <p>{source}</p>}
         <p>ClusterIP · TCP {settings.port} · {settings.replicas} pod(s)</p>
         <p>{settings.cpu}m CPU · {settings.memory} MiB per pod</p>
+        {prod&&<p>HTTP readiness · {readiness} · Allow one temporary pod for updates.</p>}
         {prod?<label className="flex items-start gap-2 rounded-md border border-amber-500 p-3">
           <input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} className="mt-1"/>
           Register in production · {app}. The first deployment requires a separate action.
-        </label>:<p>Registration starts an automatic deployment in development.</p>}
+        </label>:<p>Development deploys automatically. Use Promote to add production later.</p>}
         {save.error && <p className="text-destructive" role="alert">{save.error.message}</p>}
         <div className="flex gap-2">
           <Button variant="outline" disabled={save.isPending} onClick={()=>{setReview(false);save.reset()}}>Back</Button>
@@ -97,6 +99,7 @@ function Registration({project,production,env,close}:Props & {close:()=>void}) {
             <Input type="number" min={min} max={max} required value={settings[k]} onChange={e=>setSettings({...settings,[k]:e.target.value})}/>
           </label>)}
         </div>
+        {prod?<label className="block">HTTP readiness path<Input maxLength={128} required value={readiness} onChange={e=>setReadiness(e.target.value)}/></label>:<p>Register once here, then use Promote to deploy the tested image to production.</p>}
         <p className="text-xs text-muted-foreground">CPU and memory requests equal limits. The image must run as UID 10001 with a read-only root filesystem. Internal TCP service only.</p>
         <div className="sticky bottom-0 bg-background py-2"><Button type="submit" disabled={!/^sha256:[0-9a-f]{64}$/.test(image.digest) || app.length>63}>Review registration</Button></div>
       </form>}

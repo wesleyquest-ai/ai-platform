@@ -174,6 +174,9 @@ def test_manage(monkeypatch):
     with pytest.raises(HTTPException):
         submit("delete", confirmation=APP)
     row["managed"] = True
+    with pytest.raises(HTTPException, match="headroom"):
+        submit("configure", confirmation=APP, resources=dict(cpu=150, memory=192, replicas=2))
+    quota.used.update({"pods": "3", "requests.cpu": "600m", "limits.cpu": "600m"})
     git.write.assert_not_called()
     submit("configure", confirmation=APP, resources=dict(cpu=150, memory=192, replicas=2))
     updated = git.write.call_args.args[1]

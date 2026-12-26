@@ -4,6 +4,7 @@ import asyncio
 import logging
 import re
 
+import httpx
 from fastapi import HTTPException
 from kubernetes import client
 from kubernetes.utils.quantity import parse_quantity
@@ -48,6 +49,8 @@ async def track(ctx, user, project, env, name, action, target, submit):
             reason = (
                 f"Request failed (HTTP {exc.status_code}). Check the service and GitOps before retrying."
             )
+            if exc.status_code == 409 and str(exc.detail).startswith("Insufficient quota for "):
+                reason = str(exc.detail)
         async with store.pool.connection() as conn:
             await record(conn, oid, "commit", reason, failed=True)
         raise
@@ -63,7 +66,8 @@ def matches(deployment, target):
     containers = deployment.spec.template.spec.containers
     digest = target.get("digest")
     if digest and not any(
-        c.image.endswith("@" + digest)
+        ("repository" not in target or c.name == "app")
+        and c.image.endswith("@" + digest)
         and ("repository" not in target or c.image == target["repository"] + "@" + digest)
         for c in containers
     ):
@@ -71,6 +75,11 @@ def matches(deployment, target):
     if "cpu" not in target:
         return True
     app = next((c for c in containers if c.name == "app"), None)
+    if target.get("readiness_path"):
+        if not app or not app.readiness_probe or not app.readiness_probe.http_get:
+            return False
+        if app.readiness_probe.http_get.path != target["readiness_path"]:
+            return False
     return bool(
         app
         and app.resources
@@ -154,7 +163,8 @@ def observe(settings, job):
             (op.get("operation") or {}).get("sync") or {}
         ).get("revision")
         if (
-            rev == job["revision"]
+            rev
+            and rev == job["revision"]
             and row["operation"] in ("Error", "Failed")
             and not app.get("operation")
             and job["action"] != "retry"
@@ -162,8 +172,6 @@ def observe(settings, job):
             return state, "Argo CD sync failed. Review deployment events."
         if row["sync"] != "Synced" or not dep or not matches(dep, target):
             return state, "compare"
-        if app.get("operation") or row["operation"] in ("Running", "Terminating"):
-            return state, "rollout"
         if row["operation"] in ("Failed", "Error"):
             return state, "compare"
         status = dep.status
@@ -174,6 +182,8 @@ def observe(settings, job):
             c.reason == "ProgressDeadlineExceeded" and c.status == "False" for c in status.conditions or []
         ):
             return state, "Deployment exceeded its progress deadline."
+        if app.get("operation") or row["operation"] in ("Running", "Terminating"):
+            return state, "rollout"
         if (
             row["health"] == "Healthy"
             and svc
@@ -192,7 +202,7 @@ def observe(settings, job):
         return state, "rollout"
 
 
-async def tick(store, settings):
+async def tick(store, settings, first_sync=None):
     async with store.pool.connection() as conn:
         rows = await conn.execute(
             """SELECT *,started_at<now()-interval '15 minutes' AS expired
@@ -217,7 +227,22 @@ async def tick(store, settings):
             return
         await conn.execute("UPDATE service_operations SET checked_at=clock_timestamp() WHERE id=%s", (oid,))
         try:
+            if job["action"] == "promote" and job["target"].get("first"):
+                await first_sync(conn, settings, job)
+                return
             resources, result = await asyncio.to_thread(observe, settings, job)
+        except HTTPException as exc:
+            await record(conn, oid, phase, str(exc.detail), failed=True)
+            return
+        except httpx.HTTPError:
+            await record(
+                conn,
+                oid,
+                phase,
+                "Could not confirm production sync. Review Argo CD and Deploy.",
+                failed=True,
+            )
+            return
         except client.ApiException as exc:
             if exc.status in (401, 403):
                 await record(

@@ -172,6 +172,7 @@ def test_manual_deploy_rollback_and_retry(monkeypatch):
     ctx, user = context()
     ctx.auth.issuer = str(uuid4())
     db = ctx.auth.memberships = Memberships(os.environ["TEST_DATABASE_URL"], ctx.auth.issuer)
+    monkeypatch.setattr(releases, "production_capacity", Mock())
     state = dict(busy=False, sync="Synced", operation="Succeeded", health="Healthy", revision=HEAD)
     monkeypatch.setattr(releases, "snapshot", lambda *_: (APP, "uid", PATH, False, state))
     git = Mock()

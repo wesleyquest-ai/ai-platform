@@ -16,7 +16,8 @@ from ..integrations.kubernetes import _TIMEOUT, _core_api
 from ..services.service_operations import track
 from . import releases
 from .dependencies import Context
-from .services import MANAGED, Environment, Resources, Service, capacity, current_quota, manifests
+from .rollout import capacity, current_quota
+from .services import MANAGED, Environment, ReadinessPath, Resources, Service, manifests
 
 
 class Edit(BaseModel):
@@ -25,6 +26,7 @@ class Edit(BaseModel):
     uid: str = Field(min_length=1, max_length=128)
     head: str = Field(pattern=f"^{releases.SHA}$")
     resources: Resources | None = None
+    readiness_path: ReadinessPath | None = None
     confirmation: str = ""
 
 
@@ -84,6 +86,7 @@ def original(files, project, env, name, path, url):
         port = yaml.safe_load(files[f"apps/{project}/{name}/base/service.yaml"])["spec"]["ports"][0]["port"]
         spec = Service(
             name=name,
+            readiness_path=container.get("readinessProbe", {}).get("httpGet", {}).get("path", "/"),
             repository=doc["images"][0]["newName"],
             digest=doc["images"][0]["digest"],
             source=app["metadata"]["annotations"].get(deployments.PREFIX + "source"),
@@ -94,7 +97,12 @@ def original(files, project, env, name, path, url):
         )
         # Keep pre-access development overlays editable without opting them in on resize.
         expected = manifests(
-            project, env, spec, url, workspace_access="metadata" in patch["spec"]["template"]
+            project,
+            env,
+            spec,
+            url,
+            workspace_access="metadata" in patch["spec"]["template"],
+            rolling="strategy" in patch["spec"],
         )
         if any(files.get(key) != value for key, value in expected.items()):
             raise ValueError
@@ -163,8 +171,10 @@ async def manage(ctx, user, project, env, name, edit=None):
             if f"projects/deleting/{project}.json" in tree:
                 raise gitops.conflict()
             prune, quota = await asyncio.to_thread(inspect_live, s, app, uid, project, env, name)
+            standard = files[path] == manifests(project, env, original_spec, s.gitops_web_url)[path]
             if not edit:
                 return dict(
+                    readiness_path=original_spec.readiness_path if env == "prod" and standard else None,
                     head=head,
                     uid=uid,
                     prune=prune,
@@ -183,15 +193,30 @@ async def manage(ctx, user, project, env, name, edit=None):
                     raise HTTPException(409, "Verify onprem-services sync and deletion settings.")
                 updates = removal(tree, project, env, name, path)
             else:
-                if not edit.resources or row["sync"] != "Synced" or row["health"] != "Healthy":
+                repair = (
+                    env == "prod"
+                    and edit.readiness_path
+                    and edit.readiness_path != original_spec.readiness_path
+                    and row["health"] == "Degraded"
+                )
+                if (
+                    not edit.resources
+                    or row["sync"] != "Synced"
+                    or (row["health"] != "Healthy" and not repair)
+                ):
                     raise HTTPException(409, "Wait for a healthy, synced deployment.")
                 new = original_spec.model_copy(update=edit.resources.model_dump())
-                if new == original_spec:
+                if env == "prod":
+                    if not standard and not edit.readiness_path:
+                        raise HTTPException(
+                            409, "Review the HTTP readiness path in Settings before upgrading."
+                        )
+                    new.readiness_path = edit.readiness_path or original_spec.readiness_path
+                if new == original_spec and (standard or env != "prod"):
                     raise HTTPException(409, "No resource changes.")
-                capacity(quota, new, original_spec)
-                access = files[path] == manifests(project, env, original_spec, s.gitops_web_url)[path]
+                capacity(quota, new, original_spec, surge=env == "prod")
                 updates = {
-                    path: manifests(project, env, new, s.gitops_web_url, workspace_access=access)[path]
+                    path: manifests(project, env, new, s.gitops_web_url, workspace_access=standard)[path]
                 }
                 if not auto:
                     await releases.sync(s, app, ns + "-apps", expected_uid=uid)
@@ -237,7 +262,13 @@ def router(ctx: Context):
             env,
             name,
             edit.action,
-            dict(uid=edit.uid, **(edit.resources.model_dump() if edit.resources else {})),
+            dict(
+                uid=edit.uid,
+                **(edit.resources.model_dump() if edit.resources else {}),
+                **(
+                    {"readiness_path": edit.readiness_path} if env == "prod" and edit.readiness_path else {}
+                ),
+            ),
             lambda: manage(ctx, user, project, env, name, edit),
         )
 
