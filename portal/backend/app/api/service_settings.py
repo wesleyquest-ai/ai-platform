@@ -92,7 +92,10 @@ def original(files, project, env, name, path, url):
             cpu=int(amounts["cpu"].removesuffix("m")),
             memory=int(amounts["memory"].removesuffix("Mi")),
         )
-        expected = manifests(project, env, spec, url)
+        # Keep pre-access development overlays editable without opting them in on resize.
+        expected = manifests(
+            project, env, spec, url, workspace_access="metadata" in patch["spec"]["template"]
+        )
         if any(files.get(key) != value for key, value in expected.items()):
             raise ValueError
         return spec
@@ -186,7 +189,10 @@ async def manage(ctx, user, project, env, name, edit=None):
                 if new == original_spec:
                     raise HTTPException(409, "No resource changes.")
                 capacity(quota, new, original_spec)
-                updates = {path: manifests(project, env, new, s.gitops_web_url)[path]}
+                access = files[path] == manifests(project, env, original_spec, s.gitops_web_url)[path]
+                updates = {
+                    path: manifests(project, env, new, s.gitops_web_url, workspace_access=access)[path]
+                }
                 if not auto:
                     await releases.sync(s, app, ns + "-apps", expected_uid=uid)
             result = await writer.write(head, updates, f"{edit.action} {app}", f"Portal actor: {user.id}")

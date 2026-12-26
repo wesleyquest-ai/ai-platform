@@ -119,6 +119,9 @@ def test_service_render(tmp_path, env):
         assert set(objs) == {"Deployment", "Service"}
         deployment = objs["Deployment"]["spec"]
         assert deployment["replicas"] == 2
+        label = "platform.ai-platform.io/workspace-access"
+        assert deployment["template"]["metadata"]["labels"].get(label) == ("http" if env == "dev" else None)
+        assert label not in deployment["selector"]["matchLabels"]
         assert objs["Service"]["spec"]["selector"] == deployment["selector"]["matchLabels"]
         c = deployment["template"]["spec"]["containers"][0]
         assert c["image"] == REPO + "@" + DIGEST

@@ -241,3 +241,45 @@ def test_rollout_filters_events_by_controller_uid(monkeypatch):
     assert result["issues"] == ["ProgressDeadlineExceeded"]
     assert [e["hint"] for e in result["events"]] == ["Registry access denied"]
     assert "hidden-secret" not in str(result)
+
+
+def test_internal_endpoint(monkeypatch):
+    from app.integrations import workspaces as w
+
+    ns = SimpleNamespace
+    row = dict(service="demo", namespace="project-lab-dev", environment="dev")
+    labels = {w.APP: "demo", w.SERVICE_ACCESS: "http"}
+    pod = ns(metadata=ns(labels=labels), spec=ns(containers=[ns(ports=[ns(name="http", protocol="TCP")])]))
+    dep = ns(spec=ns(template=pod))
+    spec = ns(
+        type="ClusterIP",
+        cluster_ip="10.43.0.1",
+        selector={w.APP: "demo"},
+        ports=[ns(name="http", target_port="http", protocol="TCP", port=8081)],
+    )
+    svc = ns(metadata=ns(name="demo", deletion_timestamp=None), spec=spec)
+    assert deployments.internal_endpoint(svc, dep, row) == dict(
+        url="http://demo:8081", port=8081, workspace=True
+    )
+    prod = dict(row, environment="prod", namespace="project-lab-prod")
+    assert deployments.internal_endpoint(svc, dep, prod) == dict(
+        url="http://demo.project-lab-prod.svc:8081", port=8081, workspace=False
+    )
+    api = Mock()
+    network = Mock()
+    monkeypatch.setattr(deployments.client, "NetworkingV1Api", lambda _: network)
+    monkeypatch.setattr(
+        deployments, "_pages", lambda method, ns: [svc] if method == api.list_namespaced_service else []
+    )
+    settings = ns(workspace_enabled=True, workspace_egress=[])
+    assert not deployments.access(api, settings, row, dep)["workspace"]
+    settings.workspace_egress = [w.SERVICE_EGRESS]
+    api.api_client.sanitize_for_serialization.return_value = []
+    assert not deployments.access(api, settings, row, dep)["workspace"]
+    labels.pop(w.SERVICE_ACCESS)
+    assert not deployments.internal_endpoint(svc, dep, row)["workspace"]
+    spec.selector = {w.APP: "other"}
+    assert deployments.internal_endpoint(svc, dep, row) is None
+    spec.selector = {w.APP: "demo"}
+    spec.type = "ExternalName"
+    assert deployments.internal_endpoint(svc, dep, row) is None

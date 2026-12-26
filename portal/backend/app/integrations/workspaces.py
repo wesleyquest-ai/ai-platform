@@ -20,6 +20,18 @@ INSTANCE = "app.kubernetes.io/instance"
 OWNER = "platform.ai-platform.io/owner"
 SPEC = "platform.ai-platform.io/workspace"
 NAME = "portal-workspace"
+SERVICE_ACCESS = "platform.ai-platform.io/workspace-access"
+SERVICE_SELECTOR = {
+    "matchLabels": {SERVICE_ACCESS: "http"},
+    "matchExpressions": [{"key": APP, "operator": "NotIn", "values": [NAME]}],
+}
+HTTP_PORTS = [{"protocol": "TCP", "port": "http"}]
+SERVICE_EGRESS = {"to": [{"podSelector": SERVICE_SELECTOR}], "ports": HTTP_PORTS}
+SERVICE_INGRESS = {
+    "podSelector": SERVICE_SELECTOR,
+    "policyTypes": ["Ingress"],
+    "ingress": [{"from": [{"podSelector": {"matchLabels": {APP: NAME}}}], "ports": HTTP_PORTS}],
+}
 HOME_PATH = "/home/workspace"
 PULL_CONFIG = Path("/etc/portal/workspace-pull/.dockerconfigjson")
 
@@ -63,6 +75,11 @@ def check_policies(policies, expected_egress=None):
             raise HTTPException(409, "Review workspace egress policy before starting.")
     elif expected_egress:
         raise HTTPException(409, "Wait for the workspace egress policy.")
+    service = rules.pop("workspace-service-ingress", None)
+    if service is not None and service != SERVICE_INGRESS:
+        raise HTTPException(409, "Review workspace service access before starting.")
+    if SERVICE_EGRESS in (expected_egress or []) and not service:
+        raise HTTPException(409, "Wait for workspace service access policies.")
     local = rules.get("allow-same-namespace-ingress", {})
     excluded = {"matchExpressions": [{"key": APP, "operator": "NotIn", "values": [NAME]}]}
     portal = {

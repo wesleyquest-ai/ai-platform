@@ -28,6 +28,18 @@ PROD = services.manifests(KEY, "prod", SPEC, URL)
 DEV = services.manifests(KEY, "dev", SPEC, URL)
 
 
+def test_development_access_compatibility():
+    path = PATH.replace("production", "development")
+    legacy = services.manifests(KEY, "dev", SPEC, URL, workspace_access=False)
+    assert legacy[path] != DEV[path]
+    for files in (legacy, DEV):
+        assert settings.original(files, KEY, "dev", "sample", path, URL) == SPEC
+    assert (
+        legacy["apps/project-lab/sample/base/deployment.yaml"]
+        == PROD["apps/project-lab/sample/base/deployment.yaml"]
+    )
+
+
 def test_files():
     assert settings.original(PROD, KEY, "prod", "sample", PATH, URL) == SPEC
     for key in PROD:

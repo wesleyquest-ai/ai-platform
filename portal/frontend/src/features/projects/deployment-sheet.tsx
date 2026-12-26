@@ -1,3 +1,4 @@
+import { CopyButton } from "@/components/operations/copy-button"
 import { sessionQuery } from "../auth/api"
 import { ServiceSettings } from "./service-settings"
 import { ReleaseControls } from "./release-controls"
@@ -10,6 +11,7 @@ import { apiQuery } from "@/lib/api"
 import type { Release } from "./deployments"
 
 type Detail = Release & {
+  access?: { url: string; port: number; workspace: boolean } | null
   managed?: boolean
   source_repository?: string
   started?: string
@@ -33,6 +35,35 @@ export function refreshInterval(query: { state: { data?: Release[] } }) {
 const date = (value?: string | null) => value ? new Date(value).toLocaleString() : "—"
 const content = "space-y-3 overflow-y-auto py-4 text-sm [overflow-wrap:anywhere]"
 
+function ServiceAccess({ row }: { row: Detail }) {
+  const endpoint = row.access
+  if (!endpoint) return <p className="text-muted-foreground">
+    No matching internal HTTP endpoint found. Check the ClusterIP Service and its named HTTP port.
+  </p>
+  const command = "curl " + endpoint.url
+  return <>
+    <h3 className="font-semibold">Internal endpoint</h3>
+    <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 p-3">
+      <code className="min-w-0 flex-1 select-all break-all">{endpoint.url}</code>
+      <CopyButton text={endpoint.url} label="Copy URL" />
+    </div>
+    <p className="text-muted-foreground">ClusterIP · HTTP · Port {endpoint.port}</p>
+    <div className="space-y-3 border-t pt-4">
+      <h3 className="font-semibold">Workspace access</h3>
+      {row.environment === "prod" ? <p>Production is isolated from development workspaces.</p> :
+        !endpoint.workspace ? <p>Workspace access is unavailable for this service. Check its pod label and network policies.</p> :
+        <>
+          <p>Run in a workspace in <strong>{row.namespace}</strong>.</p>
+          {!row.ready && <p role="status">Waiting for a ready pod.</p>}
+          <div className="flex flex-wrap items-center gap-2 rounded-md border p-3">
+            <code className="min-w-0 flex-1 select-all break-all">{command}</code>
+            <CopyButton text={command} label="Copy command" />
+          </div>
+        </>}
+    </div>
+  </>
+}
+
 export function DeploymentSheet({ release, close }: { release: Release; close: () => void }) {
   const user = useQuery(sessionQuery).data?.user
   const role = user?.roles?.[release.project]
@@ -51,9 +82,9 @@ export function DeploymentSheet({ release, close }: { release: Release; close: (
         <ErrorState error={query.error} retry={()=>void query.refetch()}/> :
         !row ? <p>This service is no longer listed. Refresh deployments to check the current state.</p> :
         <Tabs defaultValue="Overview" className="min-h-0 flex-1">
-          <TabsList variant="line" aria-label="Deployment views" className="w-full shrink-0 justify-start overflow-x-auto border-b">
-            {["Overview","Events","Resources","Details",...(permitted?["Deploy"]:[]),...(manage?["Settings"]:[])].map(tab =>
-              <TabsTrigger key={tab} value={tab} className="px-1 text-xs sm:text-sm">{tab}</TabsTrigger>)}
+          <TabsList variant="line" aria-label="Deployment views" className="w-full shrink-0 flex-wrap justify-start border-b group-data-[orientation=horizontal]/tabs:h-auto">
+            {["Overview","Events","Resources","Access","Details",...(permitted?["Deploy"]:[]),...(manage?["Settings"]:[])].map(tab =>
+              <TabsTrigger key={tab} value={tab} className="h-8 px-1 text-xs sm:text-sm">{tab}</TabsTrigger>)}
           </TabsList>
           <TabsContent value="Overview" className={content}>
             <h3 className="font-semibold">{row.sync} · {row.health}</h3>
@@ -89,6 +120,7 @@ export function DeploymentSheet({ release, close }: { release: Release; close: (
               {p.reason && <p className="text-destructive">{p.reason}</p>}
             </div>)}
           </TabsContent>
+          <TabsContent value="Access" className={content}><ServiceAccess row={row}/></TabsContent>
           {manage && <TabsContent value="Settings" className={content}><ServiceSettings row={row}/></TabsContent>}
           {permitted && <TabsContent value="Deploy" className={content}><ReleaseControls row={row}/></TabsContent>}
           <TabsContent value="Details" className={content}>

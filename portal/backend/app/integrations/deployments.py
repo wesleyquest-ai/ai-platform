@@ -2,9 +2,12 @@
 
 import re
 
+from fastapi import HTTPException
 from kubernetes import client
+from urllib3.exceptions import HTTPError
 
 from .. import catalog
+from . import workspaces
 from .kubernetes import _TIMEOUT, _core_api, _pages, _pod, recent_events
 
 PREFIX = "platform.ai-platform.io/"
@@ -127,6 +130,61 @@ def rollout(api, apps, ns, deployment):
     }
 
 
+def internal_endpoint(service, deployment, row):
+    spec = service.spec
+    name = row["service"]
+    labels = deployment.spec.template.metadata.labels or {}
+    if (
+        service.metadata.name != name
+        or service.metadata.deletion_timestamp
+        or spec.type != "ClusterIP"
+        or spec.cluster_ip in (None, "", "None")
+        or not spec.selector
+        or spec.selector.get(workspaces.APP) != name
+        or any(labels.get(k) != v for k, v in spec.selector.items())
+        or name == workspaces.NAME
+    ):
+        return None
+    for port in spec.ports or []:
+        if port.protocol != "TCP" or port.name != "http" or port.target_port != "http":
+            continue
+        if not any(
+            p.name == "http" and p.protocol == "TCP"
+            for c in deployment.spec.template.spec.containers
+            for p in c.ports or []
+        ):
+            continue
+        host = name if row["environment"] == "dev" else f"{name}.{row['namespace']}.svc"
+        return {
+            "url": f"http://{host}:{port.port}",
+            "port": port.port,
+            "workspace": row["environment"] == "dev" and labels.get(workspaces.SERVICE_ACCESS) == "http",
+        }
+    return None
+
+
+def access(api, settings, row, deployment):
+    ns = row["namespace"]
+    for service_obj in _pages(api.list_namespaced_service, ns):
+        if service_obj.metadata.name != row["service"]:
+            continue
+        endpoint = internal_endpoint(service_obj, deployment, row)
+        if endpoint and endpoint["workspace"]:
+            endpoint["workspace"] = False
+            if settings.workspace_enabled and workspaces.SERVICE_EGRESS in settings.workspace_egress:
+                net = client.NetworkingV1Api(api.api_client)
+                policies = list(_pages(net.list_namespaced_network_policy, ns))
+                try:
+                    workspaces.check_policies(
+                        api.api_client.sanitize_for_serialization(policies), settings.workspace_egress
+                    )
+                except HTTPException:
+                    return endpoint
+                endpoint["workspace"] = True
+        return endpoint
+    return None
+
+
 def read(settings, allowed, application=None):
     if not allowed:
         return []
@@ -156,6 +214,10 @@ def read(settings, allowed, application=None):
                     row["desired"] = deployment.spec.replicas
                     if application:
                         row["rollout"] = rollout(api, apps, ns, deployment)
+                        try:
+                            row["access"] = access(api, settings, row, deployment)
+                        except (client.ApiException, OSError, HTTPError):
+                            row["access"] = None
                     containers = deployment.spec.template.spec.containers
                     images = list(dict.fromkeys(c.image for c in containers if c.image))
                     if images:

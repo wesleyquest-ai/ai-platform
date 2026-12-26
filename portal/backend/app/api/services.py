@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 from ..catalog import ProjectId, adapter
 from ..integrations import deployments, gitops, registry
 from ..integrations.kubernetes import _TIMEOUT, _core_api, _pages
+from ..integrations.workspaces import SERVICE_ACCESS
 from ..service_renderer import registration
 from ..services.service_operations import track
 from . import releases
@@ -121,7 +122,7 @@ def check_cluster(settings, ns, app, spec):
         return bool(scope)
 
 
-def manifests(project, env, spec, repo):
+def manifests(project, env, spec, repo, *, workspace_access=True):
     namespace = f"{project}-{env}"
     environment = "production" if env == "prod" else "development"
     docs = registration(project, [spec.name], repo + ".git", environment)
@@ -181,6 +182,8 @@ def manifests(project, env, spec, repo):
         "metadata": meta,
         "spec": {"template": {"spec": {"containers": [{"name": "app", "resources": resources}]}}},
     }
+    if env == "dev" and workspace_access:
+        patch["spec"]["template"]["metadata"] = {"labels": {SERVICE_ACCESS: "http"}}
     overlay = {
         **k,
         "namespace": namespace,
