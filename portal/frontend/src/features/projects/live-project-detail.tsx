@@ -1,13 +1,14 @@
+import { QuotaMeter } from "@/components/common/resource-meter"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { Choice, environments } from "@/components/common/filters"
 import { EnvironmentCard, productionQuery } from "./production"
-import { Workspaces, WorkspaceSummary } from "../workspaces/workspace-list"
+import { Workspaces } from "../workspaces/workspace-list"
 import { RecentDeployments } from "../deployments/recent-deployments"
 import { Deployments } from "../deployments/deployments"
 import { Inventory, Pods } from "./development-resources"
 import { QueryFeedback } from "@/components/common/feedback"
 import { hasWorkspaceRole } from "@/config/navigation"
-import { QuotaMeter,quantity, quotaLabel } from "./quota-meter"
+import { quantity, quotaLabel } from "./quota-meter"
 import { Favorite, usePreferences, useVisit, roleFor } from "./preferences"
 import { RecentOperations } from "../activity/recent-operations"
 import { SquareTerminal } from "lucide-react"
@@ -90,7 +91,7 @@ export function LiveProjectDetail({ data, updated }: {
             namespace:production.data.namespace,quotas:production.data.quotas,
             status:production.data.state==="Active" ? production.data.status : production.data.state
           }:null}/>}
-        {canWork && data.native_workspaces && <div className="col-span-full"><WorkspaceSummary project={data.id}/></div>}
+        {canWork && data.native_workspaces && <div className="col-span-full"><Workspaces project={data.id} compact/></div>}
         <div className="col-span-full"><RecentDeployments project={data.id}/></div>
         {admin && <div className="col-span-full"><RecentOperations project={data.id}/></div>}
       </TabsContent>

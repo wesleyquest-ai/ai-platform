@@ -66,7 +66,7 @@ export function Favorite({ id, info }: { id: string; info?: ProjectInfo }) {
         onClick={() => edit.mutate()}
         className="size-7 shrink-0"
       >
-        <Star className={info.favorite ? "fill-amber-400 text-amber-500" : "text-muted-foreground"} />
+        <Star className={info.favorite ? "fill-favorite text-favorite" : "text-muted-foreground"} />
       </Button>
       {edit.error && (
         <span className="text-xs text-destructive" role="alert">

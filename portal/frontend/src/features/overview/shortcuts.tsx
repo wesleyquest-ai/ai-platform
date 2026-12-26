@@ -31,7 +31,7 @@ export function Shortcuts({ projects }: { projects: ProjectDirectory }) {
           className="focus-ring flex max-w-full items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm hover:bg-muted"
         >
           {data[p.id].favorite ? (
-            <Star size={15} className="shrink-0 fill-amber-400 text-amber-500" aria-label="Favorite" />
+            <Star size={15} className="shrink-0 fill-favorite text-favorite" aria-label="Favorite" />
           ) : (
             <History size={15} aria-label="Recently visited" />
           )}
@@ -44,7 +44,14 @@ export function Shortcuts({ projects }: { projects: ProjectDirectory }) {
 
 export function ServiceSummary() {
   const query = useDashboardQuery(infrastructureQuery())
-  const rows = query.data?.status === "live" ? platformRows(query.data) : []
+  const live = query.data?.status === "live" ? query.data : null
+  const rows = live ? platformRows(live) : []
+  const nodes = live?.nodes ?? []
+  const issues = [
+    nodes.some(node => node.ready === false) && "Not ready",
+    nodes.some(node => node.memory_pressure) && "Memory pressure",
+    nodes.some(node => node.disk_pressure) && "Disk pressure",
+  ].filter(Boolean)
   return (
     <Card className="gap-3 p-5 shadow-none">
       <div className="flex items-center justify-between gap-2">
@@ -53,6 +60,10 @@ export function ServiceSummary() {
           View all
         </Link>
       </div>
+      {nodes.length > 0 && <Link to="/infrastructure/nodes" className="flex flex-wrap justify-between gap-2 text-sm hover:underline">
+        <span>{nodes.filter(node => node.ready).length} / {nodes.length} nodes ready</span>
+        {!!issues.length && <span className="font-medium text-warning">{issues.join(" · ")}</span>}
+      </Link>}
       <p className="text-xs text-muted-foreground">{query.data?.status==="live" && query.data.running_pods!=null && <strong className="text-foreground">{query.data.running_pods} running pods across the cluster · </strong>}Readiness by namespace</p>
       <QueryFeedback query={query} />
       {query.data && !rows.length && (

@@ -127,7 +127,7 @@ function LogView({ project, pod, production }: Props) {
         <pre
           tabIndex={0}
           aria-label="Container output"
-          className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap rounded-lg bg-zinc-950 p-3 font-mono text-xs leading-5 break-all text-zinc-100"
+          className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap rounded-lg bg-console p-3 font-mono text-xs leading-5 break-all text-console-foreground"
         >
           {text || data?.notice || (search ? "No matching lines." : "No log output yet.")}
         </pre>

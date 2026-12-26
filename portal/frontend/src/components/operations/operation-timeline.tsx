@@ -58,7 +58,7 @@ export function Steps({ op, events, now }: { op: Operation; events: Entry[]; now
             key={key}
             className={
               "h-1 flex-1 rounded-full " +
-              (i < current ? "bg-emerald-500" : i === current && op.failure ? "bg-destructive" : "bg-muted")
+              (i < current ? "bg-success" : i === current && op.failure ? "bg-destructive" : "bg-muted")
             }
           />
         ))}
@@ -78,7 +78,7 @@ export function Steps({ op, events, now }: { op: Operation; events: Entry[]; now
                   size={16}
                   className={
                     i < current
-                      ? "text-emerald-600"
+                      ? "text-success"
                       : i > current
                         ? "text-muted-foreground"
                         : op.failure

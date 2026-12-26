@@ -47,7 +47,7 @@ function ServiceTable({rows,select,project,filtering}:{rows: Release[];filtering
       onClick={()=>select(row)} aria-label={[row.service,row.environment,row.health,row.sync,failed(row)?row.operation:""].join(" ")}>
       <span className="flex flex-wrap items-center gap-2"><StatusBadge status={row.health}/>
         {row.ready!=null && <span>{row.ready} / {row.desired} ready</span>}
-        <span className={row.sync==="Synced"?"text-muted-foreground":"text-amber-700 dark:text-amber-400"}>{row.sync}</span>
+        <span className={row.sync==="Synced"?"text-muted-foreground":"text-warning"}>{row.sync}</span>
       </span>
       {failed(row) && <span className="text-destructive">Last sync · {row.operation}</span>}
       <span title={row.images.join(", ")} className="order-first block max-w-full truncate font-semibold">
@@ -62,11 +62,12 @@ function ServiceTable({rows,select,project,filtering}:{rows: Release[];filtering
     </a> : row.managed && row.exposure==="internal" && <span className="text-xs text-muted-foreground">Internal</span>}</>
   }
   return <Table className="table-fixed @max-3xl/main:block @max-3xl/main:[&_td]:block [&_td]:whitespace-normal [&_td]:align-top [&_td]:[overflow-wrap:anywhere]">
-    <TableHeader className="@max-3xl/main:sr-only"><TableRow>{["Service","Development","Production","Action"].map(h=><TableHead key={h} className={h==="Action"?"w-28":undefined}>{h}</TableHead>)}</TableRow></TableHeader>
+    <TableHeader className="@max-3xl/main:sr-only"><TableRow>{["Service","Development","Production","Action"].map(h=><TableHead key={h} className={h === "Action" ? "w-28" : h === "Development" ? "text-environment-dev" :
+        h === "Production" ? "bg-environment-prod-subtle text-environment-prod" : undefined}>{h}</TableHead>)}</TableRow></TableHeader>
     <TableBody className="@max-3xl/main:block">{Array.from(groups,([key,g])=><TableRow className="@max-3xl/main:block" key={key}>
       <TableCell><button className="focus-ring font-medium underline underline-offset-4" onClick={()=>select((g.dev??g.prod)!)}>{g.service}</button>
       {!project&&<Link className="block text-xs text-muted-foreground hover:underline" to={"/projects/"+g.project+"/deployments"}>{g.project}</Link>}</TableCell>
-      <TableCell><span className="text-xs text-muted-foreground @3xl/main:hidden">Development </span>{cell(g.dev)}</TableCell><TableCell className="bg-amber-500/5"><span className="text-xs font-medium @3xl/main:hidden">Production </span>{cell(g.prod)}</TableCell>
+      <TableCell><span className="text-xs font-medium text-environment-dev @3xl/main:hidden">Development </span>{cell(g.dev)}</TableCell><TableCell className="bg-environment-prod-subtle"><span className="text-xs font-medium text-environment-prod @3xl/main:hidden">Production </span>{cell(g.prod)}</TableCell>
       <TableCell>{g.dev && g.prod && g.dev.images.length > 0 && g.dev.images.length === g.prod.images.length && g.dev.images.every((image, i) => image === g.prod?.images[i]) && g.prod.health==="Healthy" && !attention(g.prod)
         ? <span className="text-xs text-muted-foreground">Same image</span> : g.dev && <Promote row={g.dev}/>}</TableCell>
     </TableRow>)}</TableBody>

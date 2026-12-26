@@ -1,6 +1,6 @@
+import { QuotaMeter } from "@/components/common/resource-meter"
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
 import { useDashboardQuery } from "@/lib/dashboard-query"
-import { QuotaMeter } from "./quota-meter"
 import { Favorite,roleFor,usePreferences,type ProjectInfo } from "./preferences"
 import { useUrlFilter } from "@/hooks/use-url-filter"
 import { useMemo } from "react"
@@ -93,8 +93,8 @@ export function ProjectTable({ projects, preview = false, edit }: {
         return state?<Link className="focus-ring" to={"/projects/"+item.id+"/resources?env="+env}><StatusBadge status={state}/></Link>:"—"
       }})
     }
-    liveColumns.push({id:"role",header:"My role",cell:({row})=>roleFor(user,row.original.id)},
-      {id:"members",header:"Members",cell:({row})=>row.original.info?.members??"—"})
+    liveColumns.push({id:"role",accessorFn:row=>roleFor(user,row.id),enableGlobalFilter:false,sortUndefined:"last",header:"My role",cell:({row})=>roleFor(user,row.original.id)},
+      {id:"members",accessorFn:row=>row.info?.members,enableGlobalFilter:false,sortUndefined:"last",header:"Members",cell:({row})=>row.original.info?.members??"—"})
     if(hasWorkspaceRole(user)) liveColumns.push({id:"workspaces",header:"My workspaces",cell:({row})=>{
       const id=row.original.id
       const inventory=mine.data?.projects[id]
@@ -112,7 +112,7 @@ export function ProjectTable({ projects, preview = false, edit }: {
     } })
 
   }
-  if(!preview)liveColumns.push({id:"updated",header:"Last change",cell:({row})=>
+  if(!preview)liveColumns.push({id:"updated",accessorFn:row=>row.info?.updated_at,enableGlobalFilter:false,sortUndefined:"last",header:"Last change",cell:({row})=>
     row.original.info?.updated_at ? <time title="Last verified portal change">{new Date(row.original.info.updated_at).toLocaleDateString()}</time>:"—"})
   if (edit) liveColumns.push({ id: "actions", header: () => <span className="sr-only">Actions</span>, cell: ({row}) => {
     const id = row.original.id
@@ -144,7 +144,7 @@ export function ProjectTable({ projects, preview = false, edit }: {
         <Button key={key} size="sm" variant={scope===key?"secondary":"ghost"} aria-pressed={scope===key} onClick={()=>setScope(key)}>{label}</Button>)}
       {prefs.isError && <span role="status" className="text-sm text-destructive">Preferences unavailable</span>}
     </div>}
-    <DataTable<ProjectRow> data={data} columns={columns} noun="projects" preview={preview} extraStatuses={["attention"]} secondaryColumns={secondaryColumns} /></>
+    <DataTable<ProjectRow> key={scope} data={data} columns={columns} noun="projects" preview={preview} extraStatuses={["attention"]} secondaryColumns={secondaryColumns} /></>
 }
 
 function RecentOperations() {

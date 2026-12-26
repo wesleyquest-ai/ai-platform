@@ -23,8 +23,8 @@ export function EmptyState({ message }: { message: string }) {
 }
 
 export function RefreshWarning({ message, retry }: { message: string; retry: () => void }) {
-  return <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/50 bg-card px-4 py-2 text-sm">
-    <CircleAlert className="size-4 text-amber-600" aria-hidden />
+  return <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-warning/40 bg-card px-4 py-2 text-sm">
+    <CircleAlert className="size-4 text-warning" aria-hidden />
     <span className="flex-1">{message}</span>
     <Button type="button" size="sm" variant="outline" onClick={retry}>Retry</Button>
   </div>

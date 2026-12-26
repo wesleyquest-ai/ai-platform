@@ -26,12 +26,12 @@ export function AppSidebar() {
 
   return (
     <Sidebar collapsible="icon">
-      <SidebarHeader className="border-b border-sidebar-border px-3 py-2 group-data-[collapsible=icon]:px-2">
+      <SidebarHeader className="px-3 py-2 group-data-[collapsible=icon]:px-2">
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild tooltip="AI Platform" className="h-10">
               <NavLink to="/" onClick={closeMobileMenu} aria-label="AI Platform home">
-                <span className="flex aspect-square size-8 shrink-0 items-center justify-center rounded-[9px] bg-sidebar-primary text-sidebar-primary-foreground">
+                <span className="flex aspect-square size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
                   <Layers3 className="size-[17px]" aria-hidden="true" />
                 </span>
                 <span className="truncate text-[15px] font-semibold tracking-tight">AI Platform</span>
@@ -40,7 +40,7 @@ export function AppSidebar() {
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
-      <SidebarContent className="py-3">
+      <SidebarContent className="px-1.5 py-3 group-data-[collapsible=icon]:px-0">
         <SidebarGroup>
           <SidebarGroupContent>
             <nav aria-label="Primary navigation">
@@ -49,7 +49,7 @@ export function AppSidebar() {
                   <SidebarMenuItem key={href} className={href==="/infrastructure"?"mt-3 border-t border-sidebar-border pt-3":undefined}>
                     {group && <div className="px-2 pt-3 pb-1 text-xs font-medium uppercase tracking-wider text-sidebar-foreground/70 group-data-[collapsible=icon]:hidden">{group}</div>}
                     <SidebarMenuButton asChild tooltip={label}
-                      className="h-9 gap-2.5 text-sidebar-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-semibold aria-[current=page]:[box-shadow:inset_3px_0_var(--primary)] aria-[current=page]:text-sidebar-accent-foreground">
+                      className="h-9 gap-2.5 text-sidebar-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-semibold aria-[current=page]:text-sidebar-accent-foreground">
                       <NavLink to={href} end={href === "/"} onClick={closeMobileMenu}>
                         <Icon aria-hidden="true" />
                         <span>{label}</span>

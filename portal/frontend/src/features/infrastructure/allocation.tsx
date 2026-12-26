@@ -1,3 +1,4 @@
+import { ResourceBar } from "@/components/common/resource-meter"
 import { QueryFeedback } from "@/components/common/feedback"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { MetricHelp } from "./metric-help"
@@ -8,7 +9,7 @@ import { optionsQuery, type Definition } from "../projects/management-api"
 import { type InfrastructureNode, type InfrastructureSnapshot } from "./api"
 import { ResourcePool } from "./resource-pool"
 import { eligible, nodeRemaining, type Budget } from "./pool"
-import { metrics, ResourceBar } from "./utilization"
+import { metrics } from "./utilization"
 
 function Headroom({ nodes }: { nodes: InfrastructureNode[] }) {
   const ready = nodes.filter(eligible)
@@ -39,14 +40,14 @@ export function CapacityPreview({rows,draft,previous}: {
         <p className="font-medium">{r.label}</p>
         <p>{r.format(before)} <ArrowRight aria-hidden className="inline size-4" /> <span className="sr-only">to </span>
           <strong>{after === null ? "—" : r.format(after)}</strong> / {r.format(Math.max(0,r.pool))}</p>
-        {r.pool > 0 && after !== null && <ResourceBar resource={r.field === "cpuMillis" ? "cpu_cores" : "memory_bytes"}
+        {r.pool > 0 && after !== null && <ResourceBar resource={r.field}
           label={r.label + " projected request quotas"} percent={after / r.pool * 100}
           text={r.format(after) + " of " + r.format(r.pool)} />}
         {after !== null && <p className="text-xs text-muted-foreground">
           {after > r.pool ? "Over budget by " : "Remaining after save · "}{r.format(Math.abs(r.pool - after))}
         </p>}
         {limits !== null && limits > r.pool && after !== null && after <= r.pool &&
-          <p role="status" className="text-xs text-amber-700 dark:text-amber-300">Combined {r.label} limits ({r.format(limits)}) exceed the pool. Saving is allowed.</p>}
+          <p role="status" className="text-xs text-warning">Combined {r.label} limits ({r.format(limits)}) exceed the pool. Saving is allowed.</p>}
       </div>
     })}</div>
     <p className="text-xs text-muted-foreground">Current and projected totals compared with the project pool. Quotas do not reserve capacity.</p>

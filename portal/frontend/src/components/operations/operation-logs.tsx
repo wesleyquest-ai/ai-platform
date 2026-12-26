@@ -15,12 +15,12 @@ const messages: Record<string, string> = {
   sync: "Waiting for catalog and quota",
 }
 const colors = {
-  INFO: "text-sky-300",
-  GIT: "text-violet-300",
-  WAIT: "text-amber-300",
-  WARN: "text-orange-300",
-  OK: "text-emerald-300",
-  ERROR: "text-rose-300",
+  INFO: "text-console-info",
+  GIT: "text-console-git",
+  WAIT: "text-console-wait",
+  WARN: "text-console-warning",
+  OK: "text-console-success",
+  ERROR: "text-console-error",
 }
 type Line = { time: string; level: keyof typeof colors; message: string }
 function linesFor(e: Entry, op: Operation): Line[] {
@@ -90,12 +90,12 @@ function Console({ lines, expanded = false }: { lines: Line[]; expanded?: boolea
         onScroll={({ currentTarget: t }) => {
           if (t.scrollHeight - t.scrollTop - t.clientHeight > 24) setFollow(false)
         }}
-        className="min-h-0 flex-1 overflow-auto overscroll-contain rounded-lg bg-zinc-950 p-3 font-mono text-xs leading-5 text-zinc-100"
+        className="min-h-0 flex-1 overflow-auto overscroll-contain rounded-lg bg-console p-3 font-mono text-xs leading-5 text-console-foreground"
       >
         {!lines.length && "No events recorded."}
         {lines.map(({ time, level, message }, i) => (
           <div key={i} className="grid grid-cols-[8ch_5ch_1fr] gap-2 py-0.5">
-            <span className="text-zinc-400">{time}</span>
+            <span className="text-console-muted">{time}</span>
             <span className={colors[level]}>{level}</span>
             <span className="[overflow-wrap:anywhere]" title={level === "GIT" ? message : undefined}>
               {level === "GIT" ? "Commit " + message.slice(0, 8) : message}
@@ -112,7 +112,7 @@ export function Logs({ events, op }: { events: Entry[]; op: Operation }) {
     <Dialog.Root>
       <Console lines={lines} />
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[60] bg-black/50" />
+        <Dialog.Overlay className="fixed inset-0 z-[60] bg-overlay/50" />
         <Dialog.Content className="fixed inset-2 z-[61] flex flex-col rounded-xl bg-card p-4 text-sm sm:inset-[6%]">
           <div className="flex justify-between gap-2">
             <Dialog.Title className="break-all text-lg font-semibold">{op.project} · Logs</Dialog.Title>

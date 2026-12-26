@@ -156,8 +156,8 @@ function ReviewForm({
           {data.repository} · Port {data.port}
         </h3>
         {data.source && <p>{data.source}</p>}
-        <div className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3">
-          <p className="font-medium">Production change</p>
+        <div className="space-y-2 rounded-lg border border-environment-prod/40 bg-environment-prod-subtle p-3">
+          <p className="font-medium text-environment-prod">Production change</p>
           <p>Current production image</p>
           <code className="block break-all text-xs">{data.initial ? "Not deployed" : data.current}</code>
           <p>Ready development image</p>
@@ -221,7 +221,7 @@ function ReviewForm({
               Including one temporary pod · {resources.replicas + 1} pods ·{" "}
               {(resources.replicas + 1) * resources.cpu / 1000} cores · {(resources.replicas + 1) * resources.memory / 1024} GiB
             </p>
-            <label className="flex items-start gap-2 rounded-md border border-amber-500 p-3">
+            <label className="flex items-start gap-2 rounded-md border border-warning p-3">
               <input
                 type="checkbox"
                 className="mt-1"

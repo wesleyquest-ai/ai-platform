@@ -1,0 +1,42 @@
+@layer base {
+  * { @apply border-border outline-ring/50; }
+  body { @apply m-0 bg-background font-sans text-foreground antialiased; }
+  :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  button:not(:disabled) { cursor: pointer; }
+}
+
+@utility focus-ring {
+  @apply focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring;
+}
+
+@layer components {
+  #main-content h2, [data-slot="card-title"] {
+    @apply text-base font-semibold tracking-tight;
+  }
+
+  .capacity-progress {
+    appearance: none;
+    display: block;
+    width: 100%;
+    height: 0.3125rem;
+    overflow: hidden;
+    border: 0;
+    border-radius: 999px;
+    background: var(--muted);
+    color: var(--primary);
+  }
+
+  .capacity-progress::-webkit-progress-bar {
+    background: var(--muted);
+  }
+
+  .capacity-progress::-webkit-progress-value {
+    border-radius: 999px;
+    background: currentColor;
+  }
+
+  .capacity-progress::-moz-progress-bar {
+    border-radius: 999px;
+    background: currentColor;
+  }
+}

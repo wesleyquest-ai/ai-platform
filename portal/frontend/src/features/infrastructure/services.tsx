@@ -1,3 +1,4 @@
+import { ResourceBar } from "@/components/common/resource-meter"
 import { QueryFeedback } from "@/components/common/feedback"
 import { Choice, SearchField, ClearFilters } from "@/components/common/filters"
 import { MetricHelp } from "./metric-help"
@@ -11,7 +12,7 @@ import { StatusBadge } from "@/components/common/status-badge"
 import { percentage } from "@/lib/format-compute"
 import type { InfrastructureSnapshot, NamespaceMetrics } from "./api"
 import { platformRows, platformTotals, useServiceHistory } from "./platform"
-import { metrics, ResourceBar } from "./utilization"
+import { metrics } from "./utilization"
 
 function Meter({ row, metric }: { row: NamespaceMetrics; metric: typeof metrics[number] }) {
   const { key, title, format } = metric

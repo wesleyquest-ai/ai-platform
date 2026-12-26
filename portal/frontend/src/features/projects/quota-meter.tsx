@@ -1,4 +1,5 @@
-import { cpuLabel, memoryLabel, percentage } from "@/lib/format-compute"
+import { QuotaMeter } from "@/components/common/resource-meter"
+import { cpuLabel, memoryLabel } from "@/lib/format-compute"
 
 const scales: Record<string, number> = {
   n: 1e-9, u: 1e-6, m: 1e-3, k: 1e3, M: 1e6, G: 1e9, T: 1e12, P: 1e15, E: 1e18,
@@ -20,29 +21,16 @@ export function quotaLabel(key:string, value:number|null) {
   return String(value)
 }
 
-export function QuotaMeter({ label, resource, used, hard }: {
-  label: string; resource: string; used: number | null; hard: number | null
-}) {
-  if (used === null || hard === null || hard <= 0) return null
-  const percent = used / hard * 100
-  return <div className="flex items-center gap-3 text-xs font-medium tabular-nums">
-    <progress className="capacity-progress min-w-0 flex-1" aria-label={label}
-      style={{ color: resource === "pods" ? "var(--primary)" : resource === "cpu" ? "var(--chart-cpu)" : "var(--chart-memory)" }}
-      max={100} value={Math.min(percent, 100)} aria-valuetext={percentage(percent)} />
-    <span className={percent>=100?"text-destructive":percent>=85?"text-amber-700 dark:text-amber-400":undefined}>{percentage(percent)}</span>
-  </div>
-}
-
 export function QuotaSummary({ entries, title }: {
   entries: { resource: string; used: string | null; hard: string }[]
   title: string
 }) {
-  const labels = [["cpu", "CPU"], ["memory", "Memory"], ["storage", "Storage"], ["pods", "Pods"]]
+  const labels = [["cpu", "CPU"], ["memory", "Memory"], ["storage", "Storage"], ["pods", "Pods"], ["nvidia.com/gpu", "GPU"]]
   return <div className="grid gap-4 sm:grid-cols-2">
     {labels.map(([key, label]) => {
       const entry = entries.find(e => e.resource === "requests." + key) ?? entries.find(e => e.resource === key)
       const used = quantity(entry?.used), hard = quantity(entry?.hard)
-      if (!entry && key === "pods") return null
+      if (!entry && (key === "pods" || key === "nvidia.com/gpu")) return null
       return <div key={key} className="space-y-1 text-sm tabular-nums">
         <div className="flex flex-wrap justify-between gap-x-2">
           <strong className="font-medium">{label}</strong>

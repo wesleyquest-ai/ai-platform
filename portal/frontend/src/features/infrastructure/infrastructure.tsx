@@ -25,7 +25,7 @@ function ComputeValue({ value, format }: { value: number | null; format: (amount
   return <span className="tabular-nums">{format(value)}</span>
 }
 
-const groupColors = {platform:"var(--primary)",projects:"var(--chart-cpu)",system:"var(--chart-memory)",other:"var(--muted-foreground)"}
+const groupColors = {platform:"var(--primary)",projects:"var(--resource-cpu)",system:"var(--resource-memory)",other:"var(--muted-foreground)"}
 
 function Distribution({ groups, total }: { groups: UsageGroup[]; total: ComputeResources }) {
   return <Card className="min-w-0 gap-3 overflow-hidden py-5 shadow-none">
@@ -118,7 +118,7 @@ function ClusterMetrics({ data }: { data: InfrastructureSnapshot }) {
           <dd className="mt-2 text-2xl font-semibold tabular-nums">{count ?? "No data"}</dd>
         </div>)}
       </dl>
-      {unhealthy.length>0 && <Link className="rounded-lg border border-amber-500/50 p-3 text-sm hover:underline" to="/infrastructure/nodes">
+      {unhealthy.length>0 && <Link className="rounded-lg border border-warning/40 p-3 text-sm hover:underline" to="/infrastructure/nodes">
         Node readiness or resource pressure needs attention · {unhealthy.map(n=>n.name).join(", ")}
       </Link>}
       <Summary data={data} />

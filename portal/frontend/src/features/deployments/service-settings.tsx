@@ -80,7 +80,7 @@ function Editor({row,plan,path,refresh}:{row:Release;plan:Plan;path:string;refre
       <p>Service access · {modeName(plan.exposure)} → {modeName(exposure)}</p>
       {prod&&<p>HTTP readiness · {plan.readiness_path??"TCP"} → {readiness}. One temporary pod is required.</p>}
       <p>Requests and limits will match. Changing variables, secrets, CPU or memory restarts pods. A single replica may cause downtime.</p>
-      {(prod||exposure==="public") && <label className="flex items-start gap-2 rounded-md border border-amber-500 p-3">
+      {(prod||exposure==="public") && <label className="flex items-start gap-2 rounded-md border border-warning p-3">
         <input type="checkbox" className="mt-1" checked={confirmation===row.application}
           onChange={e=>setConfirmation(e.target.checked?row.application:"")}/>
         {exposure==="public"?"Allow unauthenticated external access":"Apply to production"} · {row.application}

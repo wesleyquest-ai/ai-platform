@@ -1,4 +1,4 @@
-import { useId, useState } from "react"
+import { useId, useRef, useState } from "react"
 import { Check, ChevronDown, Search, X } from "lucide-react"
 import { Popover } from "radix-ui"
 import { Button } from "@/components/ui/button"
@@ -60,7 +60,7 @@ function SearchChoice({ label, value, options, onChange, disabled, className }: 
       onOpenChange={(next) => {
         setOpen(next)
         setQuery("")
-        setIndex(0)
+        setIndex(Math.max(0, options.findIndex(([key]) => key === value)))
       }}
     >
       <Popover.Trigger asChild>
@@ -77,6 +77,7 @@ function SearchChoice({ label, value, options, onChange, disabled, className }: 
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
+          onOpenAutoFocus={() => document.getElementById(id + index)?.scrollIntoView({ block: "nearest" })}
           align="start"
           sideOffset={4}
           collisionPadding={12}
@@ -157,6 +158,7 @@ export function SearchField({
   onChange: (s: string) => void
   maxLength?: number
 }) {
+  const input = useRef<HTMLInputElement>(null)
   return (
     <div className="relative w-full min-w-0 sm:flex-[1_1_16rem]">
       <Search
@@ -164,14 +166,20 @@ export function SearchField({
         className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground"
       />
       <Input
+        ref={input}
         type="search"
-        className="bg-card pl-9"
+        className="bg-card px-9 [&::-webkit-search-cancel-button]:hidden"
         placeholder={label}
         aria-label={label}
         value={value}
         maxLength={maxLength}
         onChange={(e) => onChange(e.target.value)}
       />
+      {value && <Button type="button" variant="ghost" size="icon" aria-label={"Clear " + label.toLowerCase()}
+        className="absolute right-1 top-1 size-7 text-muted-foreground"
+        onClick={() => { onChange(""); input.current?.focus() }}>
+        <X />
+      </Button>}
     </div>
   )
 }

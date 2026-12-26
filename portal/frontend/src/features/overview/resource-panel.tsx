@@ -9,8 +9,8 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { resourcesQuery } from "./api"
 
 const chartConfig = {
-  cpu: { label: "CPU", color: "var(--chart-cpu)" },
-  memory: { label: "Memory", color: "var(--chart-memory)" },
+  cpu: { label: "CPU", color: "var(--resource-cpu)" },
+  memory: { label: "Memory", color: "var(--resource-memory)" },
 }
 const tick = { fill: "var(--muted-foreground)", fontSize: 12 }
 
@@ -32,8 +32,8 @@ export function ResourceTrend() {
       {resources.data && (!chartData?.length ? <EmptyState message="No resource history available." /> : <>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-3 text-xs font-medium text-muted-foreground">
-            <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-[var(--chart-cpu)]" />CPU</span>
-            <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-[var(--chart-memory)]" />Memory</span>
+            <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-[var(--resource-cpu)]" />CPU</span>
+            <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-[var(--resource-memory)]" />Memory</span>
             <span>UTC</span>
           </div>
           <ToggleGroup type="single" value={range} onValueChange={value => { if (value) setRange(value) }}

@@ -82,7 +82,7 @@ function Registration({project,production,env,close}:Props & {close:()=>void}) {
         {prod&&<p>HTTP readiness · {readiness} · Allow one temporary pod for updates.</p>}
         <RuntimeReview rows={rows}/>
         <p>Service access · {modeName(exposure)}</p>
-        {prod||exposure==="public"?<label className="flex items-start gap-2 rounded-md border border-amber-500 p-3">
+        {prod||exposure==="public"?<label className="flex items-start gap-2 rounded-md border border-warning p-3">
           <input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} className="mt-1"/>
           {exposure==="public"?"Allow unauthenticated external access":"Register in production"} · {app}. {prod?"The first deployment requires a separate action.":"Development deploys automatically."}
         </label>:<p>Development deploys automatically. Use Promote to add production later.</p>}

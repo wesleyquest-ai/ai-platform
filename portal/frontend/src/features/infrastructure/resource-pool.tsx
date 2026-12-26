@@ -1,3 +1,4 @@
+import { resourceColor } from "@/components/common/resource-meter"
 import { postApi } from "@/lib/api"
 import { dashboardRefreshMs, useDashboardQuery } from "@/lib/dashboard-query"
 import { QueryFeedback } from "@/components/common/feedback"
@@ -13,7 +14,7 @@ import type { InfrastructureSnapshot } from "./api"
 import { budget, poolQuery, resources, type Budget, type Reserve } from "./pool"
 
 function BudgetBreakdown({ row }: { row: Budget[number] }) {
-  const color = row.field === "cpuMillis" ? "var(--chart-cpu)" : "var(--chart-memory)"
+  const color = resourceColor(row.field)
   const total=row.physical??row.capacity
   const segments = [
     ...(row.physical==null?[]:[{label:"Node reservations & overhead",value:total-row.capacity,backgroundColor:"var(--primary)"}]),
@@ -116,7 +117,7 @@ export function ResourcePool({data, options}: {data: InfrastructureSnapshot; opt
           <strong className="text-2xl" title={Math.max(0,r.available) + " " + r.unit}>{r.maximum(Math.max(0,r.available))}</strong>
           <BudgetBreakdown row={r} />
           {r.available < 0 ? <p className="text-destructive" role="alert">Budget exceeded by {r.format(-r.available)}. Reduce quotas or the reserve to recover.</p> :
-            r.limits > r.pool && <p role="status" className="text-amber-700 dark:text-amber-300">Combined limits exceed the pool.</p>}
+            r.limits > r.pool && <p role="status" className="text-warning">Combined limits exceed the pool.</p>}
         </section>)}</div>}
   </Card>
   </>

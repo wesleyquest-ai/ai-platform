@@ -84,7 +84,7 @@ export function ReleaseControls({ row }: { row: Release }) {
         <p>Current GitOps image <code className="block">{review.plan.current}</code></p>
         <p>Target image <code className="block">{review.target}</code></p>
         <p>Replicas · {row.desired ?? "—"}</p>
-        {production && <label className="flex items-start gap-2 rounded-md border border-amber-500 p-3">
+        {production && <label className="flex items-start gap-2 rounded-md border border-warning p-3">
           <input className="mt-1" type="checkbox" checked={confirm} onChange={e=>setConfirm(e.target.checked)}/>
           Apply this change to production · {row.application}
         </label>}

@@ -22,7 +22,7 @@ export function EnvironmentCard({id, production=false, data, admin}:{
   const base="/projects/"+id
   return <Card className="min-w-0 gap-4 p-5 shadow-none">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <CardTitle>{data ? <Link className="focus-ring inline-flex items-center gap-2 hover:underline" to={base+"/resources?env="+(production?"prod":"dev")}>
+      <CardTitle className={production ? "text-environment-prod" : "text-environment-dev"}>{data ? <Link className="focus-ring inline-flex items-center gap-2 hover:underline" to={base+"/resources?env="+(production?"prod":"dev")}>
         {title}<ArrowRight className="size-4" aria-hidden/></Link> : title}</CardTitle>
       {data && <StatusBadge status={data.status}/>}
     </div>

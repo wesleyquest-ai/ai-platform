@@ -34,7 +34,7 @@ export function PlatformReserve({data, reserve}: { data: InfrastructureSnapshot;
               <dd className="mt-1 font-medium">{value == null ? "—" : format(value)}</dd>
             </div>)}
           </dl>
-          {(over || high) && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
+          {(over || high) && <p role="status" className="text-xs text-warning">
             {over ? title + " requests exceed the reserve." :
               usage != null && usage > current ? title + " usage exceeds the reserve." : title + " usage is at least 90% of the reserve."}
           </p>}

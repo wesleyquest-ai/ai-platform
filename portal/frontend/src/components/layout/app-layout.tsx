@@ -32,7 +32,7 @@ export function AppLayout() {
         <SidebarInset className="min-w-0">
           <SiteHeader user={session.data.user} />
           <div className="flex flex-1 flex-col">
-            <section id="main-content" className="@container/main mx-auto flex w-full max-w-[86rem] flex-1 flex-col gap-4 p-4 sm:gap-5 sm:px-6 sm:py-6 xl:px-8" tabIndex={-1}>
+            <section id="main-content" className="@container/main mx-auto flex w-full max-w-[86rem] flex-1 flex-col gap-4 p-4 sm:gap-6 sm:p-6 xl:px-10" tabIndex={-1}>
               {session.isRefetchError && <RefreshWarning
                 message="Session check failed. Your access could not be verified."
                 retry={() => void session.refetch()} />}

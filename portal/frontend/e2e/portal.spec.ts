@@ -296,3 +296,170 @@ test("personal project cards prioritize favorites and distinguish usage from lim
   await expect(cards.getByText("1 core / 4 cores")).toBeVisible()
   await expect(cards.getByText("1 GiB / 8 GiB")).toBeVisible()
 })
+
+test("project table retains the page across refresh and resets it on search", async ({ page }) => {
+  const { responses, calls } = await mockPortal(page)
+  const items = Array.from({ length: 12 }, (_, i) => ({ ...project, name: "Project " + i, id: "p-" + i }))
+  responses["/projects"] = { demo: false, items }
+  await page.goto("/projects")
+  const header = page.getByRole("columnheader", { name: "Project", exact: true })
+  await header.getByRole("button").click()
+  await expect(header).toHaveAttribute("aria-sort", "ascending")
+  await page.getByRole("button", { name: "Next page" }).click()
+  await expect(page.getByText("11–12 of 12")).toBeVisible()
+  const before = calls["/projects"]
+  responses["/projects"] = { demo: false, items: [...items, { ...project, name: "Project 12" }] }
+  await refresh(page).click()
+  await expect.poll(() => calls["/projects"]).toBeGreaterThan(before)
+  await expect(page.getByText("11–13 of 13")).toBeVisible()
+  const search = page.getByRole("searchbox")
+  await search.fill("Project 11")
+  await expect(page.getByText("1–1 of 1")).toBeVisible()
+  await page.getByRole("button", { name: "Clear search projects" }).click()
+  await expect(search).toBeFocused()
+  await page.getByRole("button", { name: "Columns" }).click()
+  await page.getByRole("menuitemcheckbox", { name: "Members" }).click()
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("columnheader", { name: "Members" })).toHaveCount(0)
+  await page.getByRole("combobox", { name: "Rows per page" }).click()
+  await page.getByRole("option", { name: "25" }).click()
+  await expect(page.getByText("1–13 of 13")).toBeVisible()
+  await page.setViewportSize({ width: 320, height: 760 })
+  await expect(page.getByRole("button", { name: "Columns" })).toBeHidden()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
+})
+
+test("quota bars distinguish CPU, memory and storage in both themes", async ({ page }) => {
+  const { responses } = await mockPortal(page)
+  responses["/projects/alpha"] = alpha
+  responses["/projects/alpha/production"] = { configured: false }
+  responses["/projects/alpha/workspaces"] = inventory
+  await page.goto("/projects/alpha")
+  const bars = page.getByRole("progressbar", { name: /^Development (CPU|Memory|Storage) allocated$/ })
+  await expect(bars).toHaveCount(3)
+  const colors = () => bars.evaluateAll(elements => elements.map(el => getComputedStyle(el).color))
+  const light = await colors()
+  expect(new Set(light).size).toBe(3)
+  await page.getByLabel("Switch to dark mode").click()
+  await expect.poll(colors).not.toEqual(light)
+  expect(new Set(await colors()).size).toBe(3)
+})
+
+test("theme text, control borders and resource bars keep sufficient contrast", async ({ page }) => {
+  await mockPortal(page)
+  await page.goto("/projects")
+  await expect(page.getByRole("searchbox")).toBeVisible()
+  for (const mode of ["light", "dark"]) {
+    if (mode === "dark") await page.getByLabel("Switch to dark mode").click()
+    const ratios = await page.evaluate(() => {
+      const style = getComputedStyle(document.documentElement)
+      const context = document.createElement("canvas").getContext("2d")!
+      function luminance(token: string) {
+        context.fillStyle = style.getPropertyValue("--" + token)
+        context.fillRect(0, 0, 1, 1)
+        const [r, g, b] = Array.from(context.getImageData(0, 0, 1, 1).data, channel => {
+          const value = channel / 255
+          return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+        })
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+      }
+      function pair(fg: string, bg: string, minimum = 4.5) {
+        const a = luminance(fg), b = luminance(bg)
+        return { fg, bg, minimum, ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) }
+      }
+      return [
+        pair("foreground", "background"), pair("muted-foreground", "card"), pair("primary", "card"),
+        pair("sidebar-foreground", "sidebar"), pair("sidebar-accent-foreground", "sidebar-accent"),
+        pair("muted-foreground", "background"), pair("primary-foreground", "primary"), pair("destructive-foreground", "destructive"),
+        pair("input", "card", 3), pair("input", "background", 3),
+        ...["success", "info", "processing", "warning", "destructive"].map(key => pair(key, key + "-subtle")),
+        ...["success", "info", "processing", "warning", "destructive"].map(key => pair(key, "card", 3)),
+        ...["cpu", "memory", "storage", "gpu", "pods"].map(key => pair("resource-" + key, "muted", 3)),
+      ]
+    })
+    for (const { fg, bg, minimum, ratio } of ratios) {
+      expect(ratio, mode + " " + fg + " on " + bg).toBeGreaterThanOrEqual(minimum)
+    }
+  }
+})
+
+test("overview resumes the last IDE by user and project and falls back after removal", async ({ page }) => {
+  const { responses } = await mockPortal(page)
+  const user = { ...session.user, projects: ["alpha", "beta"], roles: { alpha: "developer", beta: "owner" } }
+  responses["/auth/session"] = { ...session, user }
+  responses["/projects"] = { demo: false, items: [project, { ...project, id: "beta", name: "Beta" }] }
+  const item = { id: "one", name: "training", state: "Running", image: "python", cpu: 500, memory: 1024, home: 10 }
+  const beta = { ...inventory, items: [{ ...item, name: "notebook" }] }
+  responses["/workspaces/mine"] = { enabled: true, projects: { alpha: { ...inventory, items: [item] }, beta } }
+  await page.route("**/api/v1/projects/beta/workspaces/one/access/open", route =>
+    route.fulfill({ json: { url: "/mock-ide", ticket: "mock" } }))
+  await page.route("**/mock-ide", route => route.fulfill({ body: "IDE" }))
+  await page.goto("/workspaces")
+  await page.getByRole("button", { name: "Open IDE" }).last().click()
+  await page.waitForURL("**/mock-ide")
+  beta.items[0].state = "Stopped"
+  await page.goto("/")
+  const summary = page.getByRole("region", { name: "Personal workspaces" })
+  await expect(summary.getByText("Recent workspace")).toBeVisible()
+  await expect(summary.getByText("notebook")).toBeVisible()
+  await expect(summary.getByRole("button", { name: "Start workspace" })).toBeVisible()
+  await expect(summary.getByRole("link", { name: "Register service" })).toHaveAttribute("href", "/projects/beta/deployments?create=service")
+  await page.setViewportSize({ width: 320, height: 760 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
+  responses["/auth/session"] = { ...session, user: { ...user, id: "another-user" } }
+  await page.reload()
+  await expect(summary.getByText("training")).toBeVisible()
+  responses["/auth/session"] = { ...session, user }
+  beta.items = []
+  await page.reload()
+  await expect(summary.getByRole("button", { name: "Open IDE" })).toBeVisible()
+  await expect(summary.getByText("Recent workspace")).toHaveCount(0)
+})
+
+test("overview links to failing releases and measured limits only while affected", async ({ page }) => {
+  const { responses } = await mockPortal(page)
+  responses["/deployments"] = [{ ...deployment, operation: "Failed" }]
+  const usage = { cpu_cores: 2, memory_bytes: null }
+  responses["/overview/usage"] = {
+    status: "live", membership: null, evaluated_at: new Date().toISOString(),
+    projects: { alpha: { usage, limits: { cpu_cores: 2, memory_bytes: 0 } } },
+  }
+  await page.goto("/")
+  const alerts = page.getByRole("region", { name: "Needs attention" })
+  await expect(alerts.getByRole("link", { name: /Last sync failed/ })).toHaveAttribute("href", "/deployments?env=dev&release=alpha-api-dev")
+  await expect(alerts.getByRole("link", { name: /CPU at limit/ })).toHaveAttribute("href", "/projects/alpha/resources?env=dev")
+  responses["/deployments"] = [deployment]
+  usage.cpu_cores = 1
+  await refresh(page).click()
+  await expect(alerts).toHaveCount(0)
+})
+
+test("overview explains missing access without offering unavailable actions", async ({ page }) => {
+  const { responses, calls } = await mockPortal(page)
+  responses["/projects"] = { demo: false, items: [] }
+  await page.goto("/")
+  await expect(page.getByText(/Ask a project owner/)).toBeVisible()
+  await expect(page.getByText("New workspace")).toHaveCount(0)
+  await expect(page.getByText("Recent deployments")).toHaveCount(0)
+  expect(calls["/workspaces/mine"]).toBeUndefined()
+  responses["/auth/session"] = { ...session, user: { ...session.user, roles: { alpha: "viewer" } } }
+  responses["/projects"] = { demo: false, items: [project] }
+  await page.reload()
+  await expect(page.getByRole("region", { name: "My projects" })).toBeVisible()
+  await expect(page.getByText("Quick actions")).toHaveCount(0)
+  expect(calls["/workspaces/mine"]).toBeUndefined()
+})
+
+test("administrator overview links pressure on a ready node to Nodes", async ({ page }) => {
+  const { responses } = await mockPortal(page)
+  responses["/auth/session"] = { ...session, user: { ...session.user, admin: true, roles: {} } }
+  responses["/admin/operations"] = { items: [] }
+  responses["/infrastructure"] = {
+    status: "live", nodes: [{ ready: true, memory_pressure: true }], usage_groups: [],
+  }
+  await page.goto("/")
+  const cluster = page.getByRole("region", { name: "Cluster overview" })
+  const nodes = cluster.getByRole("link", { name: /Memory pressure/ })
+  await expect(nodes).toHaveAttribute("href", "/infrastructure/nodes")
+  await expect(nodes).toContainText("1 / 1 nodes ready")
+})

@@ -3,17 +3,22 @@ import { useDashboardQuery } from "@/lib/dashboard-query"
 import { Link } from "react-router"
 import { Card } from "@/components/ui/card"
 import { StatusBadge } from "@/components/common/status-badge"
-import { attention, deploymentQuery, failed, refreshInterval } from "./api"
+import type { UseQueryResult } from "@tanstack/react-query"
+import { attention, deploymentQuery, failed, refreshInterval, type Release } from "./api"
 
 export function RecentDeployments({project}:{project?:string}) {
   const query = useDashboardQuery({...deploymentQuery(project),refetchInterval: refreshInterval})
+  return <DeploymentSummary query={query} project={project} />
+}
+
+export function DeploymentSummary({ query, project }: { query: UseQueryResult<Release[]>; project?: string }) {
   const items = [...(query.data ?? [])].filter(r=>r.history[0]?.deployed)
     .sort((a,b)=>Date.parse(b.history[0].deployed!)-Date.parse(a.history[0].deployed!)).slice(0,4)
   const base = project ? "/projects/"+project+"/deployments" : "/deployments"
   return <Card className="min-w-0 gap-3 p-5 text-sm shadow-none">
     <div className="flex justify-between"><h2 className="font-semibold">Recent deployments</h2>
-      <Link className="text-primary hover:underline" to={base}>View all</Link></div>
-    {query.data?.some(attention) && <Link className="text-amber-700 underline dark:text-amber-400" to={base+"?status=attention"}>
+      <Link className="font-medium text-foreground hover:text-primary hover:underline" to={base}>View all</Link></div>
+    {project && query.data?.some(attention) && <Link className="text-warning underline" to={base+"?status=attention"}>
       Needs attention · {query.data.filter(attention).length}
     </Link>}
     <QueryFeedback query={query} />

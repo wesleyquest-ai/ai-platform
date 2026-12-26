@@ -40,7 +40,7 @@ function Placement({ project, cpu, memory }: { project: string; cpu: number; mem
   return <div className="space-y-1">
     {fits == null ? <p>Node capacity unavailable. Placement will be checked at startup.</p>
       : fits ? <p className="flex items-center gap-1"><Check className="size-4" />CPU and memory appear to fit on one node.</p>
-      : <p className="flex items-start gap-1 font-medium text-amber-800 dark:text-amber-300">
+      : <p className="flex items-start gap-1 font-medium text-warning">
         <TriangleAlert className="size-4 shrink-0" />No single node currently has enough room. Choose a smaller size or expect a wait.
       </p>}
     <p className="text-xs text-muted-foreground">Estimate only. GPU availability, storage and scheduling rules can affect startup.</p>

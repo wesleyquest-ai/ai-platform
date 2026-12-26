@@ -33,7 +33,7 @@ function Coverage({
     <p className="mb-2 text-xs text-muted-foreground">
       {first} – {last} · {samples.length}/{points.length} {weekly ? "hourly samples" : "samples"}
       {missing > 0 && (
-        <span className="font-medium text-amber-700 dark:text-amber-400"> · {missing} missing</span>
+        <span className="font-medium text-warning"> · {missing} missing</span>
       )}
     </p>
   )
@@ -53,7 +53,7 @@ export function UsageCharts({ points, range }: { points: UsagePoint[]; range: st
             <span
               aria-hidden
               className="size-2 rounded-full"
-              style={{ backgroundColor: `var(--chart-${key})` }}
+              style={{ backgroundColor: `var(--resource-${key})` }}
             />
             {title}
             <span className="text-xs font-normal text-muted-foreground">
@@ -68,8 +68,8 @@ export function UsageCharts({ points, range }: { points: UsagePoint[]; range: st
               <AreaChart data={points} margin={{ right: 16, top: 6 }}>
                 <defs>
                   <linearGradient id={uid + key} x1="0" x2="0" y1="0" y2="1">
-                    <stop offset="0%" stopColor={`var(--chart-${key})`} stopOpacity={0.28} />
-                    <stop offset="100%" stopColor={`var(--chart-${key})`} stopOpacity={0.02} />
+                    <stop offset="0%" stopColor={`var(--resource-${key})`} stopOpacity={0.28} />
+                    <stop offset="100%" stopColor={`var(--resource-${key})`} stopOpacity={0.02} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="4 4" />
@@ -101,13 +101,13 @@ export function UsageCharts({ points, range }: { points: UsagePoint[]; range: st
                   type="linear"
                   dataKey={key}
                   name={title}
-                  stroke={`var(--chart-${key})`}
+                  stroke={`var(--resource-${key})`}
                   strokeWidth={2}
                   dot={({ cx, cy, index, payload }) =>
                     payload[key] == null ? (
                       <g key={index} />
                     ) : (
-                      <circle key={index} cx={cx} cy={cy} r={1.2} fill={`var(--chart-${key})`} />
+                      <circle key={index} cx={cx} cy={cy} r={1.2} fill={`var(--resource-${key})`} />
                     )
                   }
                   activeDot={{ r: 4 }}

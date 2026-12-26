@@ -237,7 +237,7 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
             <p className="mt-2 text-xs text-muted-foreground">This budget spans eligible nodes. Setting a quota does not reserve a node.</p>
             {snapshot && <NodeCapacity nodes={snapshot.nodes} />}
           </div>}
-          {recovering && <p role="alert" className="col-span-full text-sm text-amber-700 dark:text-amber-300">
+          {recovering && <p role="alert" className="col-span-full text-sm text-warning">
             The pool is over budget. You can reduce quotas in stages. Increases require the full allocation to fit.
           </p>}
           {!prodOnly && <>

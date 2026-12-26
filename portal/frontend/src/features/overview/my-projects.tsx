@@ -1,7 +1,7 @@
+import { QuotaMeter } from "@/components/common/resource-meter"
 import { ArrowRight, Star } from "lucide-react"
 import { Link } from "react-router"
 import { StatusBadge } from "@/components/common/status-badge"
-import { QuotaMeter } from "../projects/quota-meter"
 import { usePreferences } from "../projects/preferences"
 import { metrics } from "../infrastructure/utilization"
 import type { ComputeResources } from "../infrastructure/api"
@@ -20,8 +20,8 @@ export function MyProjects({ projects, resources }: {
 
   return <section className="space-y-3" aria-label="My projects">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="text-lg font-semibold">My projects</h2>
-      <Link className="focus-ring flex items-center gap-2 text-sm text-primary hover:underline" to="/projects">
+      <h2>My projects</h2>
+      <Link className="focus-ring flex items-center gap-2 text-sm font-medium text-foreground hover:text-primary hover:underline" to="/projects">
         All projects · {projects.items.length}<ArrowRight className="size-4" />
       </Link>
     </div>
@@ -31,7 +31,7 @@ export function MyProjects({ projects, resources }: {
         return <Link key={project.id} to={"/projects/" + encodeURIComponent(project.id)}
           className="focus-ring min-w-0 space-y-3 rounded-xl border bg-card p-5 transition-colors hover:border-primary/50">
           <div className="flex flex-wrap items-center gap-2">
-            {!!favorite(project.id) && <Star className="size-4 fill-amber-400 text-amber-600" aria-label="Favorite" />}
+            {!!favorite(project.id) && <Star className="size-4 fill-favorite text-favorite" aria-label="Favorite" />}
             <strong className="mr-auto min-w-0 font-semibold [overflow-wrap:anywhere]">{project.name}</strong>
             <StatusBadge status={project.status} />
           </div>
@@ -43,7 +43,7 @@ export function MyProjects({ projects, resources }: {
                 <div className="flex flex-wrap justify-between gap-1 text-sm tabular-nums">
                   <span>{title}</span><span>{used == null ? "—" : format(used)} / {limit == null ? "—" : format(limit)}</span>
                 </div>
-                <QuotaMeter label={project.name + " " + title + " usage"} resource={key === "cpu_cores" ? "cpu" : "memory"}
+                <QuotaMeter label={project.name + " " + title + " usage"} resource={key}
                   used={used} hard={limit} />
               </div>
             })}

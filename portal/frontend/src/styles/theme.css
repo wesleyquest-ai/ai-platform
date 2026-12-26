@@ -1,0 +1,94 @@
+:root {
+  color-scheme: light;
+  --background: #ffffff;
+  --card: #ffffff;
+  --foreground: #202124;
+  --muted: #f0f0f0;
+  --muted-foreground: #62666b;
+  --border: #e6e6e6;
+  --input: #818894;
+  --primary: #225ed2;
+  --primary-foreground: #ffffff;
+  --accent: #eaf1ff;
+  --accent-foreground: #225ed2;
+
+  --success: #166534;
+  --success-subtle: #e7f8ec;
+  --info: #1d4ed8;
+  --info-subtle: #eaf2ff;
+  --processing: #4338ca;
+  --processing-subtle: #eeedff;
+  --warning: #92400e;
+  --warning-subtle: #fff5db;
+  --destructive: #b42339;
+  --destructive-subtle: #ffedf0;
+  --destructive-foreground: #ffffff;
+  --favorite: #31353b;
+  --environment-dev: #036985;
+  --environment-prod: #6b3c9f;
+  --environment-prod-subtle: #f8f5ff;
+
+  --resource-cpu: #31353b;
+  --resource-memory: #798594;
+  --resource-storage: #44756f;
+  --resource-gpu: #976133;
+  --resource-pods: #5e5f93;
+
+  --sidebar: #fafafa;
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--foreground);
+  --sidebar-primary-foreground: var(--background);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--border);
+  --overlay: #05090f;
+
+  /* Log viewers keep a dark surface in both themes. */
+  --console: #0d1017;
+  --console-foreground: #f4f4f5;
+  --console-muted: #a1a1aa;
+  --console-info: #7dd3fc;
+  --console-git: #c4b5fd;
+  --console-wait: #fcd34d;
+  --console-warning: #fdba74;
+  --console-success: #6ee7b7;
+  --console-error: #fda4af;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #131518;
+  --card: #191c21;
+  --foreground: #f2f3f6;
+  --muted: #2c3036;
+  --muted-foreground: #b2b7c1;
+  --border: #34383e;
+  --input: #7a8494;
+  --primary: #8cb5ff;
+  --primary-foreground: #0a224c;
+  --accent: #1c335b;
+  --accent-foreground: #a2c4ff;
+
+  --success: #86efac;
+  --success-subtle: #123325;
+  --info: #93c5fd;
+  --info-subtle: #172e51;
+  --processing: #c4b5fd;
+  --processing-subtle: #302751;
+  --warning: #fcd34d;
+  --warning-subtle: #3c2b13;
+  --destructive: #ffa0ac;
+  --destructive-subtle: #471e2a;
+  --destructive-foreground: #410f1c;
+  --favorite: #dbe0e9;
+  --environment-dev: #7dd3fc;
+  --environment-prod: #d8b4fe;
+  --environment-prod-subtle: #252135;
+
+  --resource-cpu: #dbe0e9;
+  --resource-memory: #899ab2;
+  --resource-storage: #82bbb1;
+  --resource-gpu: #dfad75;
+  --resource-pods: #b2ace5;
+  --sidebar: #191c21;
+}
