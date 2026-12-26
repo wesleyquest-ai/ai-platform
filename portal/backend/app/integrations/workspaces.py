@@ -11,9 +11,10 @@ from fastapi import HTTPException
 from kubernetes import client
 from kubernetes.client.exceptions import ApiException
 from pydantic import BaseModel, ConfigDict, Field
+from urllib3.exceptions import HTTPError
 
 from ..project_renderer import development_namespace
-from .kubernetes import _TIMEOUT
+from .kubernetes import _TIMEOUT, _pod
 
 APP = "app.kubernetes.io/name"
 INSTANCE = "app.kubernetes.io/instance"
@@ -214,6 +215,21 @@ def owned(resource, home):
     return resource
 
 
+def placements(core, namespace, selector):
+    result = {}
+    for pod in core.list_namespaced_pod(
+        namespace, label_selector=selector, _request_timeout=_TIMEOUT
+    ).items:
+        instance = (pod.metadata.labels or {}).get(INSTANCE)
+        if not instance or pod.metadata.deletion_timestamp:
+            continue
+        status = _pod(pod)
+        if status.phase in ("Succeeded", "Failed"):
+            continue
+        result.setdefault(instance, []).append(status.model_dump(include={"node_name", "phase", "reason"}))
+    return result
+
+
 class Workspaces:
     def __init__(self, api, project, owner, images, pull_secret=None, egress=None):
         self.core = api
@@ -247,6 +263,11 @@ class Workspaces:
                 self.ns, label_selector=selector, _request_timeout=_TIMEOUT
             ).items
         }
+        # Placement is supplemental. Keep workspace controls usable when pod reads fail.
+        try:
+            placement = placements(self.core, self.ns, selector) if deployments else {}
+        except (ApiException, HTTPError, OSError):
+            placement = None
         for home in self.core.list_namespaced_persistent_volume_claim(
             self.ns, label_selector=selector, _request_timeout=_TIMEOUT
         ).items:
@@ -267,6 +288,9 @@ class Workspaces:
                 {
                     "id": meta.name,
                     "state": state,
+                    "pods": (placement.get(meta.name, []) if placement is not None else None)
+                    if dep
+                    else [],
                     **Options.model_validate_json(meta.annotations[SPEC]).model_dump(),
                 }
             )

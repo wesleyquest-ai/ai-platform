@@ -1,3 +1,4 @@
+import { quantity, quotaLabel } from "./quota-meter"
 import { useQuery } from "@tanstack/react-query"
 import { apiQuery } from "@/lib/api"
 import { cpuLabel, memoryLabel } from "@/lib/format-compute"
@@ -21,7 +22,7 @@ export function Inventory({id, section, production=false}: {id:string; productio
   return <Table aria-label={section}>
     <TableHeader><TableRow>{columns[section].map(k => <TableHead key={k} className="capitalize">{k.replace("_"," ")}</TableHead>)}</TableRow></TableHeader>
     <TableBody>{query.data.map((row,i) => <TableRow key={i}>{columns[section].map(k =>
-      <TableCell key={k}>{k === "time" && row[k] ? new Date(row[k]).toLocaleString() : row[k]}</TableCell>)}</TableRow>)}</TableBody>
+      <TableCell key={k}>{k==="capacity" && quantity(row[k])!=null ? quotaLabel("storage",quantity(row[k])) : k === "time" && row[k] ? new Date(row[k]).toLocaleString() : row[k]}</TableCell>)}</TableRow>)}</TableBody>
   </Table>
 }
 

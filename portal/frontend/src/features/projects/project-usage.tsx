@@ -30,10 +30,12 @@ function quotaEntry(quota: Quota | undefined, metric: Metric) {
 
 function QuotaValue({ entry, metric }: { entry?: Entry; metric: Metric }) {
   if (!entry) return <>—</>
+  const hard=quantity(entry.hard), used=quantity(entry.used)
   return <div className="min-w-36 max-w-64 space-y-1 tabular-nums">
     <div>{amount(entry.used, metric)} <span className="text-muted-foreground">/ {amount(entry.hard, metric)}</span></div>
     <QuotaMeter label={entry.resource + " quota used"} resource={metric.key}
-      used={quantity(entry.used)} hard={quantity(entry.hard)} />
+      used={used} hard={hard} />
+    {hard!=null && used!=null && <p className="text-xs text-muted-foreground">Remaining · {metric.format(Math.max(0,hard-used))}</p>}
   </div>
 }
 

@@ -1,3 +1,5 @@
+import { bounds, scale, toApi } from "@/lib/resource-units"
+import { Choice, environments } from "@/components/common/filters"
 import { useServiceProgress } from "./service-operations"
 import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
@@ -33,8 +35,8 @@ function Registration({project,production,env,close}:Props & {close:()=>void}) {
   const app=project+"-"+name+"-"+target
   const resources=[
     ["port","Container port",1024,65535],
-    ["cpu","CPU per pod (m)",1,100000],
-    ["memory","Memory per pod (MiB)",16,1048576],
+    ["cpu","CPU per pod (cores)",1,100000],
+    ["memory","Memory per pod (GiB)",16,1048576],
     ["replicas","Replicas",1,100],
   ] as const
   const save=useMutation({
@@ -66,7 +68,7 @@ function Registration({project,production,env,close}:Props & {close:()=>void}) {
         <code className="block">{image.digest}</code>
         {source && <p>{source}</p>}
         <p>ClusterIP · TCP {settings.port} · {settings.replicas} pod(s)</p>
-        <p>{settings.cpu}m CPU · {settings.memory} MiB per pod</p>
+        <p>{Number(settings.cpu)/1000} cores · {Number(settings.memory)/1024} GiB per pod</p>
         {prod&&<p>HTTP readiness · {readiness} · Allow one temporary pod for updates.</p>}
         {prod?<label className="flex items-start gap-2 rounded-md border border-amber-500 p-3">
           <input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} className="mt-1"/>
@@ -83,11 +85,8 @@ function Registration({project,production,env,close}:Props & {close:()=>void}) {
         <div className="grid gap-3 sm:grid-cols-2">
           <label>Service name<Input required maxLength={Math.min(48,63-project.length-target.length-2)}
             pattern="[a-z]([a-z0-9\-]*[a-z0-9])?" placeholder="demo-api" value={name} onChange={e=>setName(e.target.value)}/></label>
-          <label>Environment<select className="block h-9 w-full rounded-md border bg-background px-3" value={target}
-            onChange={e=>{setTarget(e.target.value);setSettings({...settings,replicas:e.target.value==="prod"?"2":"1"});setImage({digest:""})}}>
-            <option value="dev">Development</option>
-            {production && <option value="prod">Production</option>}
-          </select></label>
+          <label>Environment<Choice label="Environment" className="w-full" options={production?environments:environments.slice(0,1)} value={target}
+            onChange={v=>{setTarget(v);setSettings({...settings,replicas:v==="prod"?"2":"1"});setImage({digest:""})}}/></label>
         </div>
         <label className="block">Image repository<Input required placeholder="registry.example.org/team/api" value={repository}
           onChange={e=>{setRepository(e.target.value.trim());setImage({digest:""})}}/></label>
@@ -96,7 +95,8 @@ function Registration({project,production,env,close}:Props & {close:()=>void}) {
           onChange={e=>setSource(e.target.value)} placeholder="https://git.example.org/team/app"/></label>
         <div className="grid grid-cols-2 gap-3">
           {resources.map(([k,label,min,max])=><label key={k}>{label}
-            <Input type="number" min={min} max={max} required value={settings[k]} onChange={e=>setSettings({...settings,[k]:e.target.value})}/>
+            <Input type="number" {...bounds(k,min,max)} required key={k==="replicas"?target:k} defaultValue={Number(settings[k])/scale(k)}
+              onChange={e=>setSettings({...settings,[k]:String(toApi(k,e.target))})}/>
           </label>)}
         </div>
         {prod?<label className="block">HTTP readiness path<Input maxLength={128} required value={readiness} onChange={e=>setReadiness(e.target.value)}/></label>:<p>Register once here, then use Promote to deploy the tested image to production.</p>}

@@ -1,13 +1,14 @@
+import { Choice, SearchField, ClearFilters } from "@/components/common/filters"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Navigate, useSearchParams } from "react-router"
-import { X, Search } from "lucide-react"
+import { X } from "lucide-react"
 import { sessionQuery } from "../auth/api"
 import { PageHeading } from "@/components/common/page-heading"
 import { Refresh } from "@/components/common/refresh"
 import { ErrorState, LoadingState } from "@/components/common/feedback"
 import { StatusBadge } from "@/components/common/status-badge"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
+
 import { operations, elapsed } from "@/components/operations/api"
 import { OperationSheet } from "@/components/operations/operation-sheet"
 import { OperationPanel } from "@/components/operations/operation-panel"
@@ -27,7 +28,6 @@ const statuses = [
 ] as const
 const columns =
   "grid grid-cols-[minmax(0,1fr)_7rem] @sm/list:grid-cols-[minmax(0,1fr)_7rem_5rem] @3xl/list:grid-cols-[minmax(0,1.3fr)_7rem_minmax(0,1fr)_10rem_5rem] items-center gap-2 px-4"
-const selectStyle = "h-9 rounded-md border bg-background px-3 text-sm"
 function History() {
   const client = useQueryClient()
   const [url, setParams] = useSearchParams()
@@ -86,40 +86,12 @@ function History() {
         ))}
       </div>
       <div className="flex flex-wrap gap-2">
-        <div className="relative min-w-48 flex-1 sm:max-w-sm">
-          <Search size={15} className="absolute top-2.5 left-3 text-muted-foreground" />
-          <Input
-            className="bg-card pl-9"
-            type="search"
-            aria-label="Search activity"
-            value={q}
-            maxLength={100}
-            placeholder="Search project, requester or action"
-            onChange={(e) => change("q", e.target.value)}
-          />
-        </div>
-        <select
-          className={selectStyle}
-          aria-label="Operation type"
-          value={kind}
-          onChange={(e) => change("kind", e.target.value)}
-        >
-          <option value="">All types</option>
-          <option value="create">Create</option>
-          <option value="update">Update</option>
-          <option value="delete">Delete</option>
-        </select>
-        <select
-          className={selectStyle}
-          aria-label="Start time"
-          value={hours}
-          onChange={(e) => change("hours", e.target.value)}
-        >
-          <option value="">All time</option>
-          <option value="24">Last 24 hours</option>
-          <option value="168">Last 7 days</option>
-          <option value="720">Last 30 days</option>
-        </select>
+        <SearchField label="Search project, requester or action" value={q} maxLength={100} onChange={v=>change("q",v)}/>
+        <Choice label="Operation type" value={kind} onChange={v=>change("kind",v)}
+          options={[["","All types"],["create","Create"],["update","Update"],["delete","Delete"]]}/>
+        <Choice label="Start time" value={hours} onChange={v=>change("hours",v)}
+          options={[["","All time"],["24","Last 24 hours"],["168","Last 7 days"],["720","Last 30 days"]]}/>
+        {(kind || hours || q || project || status!=="All") && <ClearFilters clear={()=>setParams({})}/>}
         {project && (
           <Button variant="secondary" onClick={() => change("project", "")}>
             {project}

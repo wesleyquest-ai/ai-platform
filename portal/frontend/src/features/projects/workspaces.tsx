@@ -1,26 +1,24 @@
 import { Link } from "react-router"
-import { useState, type FormEvent } from "react"
+import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ExternalLink, Plus, SquareTerminal } from "lucide-react"
+import { Ellipsis, ExternalLink, Plus, SquareTerminal } from "lucide-react"
 import { apiQuery } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { Card, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
+import { StatusBadge } from "@/components/common/status-badge"
+import { ConfirmAction } from "@/components/common/confirm-action"
+import { WorkspaceForm } from "./workspace-form"
+import { cpuLabel, memoryLabel } from "@/lib/format-compute"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 
 type Workspace = {
+  pods?: null | {node_name:string|null;phase:string;reason:string|null}[]
   id: string; name: string; state: string; image: string
   cpu: number; memory: number; gpu: number; home: number
 }
 type Inventory = { items: Workspace[]; images: string[] }
 type Change = { path: string; body?: object; port?: number }
-
-const resources = [
-  ["cpu", "CPU (m)", 100, 128000, 500],
-  ["memory", "Memory (MiB)", 256, 1048576, 1024],
-  ["gpu", "GPU", 0, 16, 0],
-  ["home", "Home (GiB)", 1, 4096, 10],
-] as const
 
 function openEditor(url: string, ticket: string, preview: boolean) {
   const form = document.createElement("form")
@@ -63,7 +61,8 @@ export function Workspaces({project,inventory,refresh,compact=false,filtered=fal
       if (path.endsWith("/open")) openEditor(result.url, result.ticket, port !== undefined)
       if (!path) setCreating(false)
     },
-    onSettled: () => {
+    onSettled: (_,__,variables) => {
+      if(!variables.path.endsWith("/open")) void client.invalidateQueries({queryKey:["/projects/"+project]})
       if(refresh) {
         void client.invalidateQueries({queryKey:[base]})
         refresh()
@@ -73,15 +72,11 @@ export function Workspaces({project,inventory,refresh,compact=false,filtered=fal
       }
     },
   })
-  function create(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const form = new FormData(event.currentTarget)
-    change.mutate({path:"", body:{
-      name: form.get("name"), image: form.get("image"),
-      ...Object.fromEntries(resources.map(([key]) => [key, Number(form.get(key))])),
-    }})
-  }
-  return <Card className="gap-4 p-5 shadow-none">
+  const [deleting,setDeleting] = useState<Workspace>()
+  return <Card className="min-w-0 gap-4 p-5 shadow-none">
+    {deleting && <ConfirmAction destructive title="Delete workspace" cancel={()=>setDeleting(undefined)}
+      description={`Permanently delete ${project} / ${deleting.name} and its private home? Shared files will stay.`}
+      confirm={()=>change.mutate({path:"/"+deleting.id+"/delete"})}/>}
     <div className="flex flex-wrap items-center gap-3">
       <SquareTerminal className="size-5" />
       <CardTitle className="mr-auto">{inventory?<Link className="hover:underline" to={"/projects/"+project+"/workspaces"}>{project}</Link>:"My workspaces"}</CardTitle>
@@ -90,23 +85,8 @@ export function Workspaces({project,inventory,refresh,compact=false,filtered=fal
       </Button>}
     </div>
     {(change.error || error) && <p role="alert" className="text-sm text-destructive">{(change.error || error)?.message}</p>}
-    {creating && data && <form onSubmit={create} className="grid gap-3 rounded-lg border bg-muted/20 p-4 text-sm sm:grid-cols-4">
-      <label className="space-y-1 sm:col-span-2">Name
-        <Input name="name" required maxLength={32} pattern="[a-z][a-z0-9\-]{0,31}" placeholder="model-research"/>
-      </label>
-      <label className="space-y-1 sm:col-span-2">Image
-        <select required name="image" className="block h-9 w-full rounded-md border bg-background px-2">
-          {data.images.map(image => <option key={image}>{image}</option>)}
-        </select>
-      </label>
-      {resources.map(([key,label,min,max,value]) => <label className="space-y-1" key={key}>{label}
-        <Input name={key} type="number" required min={min} max={max} defaultValue={value}/>
-      </label>)}
-      <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-4">
-        <span className="text-muted-foreground">Private home · /project shared · /shared read-only</span>
-        <Button size="sm" disabled={change.isPending}>Create workspace</Button>
-      </div>
-    </form>}
+    {creating && data && <WorkspaceForm project={project} images={data.images} busy={change.isPending}
+      submit={body=>change.mutate({path:"",body})}/>}
     {!compact && !creating && data?.items.length === 0 && <p className="text-sm text-muted-foreground">{filtered?"No matching workspaces.":"No personal workspaces in this project yet."}</p>}
     {compact && data?.items.length===0 && <Link className="text-sm text-primary underline" to={base}>Create a workspace</Link>}
     {data?.items.map(w => {
@@ -114,21 +94,27 @@ export function Workspaces({project,inventory,refresh,compact=false,filtered=fal
       const running = w.state === "Running"
       const act = (action:string) => change.mutate({path:`/${w.id}/${action}`})
       return <div className="flex flex-wrap items-center gap-2 border-t pt-4" key={w.id}>
-        <div className="mr-auto space-y-1">
-          <div className="flex items-center gap-2 text-sm font-semibold">{w.name}<Badge variant="secondary">{w.state}</Badge></div>
-          <p className="text-xs text-muted-foreground">{w.image} · {w.cpu}m CPU · {w.memory} MiB · {w.gpu} GPU · {w.home} GiB home</p>
+        <div className="mr-auto min-w-0 space-y-1 [overflow-wrap:anywhere]">
+          <div className="flex items-center gap-2 text-sm font-semibold">{w.name}<StatusBadge status={w.state}/></div>
+          <p className="text-xs text-muted-foreground">{w.image} · {cpuLabel(w.cpu/1000)} · {memoryLabel(w.memory*2**20)} · {w.gpu} GPU · {w.home>=1024?w.home/1024+" TiB":w.home+" GiB"} home</p>
+          {w.pods===null && <p className="text-xs text-muted-foreground">Pod placement unavailable</p>}
+          {w.pods?.map((pod,i)=><p key={i} className="text-xs">
+            {pod.node_name ?? "Unassigned"} · {pod.phase} {pod.reason && "· "+pod.reason}
+          </p>)}
+          {w.state==="Starting" && <Link className="text-xs underline" to={"/projects/"+project+"/resources?section=events"}>Check project events</Link>}
         </div>
         {running && <Button size="sm" disabled={change.isPending} onClick={()=>act("access/open")}>Open IDE <ExternalLink/></Button>}
         {!compact && <>
-        <Button size="sm" variant="outline" disabled={!running || change.isPending}
-          aria-expanded={running && preview === w.id}
-          onClick={() => setPreview(preview === w.id ? null : w.id)}>Preview</Button>
-        {running && <Button size="sm" variant="outline" disabled={change.isPending} onClick={()=>act("restart")}>Restart</Button>}
-        {(running || stopped || w.state === "Starting") && <Button variant="outline" size="sm" disabled={change.isPending}
-          onClick={()=>act(stopped?"start":"stop")}>{stopped?"Start":"Stop"}</Button>}
-        {stopped && <Button size="sm" variant="destructive" disabled={change.isPending} onClick={()=>{
-          if (window.confirm(`Permanently delete ${w.name} and its private home? Shared files will stay.`)) act("delete")
-        }}>Delete</Button>}
+        {stopped && <Button size="sm" disabled={change.isPending} onClick={()=>act("start")}>Start</Button>}
+        {(running || stopped || w.state==="Starting") && <DropdownMenu>
+          <DropdownMenuTrigger asChild><Button size="sm" variant="outline" aria-label={"Actions for "+w.name} disabled={change.isPending}><Ellipsis/></Button></DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {running && <DropdownMenuItem onSelect={()=>setPreview(preview===w.id?null:w.id)}>{preview===w.id?"Close preview":"Preview"}</DropdownMenuItem>}
+            {running && <DropdownMenuItem onSelect={()=>act("restart")}>Restart</DropdownMenuItem>}
+            {stopped ? <DropdownMenuItem variant="destructive" onSelect={()=>setDeleting(w)}>Delete</DropdownMenuItem>
+              : <DropdownMenuItem onSelect={()=>act("stop")}>Stop</DropdownMenuItem>}
+          </DropdownMenuContent>
+        </DropdownMenu>}
         {running && preview === w.id && <form className="flex w-full flex-wrap items-center gap-3 rounded-lg border bg-muted/20 p-3 text-sm"
           onSubmit={event => {
             event.preventDefault()

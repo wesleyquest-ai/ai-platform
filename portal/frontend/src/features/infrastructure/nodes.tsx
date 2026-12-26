@@ -1,3 +1,6 @@
+import { useSearchParams } from "react-router"
+import { useUrlFilter } from "@/hooks/use-url-filter"
+import { Choice, SearchField, ClearFilters } from "@/components/common/filters"
 import { remaining } from "./node-capacity"
 import { MetricHelp } from "./metric-help"
 import { ChevronDown } from "lucide-react"
@@ -13,19 +16,43 @@ function pressure(value?: boolean | null) {
 }
 
 export function Nodes({ nodes }: { nodes: InfrastructureNode[] }) {
+  const [search,setSearch] = useUrlFilter("q")
+  const [sort,setSort] = useUrlFilter("sort","attention")
+  const [,reset] = useSearchParams()
+  const issue = (n:InfrastructureNode)=>Number(!n.ready || n.memory_pressure || n.disk_pressure || n.cordoned)
+  const visible = nodes.filter(n=>n.name.toLowerCase().includes(search.trim().toLowerCase())).sort((a,b)=>{
+    if(sort==="cpu_cores" || sort==="memory_bytes") {
+      const left = (n:InfrastructureNode)=>{
+        const total=n.allocatable[sort], request=n.requests?.[sort]
+        return total==null || request==null ? -1 : Math.max(0,total-request)
+      }
+      return left(b)-left(a) || a.name.localeCompare(b.name)
+    }
+    return (sort==="attention" ? issue(b)-issue(a) : 0) || a.name.localeCompare(b.name)
+  })
   return <Card className="min-w-0 gap-0 divide-y py-0 shadow-none">
     <div className="p-5">
       <h2 className="font-semibold">Nodes</h2>
       <p className="mt-1 text-sm text-muted-foreground">{nodes.length
         ? `${nodes.filter(node => node.ready).length} of ${nodes.length} ready · Requests / allocatable · Estimated remaining`
         : "No node metrics available"}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <SearchField label="Search nodes" value={search} onChange={setSearch}/>
+        <Choice label="Sort nodes" value={sort} onChange={setSort} options={[
+          ["attention","Needs attention first"],["name","Name A–Z"],["cpu_cores","Most CPU left"],["memory_bytes","Most memory left"]
+        ]}/>
+        {(search || sort!=="attention") && <ClearFilters clear={()=>reset({})}/>}
+      </div>
     </div>
-    {nodes.map(node => <details key={node.name} className="group" open={nodes.length === 1}>
+    {!visible.length && search && <p role="status" className="p-5 text-sm">No matching nodes.</p>}
+    {visible.map(node => <details key={node.name} className="group" open={nodes.length === 1}>
       <summary className="focus-ring grid cursor-pointer list-none items-center gap-4 p-5 hover:bg-muted/40 @3xl/main:grid-cols-3">
         <div className="flex flex-wrap items-center gap-2">
           <ChevronDown className="size-4 -rotate-90 group-open:rotate-0" />
           <span className="text-sm font-semibold [overflow-wrap:anywhere]">{node.name}</span>
           <StatusBadge status={node.ready === null ? "Unknown" : node.ready ? "Ready" : "Not Ready"} />
+          {node.memory_pressure && <span className="text-xs text-destructive">Memory pressure</span>}
+          {node.disk_pressure && <span className="text-xs text-destructive">Disk pressure</span>}
           {node.cordoned === true && <span className="text-xs text-muted-foreground">Cordoned</span>}
         </div>
         {metrics.map(metric => <div key={metric.key} className="space-y-1">

@@ -40,6 +40,8 @@ const projectColumn: ColumnDef<ProjectRow> = {
         {row.original.name !== row.original.id && <span className="block text-xs font-normal text-muted-foreground">{row.original.id}</span>}
         {"pod_count" in row.original && row.original.pod_count != null &&
           <span className="block text-xs font-normal text-muted-foreground @lg/table:hidden">
+            {row.original.development_status && <span className="block">Dev · {row.original.development_status}</span>}
+            {row.original.production_status && <span className="block">Prod · {row.original.production_status}</span>}
             Pods · {row.original.pod_count}{row.original.pod_quota && " / " + row.original.pod_quota}
           </span>}
       </span>
@@ -68,7 +70,7 @@ const podColumn: ColumnDef<ProjectRow> = { accessorKey: "pod_count", header: "Po
 ) }
 
 const demoPreviewColumns = [projectColumn, statusColumn]
-const secondaryColumns = ["updated","team", "environment", "namespace", "lifecycle", "pod_count", "role","members","workspaces"]
+const secondaryColumns = ["dev","prod","updated","team", "environment", "namespace", "lifecycle", "pod_count", "role","members","workspaces"]
 const attentionStatuses = new Set(["Needs attention", "Unavailable", "Provisioning"])
 
 export function ProjectTable({ projects, preview = false, edit }: {

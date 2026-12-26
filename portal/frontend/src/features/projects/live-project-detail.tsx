@@ -1,10 +1,11 @@
+import { Choice, environments } from "@/components/common/filters"
 import { EnvironmentCard, productionQuery } from "./production"
 import { Workspaces, WorkspaceSummary } from "./workspaces"
 import { RecentDeployments, Deployments, deploymentQuery } from "./deployments"
 import { Inventory, Pods } from "./development-resources"
 import { ErrorState, LoadingState } from "@/components/common/feedback"
 import { hasWorkspaceRole } from "@/config/navigation"
-import { QuotaMeter,quantity } from "./quota-meter"
+import { QuotaMeter,quantity, quotaLabel } from "./quota-meter"
 import { Favorite, usePreferences, useVisit, roleFor } from "./preferences"
 import { RecentOperations } from "../activity/recent-operations"
 import { SquareTerminal } from "lucide-react"
@@ -107,10 +108,7 @@ export function LiveProjectDetail({ data, updated, busy, refresh }: {
       </TabsContent>
       <TabsContent value="resources" className="grid min-w-0 gap-4">
         <div className="flex flex-wrap items-center gap-3">
-          <select aria-label="Environment" className="h-9 rounded-md border bg-background px-3 text-sm"
-            value={prod?"prod":"dev"} onChange={e=>setParams({env:e.target.value})}>
-            <option value="dev">Development</option><option value="prod">Production</option>
-          </select>
+          <Choice label="Environment" options={environments} value={prod?"prod":"dev"} onChange={env=>setParams({env})}/>
           <span className="text-sm text-muted-foreground">{prod?production.data?.configured && production.data.namespace:data.namespace}</span>
         </div>
         {!prod ? <Resources key="dev" data={data}/> : production.isError ?
@@ -128,7 +126,7 @@ export function LiveProjectDetail({ data, updated, busy, refresh }: {
 function Resources({data,production=false}:{data:KubernetesProjectDetail;production?:boolean}) {
   const [params] = useSearchParams()
   const value = params.get("section")
-  const section = value==="storage" || value==="workloads" ? value : null
+  const section = value==="events" || value==="storage" || value==="workloads" ? value : null
   const entries = data.quotas.flatMap(q=>q.entries).filter(e=>["requests.storage","persistentvolumeclaims"].includes(e.resource))
   return <>
     {!section && <ProjectUsage data={data} production={production}/>}
@@ -137,7 +135,7 @@ function Resources({data,production=false}:{data:KubernetesProjectDetail;product
       <CardTitle>Storage volumes</CardTitle>
       <CardDescription>Requests against quota · Volume capacity does not measure disk usage.</CardDescription>
       {entries.map(e=><div key={e.resource} className="space-y-1 text-sm">
-        <p>{e.resource==="requests.storage"?"Storage requested":"PVC count"} · {e.used??"—"} / {e.hard}</p>
+        <p>{e.resource==="requests.storage"?"Storage requested":"PVC count"} · {quotaLabel(e.resource,quantity(e.used))} / {quotaLabel(e.resource,quantity(e.hard))}</p>
         <QuotaMeter label={e.resource} resource={e.resource} used={quantity(e.used)} hard={quantity(e.hard)}/>
       </div>)}
       <Inventory id={data.id} production={production} section="storage"/>
@@ -146,8 +144,8 @@ function Resources({data,production=false}:{data:KubernetesProjectDetail;product
       <Card className="min-w-0 p-5 shadow-none"><CardTitle>Workloads</CardTitle>
         <Inventory id={data.id} section="workloads" production={production}/></Card>
       <Card className="min-w-0 p-5 shadow-none"><CardTitle>Pods</CardTitle><Pods data={data} production={production}/></Card>
-      <Card className="min-w-0 p-5 shadow-none"><CardTitle>Events</CardTitle><Inventory id={data.id} section="events" production={production}/></Card>
     </>}
+    {(!section || section==="workloads" || section==="events") && <Card className="min-w-0 p-5 shadow-none"><CardTitle>Events</CardTitle><Inventory id={data.id} section="events" production={production}/></Card>}
   </>
 }
 

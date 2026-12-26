@@ -1,3 +1,4 @@
+import { bounds, scale, toApi } from "@/lib/resource-units"
 import { useServiceProgress } from "./service-operations"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -12,8 +13,8 @@ type Plan = {head:string; uid:string; prune:boolean; readiness_path?:string|null
 type Action = "configure" | "delete"
 
 const fields = [
-  ["cpu","CPU per pod (m)",1,100000],
-  ["memory","Memory per pod (MiB)",16,1048576],
+  ["cpu","CPU per pod (cores)",1,100000],
+  ["memory","Memory per pod (GiB)",16,1048576],
   ["replicas","Replicas",1,100],
 ] as const
 
@@ -67,7 +68,7 @@ function Editor({row,plan,path,refresh}:{row:Release;plan:Plan;path:string;refre
       </label>
     </div>:<>
       {fields.map(([key,label])=><div key={key} className="flex justify-between border-b pb-2">
-        <span>{label}</span><span>{plan.resources[key]} → {draft[key]}</span>
+        <span>{label}</span><span>{plan.resources[key]/scale(key)} → {draft[key]/scale(key)}</span>
       </div>)}
       {prod&&<p>HTTP readiness · {plan.readiness_path??"TCP"} → {readiness}. One temporary pod is required.</p>}
       <p>Requests and limits will match. Changing CPU or memory restarts pods. A single replica may cause downtime.</p>
@@ -89,12 +90,12 @@ function Editor({row,plan,path,refresh}:{row:Release;plan:Plan;path:string;refre
     <form className="space-y-3" onSubmit={e=>{e.preventDefault();setAction("configure")}}>
       <h3 className="font-semibold">Resources and replicas</h3>
       {fields.map(([key,label,min,max])=><label key={key} className="flex items-center justify-between gap-3">{label}
-        <Input className="w-32" type="number" min={min} max={max} required value={draft[key]||""}
-          onChange={e=>setDraft({...draft,[key]:Number(e.target.value)})}/>
+        <Input className="w-32" type="number" {...bounds(key,min,max)} required defaultValue={draft[key]/scale(key)}
+          onChange={e=>setDraft({...draft,[key]:toApi(key,e.target)})}/>
       </label>)}
       {prod&&<label className="flex items-center justify-between gap-2">HTTP readiness path<Input className="w-40" required maxLength={128} value={readiness} onChange={e=>setReadiness(e.target.value)}/></label>}
       {prod&&plan.readiness_path===null&&<p>Saving enables rolling updates with one extra pod. Confirm that the readiness path returns HTTP 200.</p>}
-      <p className="text-muted-foreground">Total · {draft.replicas*draft.cpu}m CPU · {draft.replicas*draft.memory} MiB</p>
+      <p className="text-muted-foreground">Total · {draft.replicas*draft.cpu/1000} cores · {draft.replicas*draft.memory/1024} GiB</p>
       <Button disabled={!changed || row.sync!=="Synced" || (row.health!=="Healthy"&& !(probeChange&&row.health==="Degraded"))}>Review settings</Button>
     </form>
     <div className="space-y-3 border-t pt-4">

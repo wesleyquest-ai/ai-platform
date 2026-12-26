@@ -1,9 +1,10 @@
+import { Choice, SearchField, ClearFilters } from "@/components/common/filters"
 import { ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, ChevronRight } from "lucide-react"
 import { Link } from "react-router"
 import { useUrlFilter } from "@/hooks/use-url-filter"
 import { useState } from "react"
 import { Card, CardDescription, CardTitle } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
+import { useSearchParams } from "react-router"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import type { ComputeResources, UsageGroup } from "./api"
 import { metrics, UsageShare } from "./utilization"
@@ -56,6 +57,7 @@ function NamespaceRow({ row, total }: { row: Namespace; total: ComputeResources 
 }
 
 export function Namespaces({ groups, total }: { total: ComputeResources; groups: UsageGroup[] }) {
+  const [, reset] = useSearchParams()
   const [search, setSearch] = useUrlFilter("q")
   const [group, setGroup] = useUrlFilter("group", "all")
   const [order, setOrder] = useUrlFilter("sort", "-cpu_cores")
@@ -77,13 +79,10 @@ export function Namespaces({ groups, total }: { total: ComputeResources; groups:
       <CardDescription>Bars show shares of measured cluster usage across all namespaces, even when filtered. Expand a row for regular container requests and limits.</CardDescription>
     </div>
     <div className="flex flex-wrap gap-2 px-5">
-      <Input type="search" aria-label="Search namespaces" placeholder="Search namespaces" className="sm:max-w-xs"
-        value={search} onChange={event => setSearch(event.target.value)} />
-      <select aria-label="Namespace group" className="h-9 rounded-md border bg-background px-2 text-sm"
-        value={group} onChange={event => setGroup(event.target.value)}>
-        <option value="all">All groups</option>
-        {groups.map(g => <option key={g.name} value={g.name}>{groupLabels[g.name]}</option>)}
-      </select>
+      <SearchField label="Search namespaces" value={search} onChange={setSearch}/>
+      <Choice label="Namespace group" value={group} onChange={setGroup}
+        options={[["all","All groups"],...groups.map(g=>[g.name,groupLabels[g.name]] as const)]}/>
+      {(search || group!=="all" || order!=="-cpu_cores") && <ClearFilters clear={()=>reset({})}/>}
     </div>
     <Table aria-label="Namespace usage" className="table-fixed max-sm:block">
       <TableHeader className="max-sm:block"><TableRow className="max-sm:flex max-sm:gap-3 max-sm:px-3">

@@ -1,3 +1,4 @@
+import { bounds, scale, toApi } from "@/lib/resource-units"
 import { useState } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { apiQuery } from "@/lib/api"
@@ -34,18 +35,19 @@ export function Promote({ row }: { row: Release }) {
     !(user?.admin || user?.roles[row.project] === "owner")
   )
     return null
+  const reason = row.sync!=="Synced" ? "Wait for sync" : row.health!=="Healthy" ? "Service must be healthy" :
+    !row.ready || row.ready!==row.desired ? "Waiting for ready pods" : ""
   return (
     <>
       <Button
         size="sm"
         variant="outline"
-        disabled={
-          row.sync !== "Synced" || row.health !== "Healthy" || !row.ready || row.ready !== row.desired
-        }
+        disabled={!!reason}
         onClick={() => setOpen(true)}
       >
         Promote
       </Button>
+      {reason && <p className="mt-1 text-xs text-muted-foreground">{reason}</p>}
       {open && <Review row={row} close={() => setOpen(false)} />}
     </>
   )
@@ -168,19 +170,18 @@ function ReviewForm({
             </h3>
             {(["cpu", "memory", "replicas"] as const).map((k) => (
               <label className="flex items-center justify-between gap-2" key={k}>
-                {{ cpu: "CPU per pod (m)", memory: "Memory per pod (MiB)", replicas: "Replicas" }[k]}
+                {{ cpu: "CPU per pod (cores)", memory: "Memory per pod (GiB)", replicas: "Replicas" }[k]}
                 {first ? (
                   <Input
                     className="w-28"
                     type="number"
                     required
-                    min={k === "memory" ? 16 : 1}
-                    max={k === "cpu" ? 100000 : k === "memory" ? 1048576 : 100}
-                    value={resources[k] || ""}
-                    onChange={(e) => setResources({ ...resources, [k]: Number(e.target.value) })}
+                    {...bounds(k,k==="memory"?16:1,k==="cpu"?100000:k==="memory"?1048576:100)}
+                    defaultValue={resources[k]/scale(k)}
+                    onChange={e=>{setConfirmed(false);setResources({...resources,[k]:toApi(k,e.target)})}}
                   />
                 ) : (
-                  <span>{resources[k]}</span>
+                  <span>{resources[k]/scale(k)}</span>
                 )}
               </label>
             ))}
@@ -192,7 +193,7 @@ function ReviewForm({
                   required
                   maxLength={128}
                   value={resources.readiness_path}
-                  onChange={(e) => setResources({ ...resources, readiness_path: e.target.value })}
+                  onChange={(e) => {setConfirmed(false);setResources({ ...resources, readiness_path: e.target.value })}}
                 />
               ) : (
                 <code>{resources.readiness_path}</code>
@@ -206,8 +207,7 @@ function ReviewForm({
             )}
             <p>
               Including one temporary pod · {resources.replicas + 1} pods ·{" "}
-              {(resources.replicas + 1) * resources.cpu}m CPU · {(resources.replicas + 1) * resources.memory}{" "}
-              MiB
+              {(resources.replicas + 1) * resources.cpu / 1000} cores · {(resources.replicas + 1) * resources.memory / 1024} GiB
             </p>
             <label className="flex items-start gap-2 rounded-md border border-amber-500 p-3">
               <input

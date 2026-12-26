@@ -455,3 +455,24 @@ def test_preview_port_bound_to_ticket(portal):
     assert client.post(url + "?port=8000", headers=headers).status_code == 409
     auth.memberships.roles.return_value = {PROJECT: "viewer"}
     assert client.post(url + "?port=8000", headers=headers).status_code == 403
+
+
+def test_workspace_placement_is_scoped_and_preserves_pending_reason():
+    core = Mock()
+    selector = f"{w.APP}={w.NAME},{w.OWNER}=example"
+    core.list_namespaced_pod.return_value.items = [
+        w.client.V1Pod(
+            metadata=w.client.V1ObjectMeta(name=name, labels={w.INSTANCE: instance}),
+            spec=w.client.V1PodSpec(containers=[w.client.V1Container(name="editor")], node_name=node),
+            status=w.client.V1PodStatus(phase=phase, reason=reason),
+        )
+        for name, instance, node, phase, reason in [
+            ("a-1", "a", "node-2", "Running", None),
+            ("b-1", "b", None, "Pending", "Unschedulable"),
+            ("a-0", "a", "node-1", "Succeeded", None),
+        ]
+    ]
+    result = w.placements(core, PROJECT, selector)
+    assert core.list_namespaced_pod.call_args.kwargs["label_selector"] == selector
+    assert result["a"] == [{"node_name": "node-2", "phase": "Running", "reason": None}]
+    assert result["b"][0]["reason"] == "Unschedulable"

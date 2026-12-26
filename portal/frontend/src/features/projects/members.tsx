@@ -1,3 +1,5 @@
+import { ConfirmAction } from "@/components/common/confirm-action"
+import { Choice } from "@/components/common/filters"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { ErrorState, LoadingState } from "@/components/common/feedback"
@@ -13,16 +15,12 @@ type Change = { action: "add" | "remove" | "update"; username: string; member_id
 function RoleSelect({ role, label, admin, disabled, onChange }: {
   role: Role; label: string; admin: boolean; disabled: boolean; onChange: (role: Role) => void
 }) {
-  return <select aria-label={label} value={role} disabled={disabled}
-    className="focus-ring h-9 rounded-md border bg-background px-2 text-sm disabled:opacity-60"
-    onChange={event => onChange(event.target.value as Role)}>
-    <option value="viewer">Viewer</option>
-    <option value="developer">Developer</option>
-    {(admin || role === "owner") && <option value="owner">Owner</option>}
-  </select>
+  return <Choice label={label} value={role} disabled={disabled} onChange={v=>onChange(v as Role)}
+    options={[["viewer","Viewer"],["developer","Developer"],...((admin || role==="owner")?[["owner","Owner"] as const]:[])]}/>
 }
 
 export function Members({ id, admin }: { id: string; admin: boolean }) {
+  const [review,setReview] = useState<Change>()
   const [first, setFirst] = useState(0)
   const [username, setUsername] = useState("")
   const [role, setRole] = useState<Role>("viewer")
@@ -52,6 +50,9 @@ export function Members({ id, admin }: { id: string; admin: boolean }) {
     },
   })
   return <Card className="gap-4 p-5 shadow-none">
+    {review && <ConfirmAction title={review.action==="remove"?"Remove member":"Change role"}
+      destructive={review.action==="remove"} cancel={()=>setReview(undefined)} confirm={()=>edit.mutate(review)}
+      description={review.action==="remove"?`Remove ${review.username} from ${id}?`:`Change ${review.username} from ${review.previous} to ${review.role} in ${id}?`}/>}
     <CardTitle>Project members</CardTitle>
     <CardDescription>Viewers can inspect the project. Developers also get the workspace link.
       Owners can manage developers and viewers. Only platform admins assign owners.</CardDescription>
@@ -77,12 +78,10 @@ export function Members({ id, admin }: { id: string; admin: boolean }) {
           <span className="mr-auto break-all">{m.username}</span>
           <RoleSelect role={m.role} label={`Role for ${m.username}`} admin={admin} disabled={disabled}
             onChange={next => {
-              if (window.confirm(`Change ${m.username} from ${m.role} to ${next}?`))
-                edit.mutate({...target, action:"update", role:next})
+              setReview({...target, action:"update", role:next})
             }} />
           <Button disabled={disabled} variant="outline" onClick={() => {
-            if (window.confirm(`Remove ${m.username} from ${id}?`))
-              edit.mutate({...target, action:"remove"})
+            setReview({...target, action:"remove"})
           }}>Remove</Button>
         </li>
       })}</ul>

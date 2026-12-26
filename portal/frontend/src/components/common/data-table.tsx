@@ -1,11 +1,12 @@
 import {
   flexRender, getSortedRowModel, getCoreRowModel, getFilteredRowModel, getPaginationRowModel, useReactTable, type ColumnDef,
 } from "@tanstack/react-table"
-import { ChevronLeft, ChevronRight, ListFilter, Search } from "lucide-react"
+import { ChevronLeft, ChevronRight, ListFilter } from "lucide-react"
 import { useUrlFilter } from "@/hooks/use-url-filter"
 import { useMemo } from "react"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
+import { ClearFilters, SearchField } from "./filters"
+import { useSearchParams } from "react-router"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { cn } from "@/lib/utils"
@@ -14,6 +15,7 @@ import { EmptyState } from "./feedback"
 export function DataTable<T extends { id: string; status: string }>({ data, columns, noun, preview = false, secondaryColumns, extraStatuses = [] }: {
   data: T[]; columns: ColumnDef<T>[]; noun: string; preview?: boolean; secondaryColumns?: string[]; extraStatuses?: string[]
 }) {
+  const [,setParams] = useSearchParams()
   const [term, setSearch] = useUrlFilter("q")
   const [filter, setStatus] = useUrlFilter("status")
   const search = preview ? "" : term
@@ -33,11 +35,7 @@ export function DataTable<T extends { id: string; status: string }>({ data, colu
   return (
     <div className={cn("@container/table min-w-0 overflow-hidden bg-card", !preview && "rounded-xl border")}>
       {!preview && <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-card p-3.5 sm:px-5">
-        <div className="relative w-full sm:w-64">
-          <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground" aria-hidden="true" />
-          <Input value={search} onChange={event => { table.setPageIndex(0); setSearch(event.target.value) }}
-            className="bg-background pl-9 shadow-none" placeholder={`Search ${noun}`} aria-label={`Search ${noun}`} />
-        </div>
+        <SearchField label={`Search ${noun}`} value={search} onChange={v=>{ table.setPageIndex(0); setSearch(v) }}/>
         <Select value={status || "*"} onValueChange={value => { table.setPageIndex(0); setStatus(value === "*" ? "" : value) }}>
           <SelectTrigger aria-label="Status" className="min-w-36 gap-2 bg-card shadow-none">
             <ListFilter className="size-4 text-muted-foreground" aria-hidden="true" /><SelectValue />
@@ -47,6 +45,12 @@ export function DataTable<T extends { id: string; status: string }>({ data, colu
             {statuses.map(value => <SelectItem value={value} key={value}>{value === "attention" ? "All requiring attention" : value}</SelectItem>)}
           </SelectContent>
         </Select>
+        {(status || search) && <ClearFilters clear={()=>{table.setPageIndex(0);setParams(prev=>{
+          const next=new URLSearchParams(prev)
+          next.delete("q")
+          next.delete("status")
+          return next
+        })}}/>}
       </div>}
       <Table className={secondaryColumns && "table-fixed @lg/table:table-auto"}>
         <caption className="sr-only">{noun}</caption>

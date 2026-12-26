@@ -125,13 +125,20 @@ export function DeploymentSheet({ release, close }: { release: Release; close: (
           {permitted && <TabsContent value="Deploy" className={content}><ReleaseControls row={row}/></TabsContent>}
           <TabsContent value="Details" className={content}>
             {row.source_repository && <p>Source repository · <code>{row.source_repository}</code></p>}
-            <p>Compared GitOps revision · <code>{row.revision ?? "—"}</code></p>
+            <div className="flex flex-wrap items-center gap-2">Compared GitOps revision · <code>{row.revision ?? "—"}</code>
+              {row.revision && <CopyButton key={row.revision} text={row.revision} label="Copy revision"/>}
+            </div>
             <h3 className="font-medium">Container images</h3>
             {!row.images.length && <p>No image reported.</p>}
-            {row.images.map(image=><code key={image} className="block">{image}</code>)}
+            {row.images.map(image=><div key={image} className="flex flex-wrap items-center gap-2">
+              <code className="min-w-0 flex-1 break-all">{image}</code><CopyButton text={image} label="Copy image"/>
+            </div>)}
             <h3 className="font-medium">Recent deployments · GitOps revisions</h3>
             {!row.history.length && <p>No history available.</p>}
-            {row.history.map((h,i)=><p key={i}>{date(h.deployed)} · <code>{h.revision ?? "—"}</code></p>)}
+            {row.history.map((h,i)=><div key={h.revision+"-"+i} className="flex flex-wrap items-center gap-2">
+              {date(h.deployed)} · <code>{h.revision ?? "—"}</code>
+              {h.revision && <CopyButton text={h.revision} label="Copy revision"/>}
+            </div>)}
           </TabsContent>
         </Tabs>}
     </SheetContent>

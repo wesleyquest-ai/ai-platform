@@ -5,7 +5,7 @@ import { Card, CardTitle, CardDescription } from "@/components/ui/card"
 import { StatusBadge } from "@/components/common/status-badge"
 
 import type { KubernetesProjectDetail } from "./api"
-import { quantity, QuotaMeter } from "./quota-meter"
+import { quantity, quotaLabel, QuotaMeter } from "./quota-meter"
 
 type Environment = { configured: false } | {
   configured: true; namespace: string; state: string; status: KubernetesProjectDetail["status"]
@@ -36,9 +36,11 @@ export function EnvironmentCard({id, production=false, data, admin}:{
     {entries && <div className="grid gap-4 sm:grid-cols-2">
       {Object.entries(labels).map(([key,label])=>{
         const e=entries.find(item=>item.resource===key)
+        const used=quantity(e?.used), hard=quantity(e?.hard)
         return e && <div key={key} className="space-y-1 text-sm">
-          <p>{label} · {e.used??"—"} / {e.hard}</p>
-          <QuotaMeter resource={key.split(".").pop()!} label={title+" "+label} used={quantity(e.used)} hard={quantity(e.hard)}/>
+          <p>{label} · {quotaLabel(key,used)} / {quotaLabel(key,hard)}</p>
+          <QuotaMeter resource={key.split(".").pop()!} label={title+" "+label} used={used} hard={hard}/>
+          {used!=null && hard!=null && <p className="text-xs text-muted-foreground">Remaining · {quotaLabel(key, Math.max(0,hard-used))}</p>}
         </div>
       })}
     </div>}

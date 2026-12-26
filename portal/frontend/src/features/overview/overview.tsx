@@ -134,7 +134,6 @@ export function Overview() {
       action={<Refresh busy={busy} refresh={refresh} updated={projects.dataUpdatedAt} />} />
     {(projects.isRefetchError || usage.isRefetchError) &&
       <p role="status" className="text-sm text-destructive">Refresh failed. Some values may be out of date.</p>}
-    {projects.data?.demo===false && <Shortcuts projects={projects.data}/>}
     {items && <section aria-label="Project summary" className="grid grid-cols-3 gap-2 sm:gap-4">
       {[
         { icon:FolderKanban, title: admin||projects.data?.demo?"Projects":"My projects", path: "/projects", count: items.length },
@@ -145,6 +144,7 @@ export function Overview() {
         <strong className={`text-2xl font-semibold tracking-tight sm:text-3xl ${title === "Needs attention" && count ? "text-amber-600" : ""}`}>{count}</strong>
       </Link>)}
     </section>}
+    {projects.data?.demo===false && <Shortcuts projects={projects.data}/>}
     {items?.length===0 ? <Card className="gap-2 p-5 shadow-none">
       <CardTitle>{admin?"No projects yet":"No assigned projects"}</CardTitle>
       {admin?<Link className="text-sm text-primary underline" to="/projects/new">Create a project</Link>

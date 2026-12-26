@@ -1,3 +1,4 @@
+import { SearchField } from "@/components/common/filters"
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { apiQuery } from "@/lib/api"
@@ -17,6 +18,8 @@ export function ImagePicker({project,env,repository,current,value,select}:{
   const query=useQuery({...apiQuery<Page>("/projects/"+project+"/services/"+env+"/versions?"+params),
     enabled:browse && !!repository, retry:false,refetchOnWindowFocus:false})
   const next=query.data?.next
+  const [search,setSearch]=useState("")
+  const matches=query.data?.items.filter(item=>[item.digest,...item.tags].join(" ").toLowerCase().includes(search.trim().toLowerCase()))
   return <div className="space-y-2">
     <div className="flex items-center justify-between gap-2">
       <span className="font-medium">Image version</span>
@@ -27,9 +30,11 @@ export function ImagePicker({project,env,repository,current,value,select}:{
     </div>
     {browse && query.isError && <p role="alert" className="text-sm text-destructive">{query.error.message}</p>}
     {browse && query.data && !query.isError && <>
+      <SearchField label="Search tags or digests on this page" value={search} onChange={setSearch}/>
       <div className="max-h-56 divide-y overflow-auto rounded-md border">
         {!query.data.items.length && <p className="p-3 text-muted-foreground">No tags available.</p>}
-        {query.data.items.map(item=><button type="button" key={item.digest}
+        {query.data.items.length>0 && !matches?.length && <p role="status" className="p-3">No matches on this page.</p>}
+        {matches?.map(item=><button type="button" key={item.digest}
           className="focus-ring flex w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-muted aria-pressed:bg-accent"
           disabled={current===item.digest} aria-pressed={value.digest===item.digest}
           onClick={()=>select({digest:item.digest,tag:item.tags[0]})}>

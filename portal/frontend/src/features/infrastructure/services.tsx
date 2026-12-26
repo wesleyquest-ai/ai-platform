@@ -1,6 +1,7 @@
+import { Choice, SearchField, ClearFilters } from "@/components/common/filters"
 import { MetricHelp } from "./metric-help"
 import { useUrlFilter } from "@/hooks/use-url-filter"
-import { Input } from "@/components/ui/input"
+import { useSearchParams } from "react-router"
 import { useState } from "react"
 import { ChevronRight, ExternalLink } from "lucide-react"
 import { Card, CardDescription, CardTitle } from "@/components/ui/card"
@@ -69,6 +70,7 @@ function ServiceDetail({row, dashboard}: {row: NamespaceMetrics; dashboard?: str
 export function Services({data}: {data: InfrastructureSnapshot}) {
   const rows = platformRows(data)
   const [open, setOpen] = useState<string | null>(null)
+  const [, reset] = useSearchParams()
   const [search, setSearch] = useUrlFilter("q")
   const [filter, setFilter] = useUrlFilter("status", "all")
   const [sort, setSort] = useUrlFilter("sort", "name")
@@ -113,19 +115,12 @@ export function Services({data}: {data: InfrastructureSnapshot}) {
         <CardTitle><h2>Platform services</h2></CardTitle>
         <CardDescription className="mt-1">One service per namespace · Ready / active pods · Usage / requests</CardDescription>
         <div className="mt-4 flex flex-wrap gap-2">
-          <Input type="search" aria-label="Search services" placeholder="Search services or namespaces"
-            className="sm:max-w-xs" value={search} onChange={event => setSearch(event.target.value)} />
-          <select aria-label="Service status" className="h-9 rounded-md border bg-background px-2 text-sm"
-            value={filter} onChange={event => setFilter(event.target.value)}>
-            <option value="all">All statuses</option>
-            <option>Ready</option><option>Needs attention</option><option>Unknown</option>
-          </select>
-          <select aria-label="Sort services" className="h-9 rounded-md border bg-background px-2 text-sm"
-            value={sort} onChange={event => setSort(event.target.value)}>
-            <option value="name">Name A–Z</option>
-            <option value="cpu_cores">Highest CPU usage</option>
-            <option value="memory_bytes">Highest memory usage</option>
-          </select>
+          <SearchField label="Search services or namespaces" value={search} onChange={setSearch}/>
+          <Choice label="Service status" value={filter} onChange={setFilter}
+            options={[["all","All statuses"],["Ready","Ready"],["Needs attention","Needs attention"],["Unknown","Unknown"]]}/>
+          <Choice label="Sort services" value={sort} onChange={setSort}
+            options={[["name","Name A–Z"],["cpu_cores","Highest CPU usage"],["memory_bytes","Highest memory usage"]]}/>
+          {(search || filter!=="all" || sort!=="name") && <ClearFilters clear={()=>reset({})}/>}
         </div>
         {!data.service_labels_available && <p className="mt-2 text-xs text-muted-foreground">Using configured namespaces. Service labels unavailable.</p>}
       </div>
