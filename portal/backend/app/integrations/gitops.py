@@ -168,13 +168,25 @@ class GitHub:
         self.repository = repository
 
     async def read(self, paths):
-        head = (await self.client.get("git/ref/heads/main")).raise_for_status().json()["object"]["sha"]
-        root = (await self.client.get(f"git/commits/{head}")).raise_for_status().json()["tree"]["sha"]
-        tree = (
-            (await self.client.get(f"git/trees/{root}", params={"recursive": "1"}))
-            .raise_for_status()
-            .json()
-        )
+        # Reuse a single connection and allow only one reconnect per snapshot.
+        retried = False
+
+        async def get(path, **kwargs):
+            nonlocal retried
+            try:
+                response = await self.client.get(path, **kwargs)
+            except httpx.ConnectTimeout:
+                if retried:
+                    raise
+                retried = True
+                logging.getLogger(__name__).warning("GitHub read ConnectTimeout, retrying once")
+                await asyncio.sleep(0.5)
+                response = await self.client.get(path, **kwargs)
+            return response.raise_for_status().json()
+
+        head = (await get("git/ref/heads/main"))["object"]["sha"]
+        root = (await get(f"git/commits/{head}"))["tree"]["sha"]
+        tree = await get(f"git/trees/{root}", params={"recursive": "1"})
         if tree["truncated"]:
             raise conflict()
         entries = {item["path"]: item for item in tree["tree"]}
@@ -185,10 +197,10 @@ class GitHub:
                 return None
             if item["mode"] != "100644" or item["size"] > 1_000_000:
                 raise conflict()
-            result = (await self.client.get("git/blobs/" + item["sha"])).raise_for_status().json()
+            result = await get("git/blobs/" + item["sha"])
             return base64.b64decode(result["content"]).decode()
 
-        files = dict(zip(paths, await asyncio.gather(*(read(p) for p in paths)), strict=True))
+        files = {path: await read(path) for path in paths}
         return head, files
 
     async def write(self, head, updates, headline, body):
@@ -278,8 +290,10 @@ async def commit(
     if changing_quota:
         paths.append(POOL)
     async with writer(repository, token, gitlab_url) as remote:
+        stage = "read"
         try:
             head, files = await remote.read(paths)
+            stage = "render"
             if RENDERER in files and (files[RENDERER] or "").strip() != renderer.FORMAT_VERSION:
                 raise HTTPException(
                     409, "Incompatible project manifest format. Align GitOps and portal versions."
@@ -319,6 +333,7 @@ async def commit(
                 updates = render(change, projects, files, repository, step, gitlab_url)
                 if not updates:
                     return {"commit": head}
+            stage = "write"
             return await remote.write(
                 head, updates, headline, "Portal administrator (OIDC sub): " + json.dumps(subject)
             )
@@ -331,7 +346,15 @@ async def commit(
             IndexError,
             yaml.YAMLError,
         ) as exc:
-            logging.getLogger(__name__).warning("GitOps change failed (%s)", type(exc).__name__)
-            raise HTTPException(
-                502, "Could not confirm the commit. Check GitOps main before retrying."
-            ) from exc
+            provider = "GitLab" if gitlab_url else "GitHub"
+            reason = type(exc).__name__
+            if isinstance(exc, httpx.HTTPStatusError):
+                reason = f"HTTP {exc.response.status_code}"
+            # Never expose provider response bodies, headers or credentials.
+            detail = f"{provider} {stage} failed ({reason})."
+            logging.getLogger(__name__).warning("GitOps change failed: %s", detail)
+            if stage == "write":
+                detail += " Check GitOps main before retrying."
+            else:
+                detail += " No commit submitted."
+            raise HTTPException(502, detail) from exc

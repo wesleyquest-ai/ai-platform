@@ -394,3 +394,52 @@ def test_storage_sources():
     assert result["exports"] == {"project-a": "/team"} and result["cleanup"] == "manual"
     with pytest.raises(ValueError):
         cfg.project_profile(selected, yaml.safe_dump(nas), ["project-b"])
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("failure", ["recover", "read", "write"])
+async def test_github_connect_timeout(monkeypatch, failure):
+    calls = []
+    files = fixture_files()
+
+    async def fake(self, method, url, **kwargs):
+        calls.append(method)
+        if len(calls) == 1 or failure == "read" or (failure == "write" and method == "POST"):
+            raise httpx.ConnectTimeout("private details")
+        if url == "git/ref/heads/main":
+            data = {"object": {"sha": "head"}}
+        elif url == "git/commits/head":
+            data = {"tree": {"sha": "root"}}
+        elif url == "git/trees/root":
+            data = {
+                "truncated": False,
+                "tree": [
+                    {"path": p, "mode": "100644", "size": len(files[p]), "sha": p}
+                    for p in (gitops.POOL, gitops.CATALOG)
+                ],
+            }
+        elif method == "GET":
+            data = {"content": base64.b64encode(files[url.removeprefix("git/blobs/")].encode()).decode()}
+        else:
+            data = {"data": {"createCommitOnBranch": {"commit": {"oid": "new", "url": "test"}}}}
+        return httpx.Response(200, json=data, request=httpx.Request(method, "https://example.test"))
+
+    monkeypatch.setattr(httpx.AsyncClient, "request", fake)
+    zero = gitops.Reserve(cpuMillis=0, memoryMiB=0)
+    operation = gitops.commit(
+        gitops.ReserveChange(previous=zero, reserved=gitops.Reserve(cpuMillis=500, memoryMiB=512)),
+        {},
+        "example/gitops",
+        SecretStr("fake"),
+        "tester",
+        expected_reserve=zero,
+    )
+    if failure == "recover":
+        assert (await operation)["commit"] == "new"
+    else:
+        with pytest.raises(HTTPException) as error:
+            await operation
+        assert f"GitHub {failure} failed (ConnectTimeout)" in error.value.detail
+        assert "private details" not in error.value.detail
+        assert ("No commit submitted" in error.value.detail) == (failure == "read")
+    assert calls == (["GET"] * 2 if failure == "read" else ["GET"] * 6 + ["POST"])

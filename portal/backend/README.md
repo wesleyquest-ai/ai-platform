@@ -211,6 +211,7 @@ Platform administrators can read the following endpoints under `/api/v1/admin/op
 
 - GET the collection with `q`, `project`, `kind`, `hours` (24, 168 or 720), `status` and `page` for 15 results per page. Counts cover all matching operations before status filtering and pagination. Use `latest=true` for the latest operation per project excluding completed deletions.
 - GET `/{id}` for status and requester. GET `/{id}/events?after=0` for up to 100 events. Advance the cursor to the last event ID while `more` is true.
+- GitHub snapshot reads run sequentially and retry a connection timeout once per snapshot. A read or render failure submits no commit. If a write fails, check main and the project deletion marker before retrying the existing operation. Writes are never automatically repeated by the HTTP client.
 - Project writes return `operation_id`. Workers verify matching catalog and quota state for up to 15 minutes. A timeout does not undo a Git commit. Row locks with SKIP LOCKED allow replicas to verify different projects independently.
 - The project budget counts pending and failed deletions until cleanup completes. The GitOps catalog remains unchanged by this calculation.
 
