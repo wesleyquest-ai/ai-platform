@@ -8,18 +8,19 @@ import { Input } from "@/components/ui/input"
 export type ImageChoice = {digest:string; tag?:string}
 type Page = {items:{digest:string; tags:string[]}[]; next:string|null}
 
-export function ImagePicker({project,env,repository,current,value,select}:{
-  project:string; env:string; repository:string; current?:string
+export function ImagePicker({project,env,repository,current,value,select,autoBrowse=false}:{
+  project:string; env:string; repository:string; current?:string; autoBrowse?:boolean
   value:ImageChoice; select:(image:ImageChoice)=>void
 }) {
-  const [browse,setBrowse]=useState(false)
+  const [browse,setBrowse]=useState(autoBrowse)
   const [pages,setPages]=useState([""])
   const params = new URLSearchParams({repository,after:pages.at(-1)??""})
   const query=useQuery({...apiQuery<Page>("/projects/"+project+"/services/"+env+"/versions?"+params),
     enabled:browse && !!repository, retry:false,refetchOnWindowFocus:false})
   const next=query.data?.next
   const [search,setSearch]=useState("")
-  const matches=query.data?.items.filter(item=>[item.digest,...item.tags].join(" ").toLowerCase().includes(search.trim().toLowerCase()))
+  const matches=query.data?.items.flatMap(({digest,tags})=>tags.map(tag=>({digest,tag})))
+    .filter(item=>(item.digest+" "+item.tag).toLowerCase().includes(search.trim().toLowerCase()))
   return <div className="space-y-2">
     <div className="flex items-center justify-between gap-2">
       <span className="font-medium">Image version</span>
@@ -34,11 +35,11 @@ export function ImagePicker({project,env,repository,current,value,select}:{
       <div className="max-h-56 divide-y overflow-auto rounded-md border">
         {!query.data.items.length && <p className="p-3 text-muted-foreground">No tags available.</p>}
         {query.data.items.length>0 && !matches?.length && <p role="status" className="p-3">No matches on this page.</p>}
-        {matches?.map(item=><button type="button" key={item.digest}
+        {matches?.map(item=><button type="button" key={item.tag}
           className="focus-ring flex w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-muted aria-pressed:bg-accent"
-          disabled={current===item.digest} aria-pressed={value.digest===item.digest}
-          onClick={()=>select({digest:item.digest,tag:item.tags[0]})}>
-          <span className="min-w-0 break-all">{item.tags.join(", ")}</span>
+          disabled={current===item.digest} aria-pressed={value.digest===item.digest && value.tag===item.tag}
+          onClick={()=>select(item)}>
+          <span className="min-w-0 break-all">{item.tag}</span>
           <code className="shrink-0 text-xs">{current===item.digest?"Current · ":""}{item.digest.slice(7,19)}</code>
         </button>)}
       </div>

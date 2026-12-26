@@ -120,7 +120,9 @@ export function Deployments({project,canRegister,production}: {project?: string;
           {groups.map(g=><button key={g.value} aria-pressed={filter===g.value}
             className="focus-ring rounded-md border px-3 py-2 text-sm hover:bg-muted aria-pressed:bg-primary aria-pressed:text-primary-foreground"
             onClick={()=>update("status",g.value)}>{g.label} · {g.count}</button>)}
-          {project && canRegister && <RegisterService project={project} production={!!production} env={environment}/>}
+          {project && canRegister && <RegisterService key={project} project={project}
+            known={query.data.filter(row=>row.project===project).flatMap(row=>row.images)
+              .map(image=>image.split("@")[0].replace(/:[^/]+$/,""))} production={!!production} env={environment}/>}
         </div>
         <div className="flex flex-wrap gap-2">
           <SearchField label="Search deployments" value={search} onChange={v=>update("q",v)}/>

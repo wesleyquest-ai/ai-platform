@@ -284,6 +284,16 @@ def router(ctx: Context):
     api = APIRouter(prefix="/projects/{project}/services/{env}")
     Viewer = ctx.viewer
 
+    @api.get("/repositories")
+    async def repositories(
+        project: ProjectId, env: Environment, user: Viewer, after: str = Query(default="", max_length=255)
+    ):
+        releases.authorize(ctx, user, project, env)
+        if not user.admin and user.roles.get(project) != "owner":
+            raise HTTPException(403, "Project owner required.")
+        async with releases.upstream():
+            return await registry.repositories(ctx.settings, f"{project}-{env}", after)
+
     @api.get("/versions")
     async def versions(
         project: ProjectId,

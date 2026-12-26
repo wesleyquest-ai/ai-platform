@@ -239,3 +239,53 @@ def test_explicit_token_endpoint(monkeypatch):
         with pytest.raises(HTTPException) as exc:
             run(connect, realm)
         assert exc.value.status_code == 502
+
+
+def test_repository_catalog(monkeypatch):
+    scope = REPO
+    status = 200
+    names = ["other/private", "lab/../bad", "lab2/api", "lab/demo"]
+    monkeypatch.setattr(registry, "_access", lambda *_: (scope, "dTpw", ""))
+    calls = []
+
+    def handler(req):
+        calls.append(req)
+        assert req.url.host == "registry.test"
+        if req.url.path == "/token":
+            assert req.url.params["scope"] == "registry:catalog:*"
+            return httpx.Response(200, json={"token": "catalog"})
+        assert req.url.path == "/v2/_catalog"
+        if "authorization" not in req.headers:
+            return httpx.Response(
+                401, headers={"www-authenticate": 'Bearer realm="https://registry.test/token"'}
+            )
+        assert req.headers["authorization"] == "Bearer catalog"
+        return httpx.Response(
+            status, json={"repositories": names}, headers={"link": '<https://other.test/leak>; rel="next"'}
+        )
+
+    old = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda **kw: old(transport=httpx.MockTransport(handler), **kw)
+    )
+    args = (None, "project-lab-dev")
+    assert run(registry.repositories, *args)["items"] == [REPO]
+    assert not calls
+    scope = "registry.test/lab/"
+    page = run(registry.repositories, *args)
+    assert page == {"scope": scope, "available": True, "items": [REPO], "next": REPO}
+    assert calls[-1].url.params["last"] == "lab/"
+    names[:] = ["lab/second", "other/private"]
+    page = run(registry.repositories, *args, REPO)
+    assert page["items"] == [scope + "second"] and page["next"] is None
+    assert calls[-1].url.params["last"] == "lab/demo"
+    with pytest.raises(HTTPException) as error:
+        run(registry.repositories, *args, "registry.test/lab2/private")
+    assert error.value.status_code == 422
+    for status in [403, 404, 500]:
+        assert run(registry.repositories, *args) == {
+            "scope": scope,
+            "available": False,
+            "items": [],
+            "next": None,
+        }

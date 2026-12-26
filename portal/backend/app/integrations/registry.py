@@ -30,24 +30,69 @@ ACCEPT = ", ".join(
 MISSING = "Ask an administrator to configure service-pull for this environment."
 
 
-def credentials(settings, ns, repo):
-    if not re.fullmatch(REPOSITORY, repo):
-        raise HTTPException(422, "Use registry/path without a tag or digest.")
+def _access(settings, ns, repo=None):
     try:
         with _core_api(settings.kubernetes_mode, settings.kubeconfig) as api:
             secret = api.read_namespaced_secret("service-pull", ns, _request_timeout=_TIMEOUT)
         scope = (secret.metadata.annotations or {}).get("platform.ai-platform.io/repository", "")
-        if not (repo == scope or (scope.endswith("/") and repo.startswith(scope))):
+        if not re.fullmatch(REPOSITORY, scope.removesuffix("/")):
+            raise HTTPException(503, MISSING)
+        if repo is not None and not (repo == scope or (scope.endswith("/") and repo.startswith(scope))):
             raise HTTPException(403, "Image repository is outside this environment’s registry scope.")
         config = json.loads(base64.b64decode(secret.data[".dockerconfigjson"]))
-        auth = config["auths"][repo.split("/")[0]]["auth"]
+        auth = config["auths"][scope.split("/")[0]]["auth"]
         if b":" not in base64.b64decode(auth, validate=True):
             raise ValueError
         notes = secret.metadata.annotations or {}
         managed = notes.get(PROFILE) and notes.get("platform.ai-platform.io/registry-mode") == "auto"
-        return auth, notes.get(TOKEN_URL, "") if managed else ""
+        return scope, auth, notes.get(TOKEN_URL, "") if managed else ""
     except (KeyError, ValueError, TypeError, ApiException) as exc:
         raise HTTPException(503, MISSING) from exc
+
+
+def credentials(settings, ns, repo):
+    if not re.fullmatch(REPOSITORY, repo):
+        raise HTTPException(422, "Use registry/path without a tag or digest.")
+    _, auth, token_url = _access(settings, ns, repo)
+    return auth, token_url
+
+
+async def repositories(settings, ns, after=""):
+    scope, auth, token_url = await asyncio.to_thread(_access, settings, ns)
+    if not scope.endswith("/"):
+        return {"scope": scope, "items": [scope], "next": None, "available": True}
+
+    host, prefix = scope.split("/", 1)
+    if after and (not after.startswith(scope) or not re.fullmatch(REPOSITORY, after)):
+        raise HTTPException(422, "Invalid repository cursor.")
+    # Never forward registry-provided links or expose another team's cursor.
+    cursor = after.split("/", 1)[1] if after else prefix
+    try:
+        async with asyncio.timeout(6), client_for(scope, auth, token_url, catalog=True) as client:
+            response = await client.get("_catalog", params={"n": 100, "last": cursor})
+            names = response.raise_for_status().json()["repositories"]
+            if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+                raise ValueError
+            items = sorted(
+                {
+                    host + "/" + n
+                    for n in names
+                    if n.startswith(prefix)
+                    and n > cursor
+                    and len(host) + 1 + len(n) <= 255
+                    and re.fullmatch(REPOSITORY, host + "/" + n)
+                }
+            )
+            more = bool(
+                items
+                and names
+                and items[-1] == host + "/" + names[-1]
+                and ("next" in response.links or len(names) >= 100)
+            )
+            return {"scope": scope, "items": items, "next": items[-1] if more else None, "available": True}
+    except (HTTPException, TimeoutError):
+        # Pull-only accounts frequently cannot enumerate the registry.
+        return {"scope": scope, "items": [], "next": None, "available": False}
 
 
 @asynccontextmanager
@@ -58,14 +103,14 @@ async def connection(settings, ns, repo):
 
 
 @asynccontextmanager
-async def client_for(repo, auth, token_url=""):
+async def client_for(repo, auth, token_url="", *, catalog=False):
     host, name = repo.split("/", 1)
+    base = f"https://{host}/v2/"
     async with httpx.AsyncClient(
-        base_url=f"https://{host}/v2/{name}/", timeout=8, verify=github_tls(), trust_env=False
+        base_url=base if catalog else base + name + "/", timeout=8, verify=github_tls(), trust_env=False
     ) as client:
         try:
-            # Obtain one pull-scoped token for registries using a Bearer challenge.
-            result = await client.get("tags/list", params={"n": 1})
+            result = await client.get("_catalog" if catalog else "tags/list", params={"n": 1})
             client.headers["Authorization"] = "Basic " + auth
             if result.status_code == 401:
                 scheme, _, fields = result.headers.get("www-authenticate", "").partition(" ")
@@ -88,7 +133,10 @@ async def client_for(repo, auth, token_url=""):
                     raise HTTPException(502, "Unsupported registry authentication endpoint.")
                 response = await client.get(
                     realm,
-                    params={"service": params.get("service", host), "scope": f"repository:{name}:pull"},
+                    params={
+                        "service": params.get("service", host),
+                        "scope": "registry:catalog:*" if catalog else f"repository:{name}:pull",
+                    },
                 )
                 data = response.raise_for_status().json()
                 client.headers["Authorization"] = "Bearer " + (data.get("token") or data["access_token"])

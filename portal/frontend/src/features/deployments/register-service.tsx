@@ -10,9 +10,10 @@ import { useSearchParams } from "react-router"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Sheet,SheetContent,SheetDescription,SheetTitle } from "@/components/ui/sheet"
+import { RepositoryPicker, useRepositories } from "./repository-picker"
 import { ImagePicker,type ImageChoice } from "./image-picker"
 
-type Props = {project:string; production:boolean; env:string}
+type Props = {known:string[]; project:string; production:boolean; env:string}
 export function RegisterService(props:Props) {
   const [params, setParams] = useSearchParams()
   const open = params.get("create") === "service"
@@ -30,13 +31,15 @@ export function RegisterService(props:Props) {
   </>
 }
 
-function Registration({project,production,env,close}:Props & {close:()=>void}) {
+function Registration({known,project,production,env,close}:Props & {close:()=>void}) {
   const progress=useServiceProgress()
   const [,setParams]=useSearchParams()
   const [target,setTarget]=useState(env==="prod" && production?"prod":"dev")
   const [exposure,setExposure]=useState("internal")
   const [name,setName]=useState("")
-  const [repository,setRepository]=useState("")
+  const catalog=useRepositories(project,target)
+  const [selection,setSelection]=useState({repo:"",browse:false})
+  const repository=catalog.exact?catalog.scope:selection.repo
   const [readiness,setReadiness]=useState("/")
   const [rows,setRows]=useState(()=>runtimeRows())
   const [source,setSource]=useState("")
@@ -98,11 +101,12 @@ function Registration({project,production,env,close}:Props & {close:()=>void}) {
           <label>Service name<Input required maxLength={Math.min(48,63-project.length-target.length-2)}
             pattern="[a-z]([a-z0-9\-]*[a-z0-9])?" placeholder="demo-api" value={name} onChange={e=>setName(e.target.value)}/></label>
           <label>Environment<Choice label="Environment" className="w-full" options={production?environments:environments.slice(0,1)} value={target}
-            onChange={v=>{setRows([]);setTarget(v);setExposure("internal");setSettings({...settings,replicas:v==="prod"?"2":"1"});setImage({digest:""})}}/></label>
+            onChange={v=>{setRows([]);setSelection({repo:"",browse:false});setTarget(v);setExposure("internal");setSettings({...settings,replicas:v==="prod"?"2":"1"});setImage({digest:""})}}/></label>
         </div>
-        <label className="block">Image repository<Input required placeholder="registry.example.org/team/api" value={repository}
-          onChange={e=>{setRepository(e.target.value.trim());setImage({digest:""})}}/></label>
-        <ImagePicker key={target+":"+repository} project={project} env={target} repository={repository} value={image} select={setImage}/>
+        <RepositoryPicker catalog={catalog} known={known} value={repository}
+          select={(repo,browse)=>{setSelection({repo,browse});setImage({digest:""})}}/>
+        {repository && <ImagePicker key={target+":"+repository+":"+selection.browse} project={project} env={target} repository={repository}
+          autoBrowse={catalog.exact || selection.browse} value={image} select={setImage}/>}
         <label className="block">Git repository · optional<Input type="url" pattern="https://.+" value={source}
           onChange={e=>setSource(e.target.value)} placeholder="https://git.example.org/team/app"/></label>
         <div className="grid grid-cols-2 gap-3">
@@ -115,7 +119,7 @@ function Registration({project,production,env,close}:Props & {close:()=>void}) {
         <ServiceExposure value={exposure} onChange={setExposure}/>
         {prod?<label className="block">HTTP readiness path<Input maxLength={128} required value={readiness} onChange={e=>setReadiness(e.target.value)}/></label>:<p>Register once here, then use Promote to deploy the tested image to production.</p>}
         <p className="text-xs text-muted-foreground">CPU and memory requests equal limits. The image must run as UID 10001 with a read-only root filesystem. External routes support HTTP and WebSockets.</p>
-        <div className="sticky bottom-0 bg-background py-2"><Button type="submit" disabled={!!invalid(rows)||!/^sha256:[0-9a-f]{64}$/.test(image.digest) || app.length>63}>Review registration</Button></div>
+        <div className="sticky bottom-0 bg-background py-2"><Button type="submit" disabled={!repository || catalog.query.isPending || !!invalid(rows)||!/^sha256:[0-9a-f]{64}$/.test(image.digest) || app.length>63}>Review registration</Button></div>
       </form>}
     </SheetContent>
   </Sheet>

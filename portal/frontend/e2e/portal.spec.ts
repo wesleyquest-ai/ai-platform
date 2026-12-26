@@ -463,3 +463,47 @@ test("administrator overview links pressure on a ready node to Nodes", async ({ 
   await expect(nodes).toHaveAttribute("href", "/infrastructure/nodes")
   await expect(nodes).toContainText("1 / 1 nodes ready")
 })
+
+test("registration uses the active repository, keeps the chosen tag and resets across environments", async ({page})=>{
+  const {responses}=await mockPortal(page)
+  responses["/auth/session"]={...session,user:{...session.user,roles:{alpha:"owner"}}}
+  responses["/projects/alpha"]={...alpha,production:true}
+  responses["/projects/alpha/production"]={configured:true,namespace:"alpha-prod",status:"Healthy"}
+  const dev="/projects/alpha/services/dev"
+  const prod="/projects/alpha/services/prod"
+  const repo="registry.example.org/team/demo"
+  const digest="sha256:"+"a".repeat(64)
+  responses[dev+"/repositories"]={scope:repo,items:[repo],available:true,next:null}
+  responses[dev+"/versions"]={items:[{digest,tags:["latest","v1"]}],next:null}
+  responses[prod+"/repositories"]={scope:"private.example.org/team/",items:["private.example.org/team/api"],available:true,next:null}
+  responses[prod+"/versions"]={items:[{digest,tags:["stable"]}],next:null}
+  await page.goto("/projects/alpha/deployments?create=service")
+  await expect(page.getByText(repo,{exact:true})).toBeVisible()
+  await page.getByRole("button",{name:/^v1/}).click()
+  await expect(page.getByText("Selected tag · v1")).toBeVisible()
+  await expect(page.getByLabel("New image digest")).toHaveValue(digest)
+  await page.getByRole("combobox",{name:"Environment",exact:true}).last().click()
+  await page.getByRole("option",{name:"Production"}).click()
+  await expect(page.getByLabel("New image digest")).toHaveCount(0)
+  await page.getByRole("button",{name:/Choose image repository/}).click()
+  await page.getByRole("option",{name:"private.example.org/team/api"}).click()
+  await expect(page.getByRole("button",{name:/^stable/})).toBeVisible()
+  await expect(page.getByLabel("New image digest")).toHaveValue("")
+})
+
+test("registration accepts a relative path when catalog access is denied", async ({page})=>{
+  const {responses}=await mockPortal(page)
+  responses["/auth/session"]={...session,user:{...session.user,roles:{alpha:"owner"}}}
+  responses["/projects/alpha"]=alpha
+  responses["/projects/alpha/production"]={configured:false}
+  responses["/projects/alpha/services/dev/repositories"]={scope:"registry.example.org/team/",items:[],available:false,next:null}
+  responses["/projects/alpha/services/dev/versions"]={items:[],next:null}
+  await page.goto("/projects/alpha/deployments?create=service")
+  await page.getByLabel("Repository path").fill("nested/api")
+  const request=page.waitForRequest(req=>req.url().includes("/versions?"))
+  await page.getByRole("button",{name:"Browse versions"}).click()
+  expect(new URL((await request).url()).searchParams.get("repository")).toBe("registry.example.org/team/nested/api")
+  await page.getByLabel("New image digest").fill("sha256:"+"a".repeat(64))
+  await page.getByLabel("Repository path").fill("nested/other")
+  await expect(page.getByLabel("New image digest")).toHaveValue("")
+})
