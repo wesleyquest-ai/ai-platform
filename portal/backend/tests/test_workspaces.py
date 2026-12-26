@@ -121,6 +121,15 @@ def portal(tmp_path, monkeypatch):
     return client, manager, auth
 
 
+def test_personal_workspaces_follow_membership(portal):
+    client, manager, auth = portal
+    path = "/api/v1/workspaces/mine"
+    assert client.get(path).json()["projects"] == {PROJECT: manager.list.return_value}
+    auth.memberships.roles.return_value = {PROJECT: "viewer"}
+    assert client.get(path).json()["projects"] == {}
+    manager.list.assert_called_once()
+
+
 def test_grants_and_origin(portal):
     client, manager, auth = portal
     assert client.get(BASE).status_code == 200

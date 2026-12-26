@@ -1,27 +1,24 @@
-import {
-  Activity, Rocket, Boxes, Database, FolderKanban, LayoutDashboard, Server, Settings2, Sparkles, Terminal,
-  type LucideIcon,
-} from "lucide-react"
+import { Activity, Rocket, FolderKanban, LayoutDashboard, Server, Terminal, type LucideIcon } from "lucide-react"
+import type { PortalUser } from "@/features/auth/api"
 
-export type NavigationItem = {
+type NavigationItem = {
   label: string
   href: string
   icon: LucideIcon
   adminOnly?: boolean
-  planned?: boolean
-  showInSidebar?: boolean
+  group?: string
 }
 
 export const navigation: NavigationItem[] = [
-  { label: "Overview", href: "/", icon: LayoutDashboard, showInSidebar: true },
-  { label: "Projects", href: "/projects", icon: FolderKanban, showInSidebar: true },
-  { label: "Deployments", href: "/deployments", icon: Rocket, showInSidebar: true },
-  { label: "Infrastructure", href: "/infrastructure", icon: Server, showInSidebar: true },
-  { label: "Activity", href: "/activity", icon: Activity, showInSidebar: true, adminOnly: true },
+  { label: "Overview", href: "/", icon: LayoutDashboard },
+  { label: "Projects", href: "/projects", icon: FolderKanban, group: "Work" },
   { label: "Workspaces", href: "/workspaces", icon: Terminal },
-  { label: "DataOps", href: "/dataops", icon: Database, planned: true },
-  { label: "MLOps", href: "/mlops", icon: Boxes, planned: true },
-  { label: "LLMOps", href: "/llmops", icon: Sparkles, planned: true },
-  { label: "Monitoring", href: "/monitoring", icon: Activity, planned: true },
-  { label: "Administration", href: "/administration", icon: Settings2, planned: true },
+  { label: "Deployments", href: "/deployments", icon: Rocket },
+  { label: "Infrastructure", href: "/infrastructure", icon: Server, adminOnly: true, group: "Platform" },
+  { label: "Activity", href: "/activity", icon: Activity, adminOnly: true },
 ]
+
+export function hasWorkspaceRole(user?: PortalUser | null, project?: string) {
+  const roles = project ? [user?.roles?.[project]] : Object.values(user?.roles ?? {})
+  return roles.some(role => role === "developer" || role === "owner")
+}

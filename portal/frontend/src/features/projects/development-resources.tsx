@@ -1,17 +1,14 @@
-import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { apiQuery } from "@/lib/api"
 import { cpuLabel, memoryLabel } from "@/lib/format-compute"
 import { ErrorState, EmptyState, LoadingState } from "@/components/common/feedback"
 import { StatusBadge } from "@/components/common/status-badge"
-import { Card } from "@/components/ui/card"
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import type { KubernetesProjectDetail } from "./api"
 
 const columns = {
   workloads: ["kind","name","state"],
-  storage: ["name","status","storage_class","capacity"],
+  storage: ["name","status","capacity","access_modes","storage_class"],
   events: ["time","type","object","reason"],
 }
 
@@ -41,13 +38,13 @@ function priority(pod: KubernetesProjectDetail["pods"][number]) {
   return 2
 }
 
-export function Pods({data}: {data: KubernetesProjectDetail}) {
-  const query = useQuery({...apiQuery<Readings>(`/projects/${data.id}/pod-metrics`),
-    queryKey:["development",data.id,"pod-metrics"], enabled:!!data.pods.length, refetchInterval:30000})
+export function Pods({data, production=false}: {data: KubernetesProjectDetail;production?:boolean}) {
+  const query = useQuery({...apiQuery<Readings>(`/projects/${data.id}/pod-metrics${production?"?environment=prod":""}`),
+    queryKey:[production?"production":"development",data.id,"pod-metrics"], enabled:!!data.pods.length, refetchInterval:30000})
   if (!data.pods.length) return <EmptyState message="No pods in this namespace." />
   return <>
     {query.isError && <p role="status" className="px-4 py-2 text-sm">Pod measurements are unavailable.</p>}
-    <Table aria-label="Development pods">
+    <Table aria-label={production?"Production pods":"Development pods"}>
       <TableHeader><TableRow>{["Pod","Ready","Phase","Node","CPU usage","Memory usage","Restarts","Age"].map(label =>
         <TableHead key={label}>{label}</TableHead>)}</TableRow></TableHeader>
       <TableBody>{[...data.pods].sort((a, b) => priority(a) - priority(b)).map(pod => {
@@ -65,20 +62,4 @@ export function Pods({data}: {data: KubernetesProjectDetail}) {
       })}</TableBody>
     </Table>
   </>
-}
-
-export function DevelopmentResources({data, quotas}: {data: KubernetesProjectDetail; quotas: React.ReactNode}) {
-  const [tab,setTab] = useState("quotas")
-  return <Card className="min-w-0 overflow-hidden py-2 shadow-none">
-    <Tabs value={tab} onValueChange={setTab}>
-      <div className="overflow-x-auto px-3">
-        <TabsList variant="line" aria-label="Development resources">
-          <TabsTrigger value="quotas">Quotas</TabsTrigger>
-          <TabsTrigger value="events">Events</TabsTrigger>
-        </TabsList>
-      </div>
-      <TabsContent value="quotas" className="min-w-0">{quotas}</TabsContent>
-      <TabsContent value="events"><Inventory id={data.id} section="events" /></TabsContent>
-    </Tabs>
-  </Card>
 }

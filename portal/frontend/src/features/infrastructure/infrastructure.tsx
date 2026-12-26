@@ -110,7 +110,7 @@ function ClusterMetrics({ data }: { data: InfrastructureMetrics }) {
     <TabsList ref={tabs} variant="line" aria-label="Infrastructure views" className="max-w-full flex-nowrap justify-start overflow-x-auto [&_button]:flex-none group-data-[orientation=horizontal]/tabs:h-auto [&_button]:h-9">
       <TabsTrigger value="overview">Overview</TabsTrigger>
       <TabsTrigger value="nodes">Nodes</TabsTrigger>
-      <TabsTrigger value="services">Services</TabsTrigger>
+      <TabsTrigger value="services">Platform services</TabsTrigger>
       <TabsTrigger value="namespaces">Namespaces</TabsTrigger>
       <TabsTrigger value="allocation">Allocation</TabsTrigger>
     </TabsList>

@@ -81,6 +81,8 @@ class Projects(DemoResponse):
 
 
 class KubernetesProject(BaseModel):
+    development_status: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    production_status: str | None = Field(default=None, exclude_if=lambda v: v is None)
     lifecycle: str | None = Field(default=None, exclude_if=lambda v: v is None)
     pod_quota: int | None = Field(default=None, exclude_if=lambda v: v is None)
     id: str

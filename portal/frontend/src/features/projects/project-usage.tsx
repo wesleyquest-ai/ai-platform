@@ -6,7 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cpuLabel, memoryLabel } from "@/lib/format-compute"
 import { quantity, QuotaMeter } from "./quota-meter"
 import { projectUsageQuery, type KubernetesProjectDetail, type UsageReading } from "./api"
-import { DevelopmentResources } from "./development-resources"
+
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { UsageHistory } from "@/components/charts/usage-history"
 
@@ -76,11 +76,11 @@ function readingValue(reading?: UsageReading) {
   return reading?.status === "available" ? reading.value : null
 }
 
-export function ProjectUsage({ data }: { data: KubernetesProjectDetail }) {
+export function ProjectUsage({ data, production=false }: { data: KubernetesProjectDetail; production?:boolean }) {
   const { id, pods, quotas } = data
   const hasPods = pods.length > 0
   const quota = quotas.find(item => item.name === "project-capacity")
-  const query = useQuery({ ...projectUsageQuery(id), enabled: hasPods, refetchInterval: hasPods ? 30_000 : false })
+  const query = useQuery({ ...projectUsageQuery(id,production), enabled: hasPods, refetchInterval: hasPods ? 30_000 : false })
   const usage = hasPods && !query.isError ? query.data : undefined
   const actual = {
     cpu: readingValue(usage?.cpu_cores),
@@ -123,8 +123,8 @@ export function ProjectUsage({ data }: { data: KubernetesProjectDetail }) {
       })}
     </section>
     {hasPods && query.isError && <ErrorState error={query.error} retry={() => void query.refetch()} />}
-    <UsageHistory id={id} />
-    <DevelopmentResources data={data} quotas={<>
+    <UsageHistory id={id} production={production} />
+    <Card className="min-w-0 overflow-hidden py-2 shadow-none">
       <CardHeader className="p-5">
         <CardTitle><h2>Resource quotas</h2></CardTitle>
         <CardDescription>Requests and limits show allocated amounts against quota.</CardDescription>
@@ -133,6 +133,6 @@ export function ProjectUsage({ data }: { data: KubernetesProjectDetail }) {
       </CardHeader>
       {!quotas.length && <EmptyState message="No resource quotas are configured." />}
       {quotas.map(q => <QuotaTable key={q.name} quota={q} actual={actual} />)}
-    </>} />
+    </Card>
   </>
 }

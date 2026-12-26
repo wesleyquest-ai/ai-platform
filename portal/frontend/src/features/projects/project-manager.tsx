@@ -349,13 +349,13 @@ export function ProjectSettings({ id }: { id: string }) {
   const [params,setParams] = useSearchParams()
   const navigate = useNavigate()
   const section = params.get("section")
-  const mode = section === "resources" || section === "delete" ? section : "edit"
+  const mode = section === "production" || section === "resources" || section === "delete" ? section : "edit"
   return <div className="grid items-start gap-4 @3xl/main:grid-cols-[12rem_minmax(0,1fr)]">
     <nav aria-label="Project settings" className="flex flex-wrap gap-1 @3xl/main:flex-col">
-      {(["edit","resources","delete"] as const).map(key =>
+      {(["edit","resources","production","delete"] as const).map(key =>
         <Button key={key} variant={mode === key ? "secondary" : "ghost"} className="justify-start"
           aria-current={mode === key ? "page" : undefined} onClick={() => setParams({section:key})}>
-          {{edit:"General",resources:"Resources",delete:"Danger zone"}[key]}
+          {{edit:"General",resources:"Development",production:"Production",delete:"Danger zone"}[key]}
         </Button>)}
     </nav>
     <ProjectManager key={id+mode} editor={{id, mode}} close={() => navigate("/projects")} />

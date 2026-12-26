@@ -88,9 +88,35 @@ def router(ctx: Context) -> APIRouter:
                 settings.kubeconfig,
                 {ns: expected[key] for ns, key in by_namespace.items() if key in expected},
             )
+            prod = {
+                key + "-prod": key
+                for key in namespaces
+                if user and key in registry and registry[key].production
+            }
+            production_states = {}
+            if prod:
+                production_states = {
+                    prod[item.namespace]: item.status
+                    for item in kubernetes.read_projects(
+                        set(prod), settings.kubernetes_mode, settings.kubeconfig
+                    ).items
+                }
             for project in result.items:
                 project.id = by_namespace[project.namespace]
                 if project.id in registry:
+                    if project.id in production_states:
+                        project.development_status = project.status
+                        project.production_status = production_states[project.id]
+                        priority = [
+                            "Unavailable",
+                            "Needs attention",
+                            "Healthy",
+                            "Completed",
+                            "No workloads",
+                        ]
+                        project.status = min(
+                            (project.status, project.production_status), key=priority.index
+                        )
                     project.name = registry[project.id].name
                     project.pod_quota = registry[project.id].development.pods
             return result
@@ -132,10 +158,15 @@ def router(ctx: Context) -> APIRouter:
             raise HTTPException(status_code=404, detail="Project not found")
         return project
 
-    def readable_project(project_id: str, user: Viewer) -> str:
+    def readable_project(project_id: str, user: Viewer, environment: Literal["dev", "prod"] = "dev") -> str:
         require_project(user, project_id)
         if settings.kubernetes_mode == "demo" or project_id not in ctx.project_ids():
             raise HTTPException(404, "Project usage is not available")
+        if environment == "prod":
+            target = ctx.definitions().get(project_id) if settings.projects_file and user else None
+            if not target or not target.production:
+                raise HTTPException(404, "Production environment unavailable")
+            return project_id + "-prod"
         return project_renderer.development_namespace(project_id) if settings.projects_file else project_id
 
     LiveProject = Annotated[str, Depends(readable_project)]
@@ -160,7 +191,13 @@ def router(ctx: Context) -> APIRouter:
                 settings.kubeconfig,
                 project_renderer.hard_limits(target.model_dump(), "production"),
             )
-            return {**result, "state": state, "quotas": detail.quotas}
+            return {
+                **result,
+                "state": state,
+                "quotas": detail.quotas,
+                "pods": detail.pods,
+                "status": detail.status,
+            }
         except (ApiException, ConfigException, HTTPError, OSError, ValueError, ArithmeticError):
             return {**result, "state": "Unavailable"}
 
@@ -192,14 +229,7 @@ def router(ctx: Context) -> APIRouter:
     def inventory(
         project_id: LiveProject,
         section: Literal["events", "storage", "workloads"],
-        environment: Literal["dev", "prod"] = "dev",
     ) -> list[dict[str, str]]:
-        if environment == "prod":
-            key = project_id.removesuffix("-dev")
-            target = ctx.definitions().get(key)
-            if not settings.projects_file or not target or not target.production or section != "storage":
-                raise HTTPException(404, "Production storage unavailable")
-            project_id = key + "-prod"
         try:
             return kubernetes.read_inventory(
                 project_id, settings.kubernetes_mode, settings.kubeconfig, section

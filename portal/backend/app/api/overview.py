@@ -17,6 +17,7 @@ from ..schemas import (
     Workspaces,
 )
 from ..services.allocation import read_infrastructure
+from . import workspaces as workspace_api
 from .dependencies import Context
 
 logger = logging.getLogger(__name__)
@@ -121,6 +122,26 @@ def router(ctx: Context) -> APIRouter:
             usage=snapshot.usage,
             membership=membership,
         )
+
+    @api.get("/workspaces/mine")
+    def personal_workspaces(user: Viewer):
+        if not user:
+            raise HTTPException(401, "Sign in to view workspaces.")
+        if not ctx.settings.workspace_enabled:
+            return {"enabled": False, "projects": {}}
+        owner = workspace_api.identity(ctx.auth.issuer, user.id)
+        projects = {}
+        for key in sorted(ctx.definitions()):
+            if user.roles.get(key) not in workspace_api.ROLES or not user.can_read(key):
+                continue
+            try:
+                with workspace_api.connect(ctx, key, owner) as workspace:
+                    projects[key] = workspace.list()
+            except HTTPException as exc:
+                if exc.status_code != 503:
+                    raise
+                projects[key] = None
+        return {"enabled": True, "projects": projects}
 
     @api.get("/workspaces")
     def workspaces(user: Viewer) -> Workspaces:

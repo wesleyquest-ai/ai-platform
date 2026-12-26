@@ -26,7 +26,7 @@ export function Shortcuts({ projects }: { projects: ProjectDirectory }) {
       {rows.map((p) => (
         <Link
           key={p.id}
-          to={"/projects/" + encodeURIComponent(p.id) + "/development"}
+          to={"/projects/" + encodeURIComponent(p.id)}
           className="focus-ring flex max-w-full items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm hover:bg-muted"
         >
           {data[p.id].favorite ? (

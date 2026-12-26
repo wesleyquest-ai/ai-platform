@@ -36,7 +36,7 @@ function NamespaceRow({ row, total }: { row: Namespace; total: ComputeResources 
     {expanded && <TableRow className="bg-muted/30">
       <TableCell colSpan={3} className="p-3 sm:px-10">
         {row.name === "projects" && <Link className="focus-ring mb-2 inline-block font-medium text-primary hover:underline"
-          to={`/projects/${encodeURIComponent(row.namespace.replace(/-(dev|prod)$/, ""))}/${row.namespace.endsWith("-prod")?"production":"development"}`}>Open environment <ArrowRight className="inline size-4" aria-hidden /></Link>}
+          to={`/projects/${encodeURIComponent(row.namespace.replace(/-(dev|prod)$/, ""))}/resources?env=${row.namespace.endsWith("-prod")?"prod":"dev"}`}>Open environment <ArrowRight className="inline size-4" aria-hidden /></Link>}
         <Table aria-label={row.namespace + " resource details"} className="table-fixed tabular-nums max-sm:text-xs">
           <TableHeader><TableRow>
             <TableHead>Resource</TableHead><TableHead>Usage</TableHead>

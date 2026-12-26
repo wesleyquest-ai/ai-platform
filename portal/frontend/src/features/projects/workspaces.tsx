@@ -1,5 +1,6 @@
+import { Link } from "react-router"
 import { useState, type FormEvent } from "react"
-import { useMutation, useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ExternalLink, Plus, SquareTerminal } from "lucide-react"
 import { apiQuery } from "@/lib/api"
 import { Button } from "@/components/ui/button"
@@ -39,9 +40,17 @@ function openEditor(url: string, ticket: string, preview: boolean) {
   form.remove()
 }
 
-export function Workspaces({project}: {project: string}) {
+type Mine = {enabled:boolean;projects:Record<string,Inventory|null>}
+export const mineQuery = apiQuery<Mine>("/workspaces/mine")
+
+export function Workspaces({project,inventory,refresh,compact=false,filtered=false}: {
+  project:string;inventory?:Inventory;filtered?:boolean;refresh?:()=>void;compact?:boolean
+}) {
+  const client=useQueryClient()
   const base = `/projects/${encodeURIComponent(project)}/workspaces`
-  const { data, error, refetch } = useQuery({...apiQuery<Inventory>(base), refetchInterval: 10000})
+  const query = useQuery({...apiQuery<Inventory>(base), enabled:!inventory, refetchInterval: 10000})
+  const data = inventory ?? query.data
+  const error = inventory ? null : query.error
   const [creating, setCreating] = useState(false)
   const [preview, setPreview] = useState<string | null>(null)
   const change = useMutation({
@@ -54,7 +63,15 @@ export function Workspaces({project}: {project: string}) {
       if (path.endsWith("/open")) openEditor(result.url, result.ticket, port !== undefined)
       if (!path) setCreating(false)
     },
-    onSettled: () => refetch(),
+    onSettled: () => {
+      if(refresh) {
+        void client.invalidateQueries({queryKey:[base]})
+        refresh()
+      } else {
+        void client.invalidateQueries(mineQuery)
+        void query.refetch()
+      }
+    },
   })
   function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -67,10 +84,10 @@ export function Workspaces({project}: {project: string}) {
   return <Card className="gap-4 p-5 shadow-none">
     <div className="flex flex-wrap items-center gap-3">
       <SquareTerminal className="size-5" />
-      <CardTitle className="mr-auto">My workspaces</CardTitle>
-      <Button size="sm" disabled={!data || change.isPending} onClick={() => setCreating(!creating)}>
+      <CardTitle className="mr-auto">{inventory?<Link className="hover:underline" to={"/projects/"+project+"/workspaces"}>{project}</Link>:"My workspaces"}</CardTitle>
+      {!compact && <Button size="sm" disabled={!data || change.isPending} onClick={() => setCreating(!creating)}>
         {!creating && <Plus/>}{creating ? "Cancel" : "New workspace"}
-      </Button>
+      </Button>}
     </div>
     {(change.error || error) && <p role="alert" className="text-sm text-destructive">{(change.error || error)?.message}</p>}
     {creating && data && <form onSubmit={create} className="grid gap-3 rounded-lg border bg-muted/20 p-4 text-sm sm:grid-cols-4">
@@ -90,7 +107,8 @@ export function Workspaces({project}: {project: string}) {
         <Button size="sm" disabled={change.isPending}>Create workspace</Button>
       </div>
     </form>}
-    {!creating && data?.items.length === 0 && <p className="text-sm text-muted-foreground">No personal workspaces in this project yet.</p>}
+    {!compact && !creating && data?.items.length === 0 && <p className="text-sm text-muted-foreground">{filtered?"No matching workspaces.":"No personal workspaces in this project yet."}</p>}
+    {compact && data?.items.length===0 && <Link className="text-sm text-primary underline" to={base}>Create a workspace</Link>}
     {data?.items.map(w => {
       const stopped = w.state === "Stopped"
       const running = w.state === "Running"
@@ -101,6 +119,7 @@ export function Workspaces({project}: {project: string}) {
           <p className="text-xs text-muted-foreground">{w.image} · {w.cpu}m CPU · {w.memory} MiB · {w.gpu} GPU · {w.home} GiB home</p>
         </div>
         {running && <Button size="sm" disabled={change.isPending} onClick={()=>act("access/open")}>Open IDE <ExternalLink/></Button>}
+        {!compact && <>
         <Button size="sm" variant="outline" disabled={!running || change.isPending}
           aria-expanded={running && preview === w.id}
           onClick={() => setPreview(preview === w.id ? null : w.id)}>Preview</Button>
@@ -123,7 +142,22 @@ export function Workspaces({project}: {project: string}) {
           <Button size="sm" type="submit" disabled={change.isPending}>Open in new tab <ExternalLink/></Button>
           <span className="text-xs text-muted-foreground">Only preview apps you trust. They share the IDE’s browser origin.</span>
         </form>}
+        </>}
       </div>
     })}
   </Card>
+}
+
+export function WorkspaceSummary({project}:{project?:string}) {
+  const query = useQuery({...mineQuery, enabled:!project,refetchInterval:30000})
+  if (project) return <Workspaces project={project} compact/>
+  if (query.isError) return <p role="status">Workspace summary unavailable.</p>
+  if (!query.data?.enabled) return null
+  const entries = Object.entries(query.data.projects).filter(([,inv])=>inv?.items.length).slice(0,3)
+  return <div className="grid min-w-0 gap-3">
+    <div className="flex items-center justify-between"><h2 className="font-semibold">My workspaces</h2>
+      <Link to="/workspaces" className="text-sm text-primary hover:underline">View all</Link></div>
+    {entries.map(([key,inv])=><Workspaces key={key} project={key} compact inventory={{...inv!,items:inv!.items.slice(0,2)}} refresh={()=>void query.refetch()}/>)}
+    {!entries.length && <Link to="/workspaces" className="text-sm text-primary hover:underline">Manage workspaces</Link>}
+  </div>
 }

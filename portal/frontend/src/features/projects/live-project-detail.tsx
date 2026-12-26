@@ -1,24 +1,22 @@
-import { Production, productionQuery } from "./production"
-import { Workspaces } from "./workspaces"
-import { Deployments, deploymentQuery } from "./deployments"
+import { EnvironmentCard, productionQuery } from "./production"
+import { Workspaces, WorkspaceSummary } from "./workspaces"
+import { RecentDeployments, Deployments, deploymentQuery } from "./deployments"
 import { Inventory, Pods } from "./development-resources"
-import { UsageHistory } from "@/components/charts/usage-history"
+import { ErrorState, LoadingState } from "@/components/common/feedback"
+import { hasWorkspaceRole } from "@/config/navigation"
 import { QuotaMeter,quantity } from "./quota-meter"
 import { Favorite, usePreferences, useVisit, roleFor } from "./preferences"
 import { RecentOperations } from "../activity/recent-operations"
-import { ArrowRight, SquareTerminal } from "lucide-react"
+import { SquareTerminal } from "lucide-react"
 import { ProjectSettings } from "./project-manager"
 import { Members } from "./members"
 import { sessionQuery } from "../auth/api"
-import { Navigate, Link, useLocation, useNavigate } from "react-router"
+import { Navigate, Link, useLocation, useNavigate, useSearchParams } from "react-router"
 import { Refresh } from "@/components/common/refresh"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { overviewUsageQuery } from "../overview/api"
-import { metrics } from "../infrastructure/utilization"
 import { Badge } from "@/components/ui/badge"
 import { PageHeading } from "@/components/common/page-heading"
-import { StatusBadge } from "@/components/common/status-badge"
 import { Card, CardDescription, CardTitle } from "@/components/ui/card"
 import type { KubernetesProjectDetail } from "./api"
 import { ProjectUsage } from "./project-usage"
@@ -29,40 +27,53 @@ export function LiveProjectDetail({ data, updated, busy, refresh }: {
   const navigate = useNavigate()
   const client = useQueryClient()
   const [, , , section, child] = useLocation().pathname.split("/")
-  const tab = section === "workloads" ? "development" : section || "overview"
-  const view = section === "workloads" ? "workloads" : child || "workspaces"
+  const tab = section || "overview"
+  const [params,setParams] = useSearchParams()
+  const prod = params.get("env")==="prod"
+  const production=useQuery({...productionQuery(data.id),enabled:tab==="overview" || (["resources","deployments"].includes(tab) && prod),refetchInterval:30000})
   const base = "/projects/" + encodeURIComponent(data.id)
-  const summary = useQuery({ ...overviewUsageQuery, enabled: tab === "overview", refetchInterval: 30_000 })
   const session = useQuery(sessionQuery)
   const user=session.data?.user
+  const canWork = hasWorkspaceRole(user,data.id)
   useVisit(data.id,user)
   const prefs=usePreferences()
   const info=prefs.data?.[data.id]
   const admin = session.data?.user?.admin
   const manager = admin || session.data?.user?.roles?.[data.id] === "owner"
-  if (!session.isPending && ((tab === "members" && !manager) || (tab === "settings" && !admin)))
+  if (!session.isPending && ((tab==="workspaces" && !canWork) || (tab === "members" && !manager) || (tab === "settings" && !admin)))
     return <Navigate replace to={base} />
-  const resources = summary.data?.status === "live" ? summary.data.projects?.[data.id] : null
-  const entries = data.quotas.find(q => q.name === "project-capacity")?.entries
-  const pods = entries?.find(e => e.resource === "pods")
-  const pending = data.pods.filter(p => p.phase === "Pending").length
-  const nodes = new Set(data.pods.map(p => p.node_name).filter(Boolean))
+  if (["development","production","storage","workloads"].includes(tab)) {
+    const next = new URLSearchParams(params)
+    const legacy = child || tab
+    const dest = legacy==="development" ? (canWork?"workspaces":"resources") :
+      ["production","deployments"].includes(legacy) ? "deployments" : "resources"
+    if (dest!=="workspaces") next.set("env",tab==="production"?"prod":"dev")
+    if (legacy==="storage" || legacy==="workloads") next.set("section",legacy)
+    return <Navigate replace to={{pathname:base+"/"+dest,search:next.toString()}}/>
+  }
   return <>
     <PageHeading title={data.name ?? data.id} description={data.name ? data.id + " · Project environments and resources" : "Project environments and resources"}
-      demo={false} status={tab === "production" ? undefined : <StatusBadge status={data.status} />}
-      action={<><Favorite id={data.id} info={info}/><Refresh updated={updated} busy={busy || summary.isFetching} refresh={() => {
+      demo={false}
+      action={<><Favorite id={data.id} info={info}/><Refresh updated={updated} busy={busy || production.isFetching} refresh={() => {
         refresh()
+        void client.invalidateQueries({queryKey:["/projects/"+data.id+"/workspaces"]})
         void client.invalidateQueries(productionQuery(data.id))
-        if (view === "deployments" || tab === "production") void client.invalidateQueries(deploymentQuery(data.id))
-        if (tab === "overview") { void summary.refetch(); void prefs.refetch() }
+        void client.invalidateQueries({queryKey:["production",data.id]})
+        void client.invalidateQueries({queryKey:["/projects/"+data.id+"/usage?environment=prod"]})
+        if (tab === "deployments" || tab==="overview") void client.invalidateQueries(deploymentQuery(data.id))
+        if (tab === "overview") { void prefs.refetch() }
       }} /></>} />
     <Tabs value={tab} className="min-w-0 gap-4"
-      onValueChange={next => navigate(next === "overview" ? base : base + "/" + next)}>
-      <TabsList variant="line" aria-label="Project environments" className="max-w-full justify-start overflow-x-auto [&_button]:flex-none">
+      onValueChange={next => {
+        const env = params.get("env")
+        const keep = ["deployments","resources"].includes(next) && (env==="dev" || env==="prod")
+        navigate(next === "overview" ? base : base + "/" + next + (keep?"?env="+env:""))
+      }}>
+      <TabsList variant="line" aria-label="Project sections" className="max-w-full justify-start overflow-x-auto [&_button]:flex-none">
         <TabsTrigger value="overview">Overview</TabsTrigger>
-        <TabsTrigger value="development">Development</TabsTrigger>
-        <TabsTrigger value="production">Production</TabsTrigger>
-        <TabsTrigger value="storage">Storage</TabsTrigger>
+        {canWork && <TabsTrigger value="workspaces">Workspaces</TabsTrigger>}
+        <TabsTrigger value="deployments">Deployments</TabsTrigger>
+        <TabsTrigger value="resources">Resources</TabsTrigger>
         {manager && <TabsTrigger value="members">Members</TabsTrigger>}
         {admin && <TabsTrigger value="settings">Settings</TabsTrigger>}
       </TabsList>
@@ -78,81 +89,69 @@ export function LiveProjectDetail({ data, updated, busy, refresh }: {
               <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 break-all font-medium capitalize">{label==="Project ID"?<code className="normal-case">{value}</code>:value}</dd></div>)}
           </dl>
         </Card>
-        <Card className="col-span-full min-w-0 gap-4 p-5 shadow-none">
-          <CardTitle><Link className="focus-ring inline-flex items-center gap-2 hover:underline" to={base + "/development"}>Development <ArrowRight className="size-4" aria-hidden /></Link></CardTitle>
-          <CardDescription>Requests against quota · Shared across all development workloads</CardDescription>
-          {summary.isError && <p role="status">Resource measurements may be unavailable or out of date.</p>}
-          <div className="grid gap-6 @2xl/main:grid-cols-3">{metrics.map(metric => {
-            const key = metric.key === "cpu_cores" ? "cpu" : "memory"
-            const entry = entries?.find(e => e.resource === "requests." + key || e.resource === key)
-            const used = quantity(entry?.used)
-            const hard = quantity(entry?.hard)
-            const actual = resources?.usage[metric.key]
-            return <section key={key} className="space-y-2 text-sm tabular-nums">
-              <h3 className="font-medium">{metric.title}</h3>
-              <QuotaMeter label={metric.title + " requests"} resource={key} used={used} hard={hard} />
-              <p>{used == null ? "—" : metric.format(used)} / {hard == null ? "—" : metric.format(hard)}</p>
-              <p className="text-xs text-muted-foreground">Remaining {hard == null || used == null ? "—" : metric.format(Math.max(0, hard - used))}
-                {" · Usage "}{actual == null ? "—" : metric.format(actual)}</p>
-            </section>
-          })}
-          {pods && <div className="space-y-3"><h3 className="text-sm font-medium">Pod quota</h3>
-            <QuotaMeter label="Pod quota" resource="pods" used={quantity(pods.used)} hard={quantity(pods.hard)}/>
-            <p className="text-sm">{pods.used??"—"} / {pods.hard}</p></div>}
-          </div>
-        </Card>
-        <Production id={data.id} admin={!!admin} view="overview"/>
-        <Card className="col-span-full min-w-0 gap-3 p-5 shadow-none">
-          <CardTitle><Link to={base + "/development/workloads"} className="inline-flex items-center gap-2 hover:underline">
-            Pod placement <ArrowRight className="size-4" aria-hidden /></Link></CardTitle>
-          <CardDescription>{data.pods.length} pods · {nodes.size} assigned nodes
-            {pending > 0 && <span className="font-medium text-amber-700 dark:text-amber-400"> · {pending} pending</span>}
-          </CardDescription>
-          {data.pods.length > 0 && <div className="max-h-64 overflow-auto"><Pods data={data} /></div>}
-        </Card>
-        <div className="col-span-full min-w-0"><UsageHistory id={data.id}/></div>
-        {admin && <div className="@2xl/main:col-span-2"><RecentOperations project={data.id}/></div>}
+        <EnvironmentCard id={data.id} data={data} admin={!!admin}/>
+        {production.isError ? <ErrorState error={production.error} retry={()=>void production.refetch()}/> :
+          !production.data ? <LoadingState/> :
+          <EnvironmentCard id={data.id} production admin={!!admin} data={production.data.configured ? {
+            namespace:production.data.namespace,quotas:production.data.quotas,
+            status:production.data.state==="Active" ? production.data.status : production.data.state
+          }:null}/>}
+        {canWork && data.native_workspaces && <div className="col-span-full"><WorkspaceSummary project={data.id}/></div>}
+        <div className="col-span-full"><RecentDeployments project={data.id}/></div>
+        {admin && <div className="col-span-full"><RecentOperations project={data.id}/></div>}
       </TabsContent>
-      <TabsContent value="storage" className="grid min-w-0 gap-4">
-        <Card className="gap-3 p-4 shadow-none"><CardTitle>Persistent volume claims</CardTitle>
-          <CardDescription>Development · Volume capacity does not measure disk usage.</CardDescription>
-          {entries?.filter(e => ["requests.storage","persistentvolumeclaims"].includes(e.resource)).map(e => {
-            const label = e.resource === "requests.storage" ? "Storage requested" : "PVC count"
-            return <div key={e.resource} className="space-y-1 text-sm">
-              <p>{label} · {e.used ?? "—"} / {e.hard}</p>
-              <QuotaMeter label={label} resource={e.resource} used={quantity(e.used)} hard={quantity(e.hard)} />
-            </div>
-          })}
-          <Inventory id={data.id} section="storage" />
-        </Card>
-        <Production id={data.id} admin={!!admin} view="storage"/>
+      {canWork && <TabsContent value="workspaces"><Development data={data}/></TabsContent>}
+      <TabsContent value="deployments" className="grid min-w-0 gap-4">
+        {prod && production.data?.configured===false && <EnvironmentCard id={data.id} production data={null} admin={!!admin}/>}
+        <Deployments project={data.id}/>
       </TabsContent>
-      <TabsContent value="production"><Production key={data.id} id={data.id} admin={!!admin} view="production"/></TabsContent>
-      <TabsContent value="development" className="grid min-w-0 gap-4">
-        <p className="text-sm text-muted-foreground">Development · Namespace {data.namespace}</p>
-        <Tabs value={view} onValueChange={next => navigate(base+"/development"+(next==="workspaces"?"":"/"+next))} className="min-w-0 gap-4">
-          <TabsList aria-label="Development views" className="max-w-full justify-start overflow-x-auto [&_button]:flex-none">
-            {["Workspaces","Deployments","Workloads","Resources"].map(label=>
-              <TabsTrigger key={label} value={label.toLowerCase()}>{label}</TabsTrigger>)}
-          </TabsList>
-          <TabsContent value="workspaces"><Development data={data} restricted={!admin && user?.roles[data.id]==="viewer"} /></TabsContent>
-          <TabsContent value="deployments" className="min-w-0"><Deployments project={data.id} environment="dev"/></TabsContent>
-          <TabsContent value="resources" className="grid min-w-0 gap-4"><ProjectUsage data={data} /></TabsContent>
-          <TabsContent value="workloads" className="grid min-w-0 gap-4">
-            <Card className="min-w-0 gap-3 p-4 shadow-none"><CardTitle>Development workloads</CardTitle>
-              <Inventory id={data.id} section="workloads" />
-            </Card>
-            <Card className="min-w-0 gap-3 p-4 shadow-none"><CardTitle>Pod placement</CardTitle>
-              <Pods data={data} />
-            </Card>
-          </TabsContent>
-        </Tabs>
+      <TabsContent value="resources" className="grid min-w-0 gap-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <select aria-label="Environment" className="h-9 rounded-md border bg-background px-3 text-sm"
+            value={prod?"prod":"dev"} onChange={e=>setParams({env:e.target.value})}>
+            <option value="dev">Development</option><option value="prod">Production</option>
+          </select>
+          <span className="text-sm text-muted-foreground">{prod?production.data?.configured && production.data.namespace:data.namespace}</span>
+        </div>
+        {!prod ? <Resources key="dev" data={data}/> : production.isError ?
+          <ErrorState error={production.error} retry={()=>void production.refetch()}/> :
+          !production.data ? <LoadingState/> : !production.data.configured ?
+          <EnvironmentCard id={data.id} production data={null} admin={!!admin}/> : !production.data.pods || !production.data.quotas ?
+          <p role="status">Production resources unavailable.</p> :
+          <Resources key="prod" production data={{id:data.id, demo:false, namespace:production.data.namespace,
+            pods:production.data.pods, quotas:production.data.quotas,status:production.data.status}}/>}
       </TabsContent>
     </Tabs>
   </>
 }
 
-function Development({ data, restricted }: { data: KubernetesProjectDetail; restricted:boolean }) {
+function Resources({data,production=false}:{data:KubernetesProjectDetail;production?:boolean}) {
+  const [params] = useSearchParams()
+  const value = params.get("section")
+  const section = value==="storage" || value==="workloads" ? value : null
+  const entries = data.quotas.flatMap(q=>q.entries).filter(e=>["requests.storage","persistentvolumeclaims"].includes(e.resource))
+  return <>
+    {!section && <ProjectUsage data={data} production={production}/>}
+    {section && <Link className="text-sm text-primary underline" to={"?env="+(production?"prod":"dev")}>All resources</Link>}
+    {(!section || section==="storage") && <Card className="min-w-0 gap-3 p-5 shadow-none">
+      <CardTitle>Storage volumes</CardTitle>
+      <CardDescription>Requests against quota · Volume capacity does not measure disk usage.</CardDescription>
+      {entries.map(e=><div key={e.resource} className="space-y-1 text-sm">
+        <p>{e.resource==="requests.storage"?"Storage requested":"PVC count"} · {e.used??"—"} / {e.hard}</p>
+        <QuotaMeter label={e.resource} resource={e.resource} used={quantity(e.used)} hard={quantity(e.hard)}/>
+      </div>)}
+      <Inventory id={data.id} production={production} section="storage"/>
+    </Card>}
+    {(!section || section==="workloads") && <>
+      <Card className="min-w-0 p-5 shadow-none"><CardTitle>Workloads</CardTitle>
+        <Inventory id={data.id} section="workloads" production={production}/></Card>
+      <Card className="min-w-0 p-5 shadow-none"><CardTitle>Pods</CardTitle><Pods data={data} production={production}/></Card>
+      <Card className="min-w-0 p-5 shadow-none"><CardTitle>Events</CardTitle><Inventory id={data.id} section="events" production={production}/></Card>
+    </>}
+  </>
+}
+
+function Development({ data }: { data: KubernetesProjectDetail }) {
   return <>
     {data.native_workspaces && data.id && <Workspaces key={data.id} project={data.id} />}
     {!data.native_workspaces &&
@@ -161,9 +160,9 @@ function Development({ data, restricted }: { data: KubernetesProjectDetail; rest
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <CardTitle><h2>Workspaces</h2></CardTitle>
-          <Badge variant="secondary">{restricted?"Access restricted":"Not configured"}</Badge>
+          <Badge variant="secondary">Not configured</Badge>
         </div>
-        <CardDescription>{restricted?"Workspace access requires the developer or owner role.":"Workspaces are not enabled for this project."}</CardDescription>
+        <CardDescription>Workspaces are not enabled for this project.</CardDescription>
       </div>
     </Card>}
 

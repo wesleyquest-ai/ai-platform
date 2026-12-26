@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { ChevronsUpDown } from "lucide-react"
-import { Link } from "react-router"
+import { Link, useSearchParams } from "react-router"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -11,7 +11,11 @@ import { projectsQuery } from "./api"
 
 export function ProjectSwitcher({ id, section }: { id: string; section?: string }) {
   const { data, isError } = useQuery({ ...projectsQuery, staleTime: 30000 })
-  const suffix = section === "development" || section === "production" ? "/" + section : ""
+  const [params] = useSearchParams()
+  const env = params.get("env")
+  const suffix = section && ["resources","deployments","workspaces","members","settings"].includes(section)
+    ? "/" + section + (["resources","deployments"].includes(section) && (env==="dev" || env==="prod") ? "?env="+env : "")
+    : ""
   return (
     <DropdownMenu>
       <DropdownMenuTrigger

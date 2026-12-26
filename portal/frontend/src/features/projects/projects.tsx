@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { sessionQuery } from "../auth/api"
 import { Ellipsis, Plus } from "lucide-react"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react"
+
 import type { Editor } from "./project-manager"
 import { operations } from "@/components/operations/api"
 import { OperationSheet } from "@/components/operations/operation-sheet"
@@ -20,11 +20,12 @@ import { ErrorState, LoadingState } from "@/components/common/feedback"
 import { PageHeading } from "@/components/common/page-heading"
 import { StatusBadge } from "@/components/common/status-badge"
 import { Refresh } from "@/components/common/refresh"
-import { metrics } from "../infrastructure/utilization"
-import { ProjectResource, useProjectResources } from "./project-resources"
+
+import { mineQuery } from "./workspaces"
+import { hasWorkspaceRole } from "@/config/navigation"
 import { projectsQuery, type KubernetesProject, type Project, type ProjectDirectory } from "./api"
 
-type ProjectRow = (Project | KubernetesProject) & {info?:ProjectInfo; measured?: {cpu_cores:number|null; memory_bytes:number|null} }
+type ProjectRow = (Project | KubernetesProject) & {info?:ProjectInfo }
 
 const projectColumn: ColumnDef<ProjectRow> = {
   id: "name", accessorFn: row => row.name + " " + row.id, header: "Project", cell: ({ row }) => (
@@ -67,39 +68,37 @@ const podColumn: ColumnDef<ProjectRow> = { accessorKey: "pod_count", header: "Po
 ) }
 
 const demoPreviewColumns = [projectColumn, statusColumn]
-const secondaryColumns = ["updated","team", "environment", "namespace", "lifecycle", "pod_count", "cpu_cores", "memory_bytes"]
+const secondaryColumns = ["updated","team", "environment", "namespace", "lifecycle", "pod_count", "role","members","workspaces"]
 const attentionStatuses = new Set(["Needs attention", "Unavailable", "Provisioning"])
 
-export function ProjectTable({ projects, preview = false, usage, edit }: {
+export function ProjectTable({ projects, preview = false, edit }: {
   edit?: (editor: Editor) => void
-  projects: ProjectDirectory; preview?: boolean; usage: ReturnType<typeof useProjectResources>
+  projects: ProjectDirectory; preview?: boolean
 }) {
   const [params] = useSearchParams()
   const user=useQuery(sessionQuery).data?.user
   const prefs=usePreferences(!projects.demo)
   const [scope,setScope]=useUrlFilter("scope","all")
   const jobs = useQuery({...operations(), enabled:!!edit})
-  const liveColumns: ColumnDef<ProjectRow>[] = [projectColumn, statusColumn, podColumn]
-  if (!preview) liveColumns.splice(1, 0, { id: "environment", header: "Env. / Role", cell: ({row}) => <div className="text-xs">
-    <Link className="hover:underline" to={`/projects/${row.original.id}/development`}>Development</Link>
-    <span className="block text-muted-foreground capitalize">{roleFor(user,row.original.id)}</span>
-  </div> })
-  for (const metric of metrics) {
-    liveColumns.push({
-      id: metric.key,
-      enableGlobalFilter: false,
-      accessorFn: row => row.measured?.[metric.key] ?? undefined,
-      sortUndefined: "last", sortDescFirst: true,
-      header: ({column}) => {
-        const sort = column.getIsSorted()
-        const Icon = sort === "desc" ? ArrowDown : sort ? ArrowUp : ArrowUpDown
-        return preview ? metric.title : <button className="focus-ring flex items-center gap-1" type="button"
-          aria-label={"Sort by " + metric.title + " usage"} onClick={column.getToggleSortingHandler()}>
-          {metric.title} <Icon aria-hidden size={13} /></button>
-      },
-      cell: ({ row }) => <ProjectResource query={usage} id={row.original.id} metric={metric} />,
-    })
-  }
+  const mine=useQuery({...mineQuery,enabled:!preview && !projects.demo && hasWorkspaceRole(user),refetchInterval:30000})
+  const liveColumns: ColumnDef<ProjectRow>[] = [projectColumn, statusColumn]
+  if (!preview) {
+    for (const env of ["dev","prod"] as const) {
+      liveColumns.push({id:env,header:env==="dev"?"Development":"Production",cell:({row})=>{
+        const item=row.original
+        if (!("pod_count" in item)) return null
+        const state=env==="dev"?item.development_status??item.status:item.production_status
+        return state?<Link className="focus-ring" to={"/projects/"+item.id+"/resources?env="+env}><StatusBadge status={state}/></Link>:"—"
+      }})
+    }
+    liveColumns.push({id:"role",header:"My role",cell:({row})=>roleFor(user,row.original.id)},
+      {id:"members",header:"Members",cell:({row})=>row.original.info?.members??"—"})
+    if(hasWorkspaceRole(user)) liveColumns.push({id:"workspaces",header:"My workspaces",cell:({row})=>{
+      const id=row.original.id
+      const inventory=mine.data?.projects[id]
+      return inventory?<Link className="underline" to={"/projects/"+id+"/workspaces"}>{inventory.items.length}</Link>:"—"
+    }})
+  } else liveColumns.push({...podColumn,header:"Dev pods"})
   if (edit) {
     liveColumns.splice(2, 0, { id:"lifecycle", header:"Project state", cell: ({row}) => {
       const op=jobs.data?.items.find(j => j.project===row.original.id)
@@ -109,7 +108,7 @@ export function ProjectTable({ projects, preview = false, usage, edit }: {
         <StatusBadge status={op.status==="Running" ? (op.kind==="delete" ? "Deleting" : op.kind==="create" ? "Provisioning":"Updating") : status} />
       </Link>
     } })
-    liveColumns[liveColumns.indexOf(statusColumn)] = {...statusColumn, header:"Workloads"}
+
   }
   if(!preview)liveColumns.push({id:"updated",header:"Last change",cell:({row})=>
     row.original.info?.updated_at ? <time title="Last verified portal change">{new Date(row.original.info.updated_at).toLocaleDateString()}</time>:"—"})
@@ -119,7 +118,7 @@ export function ProjectTable({ projects, preview = false, usage, edit }: {
       <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" aria-label={`Actions for ${id}`}><Ellipsis /></Button></DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem asChild><Link to={`/projects/${id}`}>View details</Link></DropdownMenuItem>
-        <DropdownMenuItem asChild><Link to={`/projects/${id}/development`}>Development</Link></DropdownMenuItem>
+        <DropdownMenuItem asChild><Link to={`/projects/${id}/resources`}>Resources</Link></DropdownMenuItem>
         <DropdownMenuItem asChild><Link to={`/projects/${id}/members`}>Members</Link></DropdownMenuItem>
         <DropdownMenuItem onSelect={() => edit({id, mode:"edit"})}>Edit project</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => edit({id, mode:"resources"})}>Manage resources</DropdownMenuItem>
@@ -133,10 +132,10 @@ export function ProjectTable({ projects, preview = false, usage, edit }: {
     if (preview) return rows.sort((a,b) =>
       Number(attentionStatuses.has(b.status)) - Number(attentionStatuses.has(a.status)),
     ).slice(0,5)
-    const readings = usage.data?.status === "live" ? usage.data.projects : undefined
+
     return rows.filter(row=>projects.demo || (scope==="favorites"?row.info?.favorite:scope==="mine"?user?.projects.includes(row.id):true))
-      .map(row => ({ ...row, measured: readings?.[row.id]?.usage }))
-  }, [preview,projects.items,projects.demo,usage.data,prefs.data,scope,user])
+
+  }, [preview,projects.items,projects.demo,prefs.data,scope,user])
   return <>
     {!projects.demo && !preview && user && <div className="flex flex-wrap items-center gap-2">
       {([["all","All projects"],["favorites","Favorites"],...(user.admin?[["mine","My projects"]]:[])]).map(([key,label])=>
@@ -164,22 +163,22 @@ export function Projects() {
   const navigate = useNavigate()
   const session = useQuery(sessionQuery)
   const query = useQuery({ ...projectsQuery, refetchInterval: 30_000 })
-  const usage = useProjectResources(query.data?.demo === false)
+
   const projects = query.data
   const operator = projects?.demo === false && session.data?.user?.admin
   return <>
-    <PageHeading title="Projects" description={projects?.demo ? "Browse projects and workloads." : "Development usage / quota limits · Refreshes every 30s"}
+    <PageHeading title="Projects" description={projects?.demo ? "Browse projects and workloads." : "Projects and environment health"}
       demo={projects?.demo ?? false}
       action={<>
         {operator && <Button onClick={() => navigate("/projects/new")}>
           <Plus /> New project
         </Button>}
-        <Refresh busy={query.isFetching || usage.isFetching} updated={query.dataUpdatedAt}
-        refresh={() => { void query.refetch(); if (projects?.demo === false) void usage.refetch() }} />
+        <Refresh busy={query.isFetching} updated={query.dataUpdatedAt}
+        refresh={() => { void query.refetch(); }} />
       </>} />
     {query.isPending && <LoadingState />}
     {query.isError && <ErrorState error={query.error} retry={() => void query.refetch()} />}
-    {usage.isError && <p role="status">Resource measurements may be unavailable or out of date.</p>}
+
     {projects && !projects.demo && <dl className="grid grid-cols-2 gap-3 @2xl/main:grid-cols-4">
       {[
         ["Total projects",projects.items.length],
@@ -193,6 +192,6 @@ export function Projects() {
     </dl>}
     {operator && <><RecentOperations /><OperationSheet /></>}
     {projects && !projects.items.length && <p className="rounded-lg border p-5 text-sm">{operator?"Create a project to begin.":"Ask a project owner to add your account to a project."}</p>}
-    {projects && projects.items.length>0 && <ProjectTable projects={projects} usage={usage} edit={operator ? ({id, mode}) => navigate(`/projects/${id}/settings?section=${mode}`) : undefined} />}
+    {projects && projects.items.length>0 && <ProjectTable projects={projects} edit={operator ? ({id, mode}) => navigate(`/projects/${id}/settings?section=${mode}`) : undefined} />}
   </>
 }

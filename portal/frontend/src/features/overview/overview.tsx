@@ -1,3 +1,6 @@
+import { hasWorkspaceRole } from "@/config/navigation"
+import { WorkspaceSummary } from "../projects/workspaces"
+import { RecentDeployments } from "../projects/deployments"
 import { UsageHistory } from "@/components/charts/usage-history"
 import { sessionQuery } from "../auth/api"
 import { RecentOperations } from "../activity/recent-operations"
@@ -23,7 +26,7 @@ const activityTime = new Intl.DateTimeFormat("en", {
   month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC", hour12: false,
 })
 
-function OverviewProjects({ query, usage }: { query: ReturnType<typeof useProjects>; usage: ReturnType<typeof useProjectResources> }) {
+function OverviewProjects({ query }: { query: ReturnType<typeof useProjects> }) {
   const projectCount = query.data?.items.length
 
   return <Card className="min-w-0 gap-0 overflow-hidden py-0 shadow-none">
@@ -42,7 +45,7 @@ function OverviewProjects({ query, usage }: { query: ReturnType<typeof useProjec
     </CardHeader>
     {query.isPending && <LoadingState />}
     {query.isError && !query.data && <ErrorState error={query.error} retry={() => void query.refetch()} />}
-    {query.data && <ProjectTable projects={query.data} usage={usage} preview />}
+    {query.data && <ProjectTable projects={query.data} preview />}
   </Card>
 }
 
@@ -108,7 +111,8 @@ function useProjects() {
 export function Overview() {
   const projects = useProjects()
   const items = projects.data?.items
-  const admin=useQuery(sessionQuery).data?.user?.admin && projects.data?.demo===false
+  const user=useQuery(sessionQuery).data?.user
+  const admin=user?.admin && projects.data?.demo===false
   const usage = useProjectResources(projects.data?.demo === false)
   const data = usage.data?.status === "live" ? usage.data : null
   const mine = data?.membership
@@ -145,16 +149,18 @@ export function Overview() {
       <CardTitle>{admin?"No projects yet":"No assigned projects"}</CardTitle>
       {admin?<Link className="text-sm text-primary underline" to="/projects/new">Create a project</Link>
         :<p className="text-sm text-muted-foreground">Ask a project owner to add your account. Your projects will appear here.</p>}
-    </Card> : <OverviewProjects query={projects} usage={usage} />}
+    </Card> : <OverviewProjects query={projects} />}
     {projects.data?.demo === false && usage.isPending && <LoadingState />}
     {usage.isError && !usage.data && <ErrorState error={usage.error} retry={refresh} />}
+    {projects.data?.demo===false && hasWorkspaceRole(user) && <WorkspaceSummary/>}
+    {projects.data?.demo===false && <RecentDeployments/>}
     {usage.data?.status === "disabled" && <EmptyState message="Live usage metrics are disabled." />}
     {data && <>
-      <section aria-label="Resource usage" className="grid gap-4 @2xl/main:grid-cols-2">
+      <section aria-label="Resource usage" className={admin?"grid gap-4 @2xl/main:grid-cols-2":"grid gap-4"}>
         {[
           { title: "Cluster usage", path: "/infrastructure", description: "All containers / allocatable across nodes", values: data, limit: data.allocatable },
           { title: "My resource usage", path: "/projects", description: `${mine?.project_count ?? "—"} assigned ${mine?.project_count === 1 ? "project" : "projects"} / combined quota limits`, values: mine, limit: mine?.limits },
-        ].sort((a,b)=>admin?0:Number(b.values===mine)-Number(a.values===mine)).map(({ title, path, description, values, limit }) => <Card key={title} className="gap-5 p-5 shadow-none">
+        ].filter(item=>admin || item.path!=="/infrastructure").sort((a,b)=>admin?0:Number(b.values===mine)-Number(a.values===mine)).map(({ title, path, description, values, limit }) => <Card key={title} className="gap-5 p-5 shadow-none">
           <div>
             <h2 className="font-semibold"><Link className="focus-ring flex items-center justify-between hover:underline" to={path}>
               {title}<ArrowUpRight className="size-4 text-muted-foreground" />
@@ -167,7 +173,7 @@ export function Overview() {
         </Card>)}
       </section>
       <p className="text-xs text-muted-foreground">CPU 5m average · Memory working set · Evaluated {new Date(data.evaluated_at).toLocaleString("en")} · Current values refresh every 30s while visible</p>
-      <UsageHistory />
+      {admin && <UsageHistory />}
     </>}
     {admin && <div className="grid min-w-0 gap-4 @2xl/main:grid-cols-2"><RecentOperations/><ServiceSummary/></div>}
     {projects.data?.demo && <>

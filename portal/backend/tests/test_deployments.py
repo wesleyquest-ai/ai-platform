@@ -147,7 +147,7 @@ def test_production_read_and_admin_boundaries(monkeypatch):
     )
     target = catalog.Definition(id="project-a", name="Lab", development=dev)
     monkeypatch.setattr(ctx, "definitions", lambda: {"project-a": target})
-    reader = Mock(return_value=SimpleNamespace(quotas=[]))
+    reader = Mock(return_value=SimpleNamespace(quotas=[], pods=[], status="No workloads"))
     monkeypatch.setattr(projects.kubernetes, "read_project", reader)
     monkeypatch.setattr(projects.kubernetes, "quota_status", Mock(return_value="Active"))
     api = FastAPI()
@@ -156,9 +156,37 @@ def test_production_read_and_admin_boundaries(monkeypatch):
     with TestClient(api) as http:
         assert http.get("/projects/project-b/production").status_code == 403
         assert http.get("/projects/project-a/production").json() == {"configured": False}
+        inventory = Mock(return_value=[])
+        monkeypatch.setattr(projects.kubernetes, "read_inventory", inventory)
+        path = "/projects/project-a/inventory/workloads?environment=prod"
+        assert http.get(path).status_code == 404
+        assert http.get(path.replace("project-a", "project-b")).status_code == 403
+        inventory.assert_not_called()
         reader.assert_not_called()
         target.production = catalog.Production(**dev, storageQuota={"requestsGi": 30, "claims": 10})
         assert http.get("/projects/project-a/production").json()["state"] == "Active"
+        from app.schemas import KubernetesProject, KubernetesProjects
+
+        def listing(namespaces, *_):
+            return KubernetesProjects(
+                items=[
+                    KubernetesProject(
+                        id=ns,
+                        namespace=ns,
+                        name=ns,
+                        pod_count=1,
+                        status="Needs attention" if ns.endswith("-prod") else "Healthy",
+                    )
+                    for ns in namespaces
+                ]
+            )
+
+        monkeypatch.setattr(projects.kubernetes, "read_projects", listing)
+        item = http.get("/projects").json()["items"][0]
+        assert item["development_status"] == "Healthy"
+        assert item["production_status"] == item["status"] == "Needs attention"
+        assert http.get(path).status_code == 200
+        inventory.assert_called_once_with("project-a-prod", "in-cluster", None, "workloads")
         reader.assert_called_once_with("project-a-prod", "in-cluster", None)
         assert (
             http.post(

@@ -29,7 +29,7 @@ function imageVersion(image: string) {
   return name.replace(/@sha256:([a-f0-9]{12})[a-f0-9]{52}$/, "@$1")
 }
 
-export function Deployments({project,environment}: {project?: string;environment?:"dev"|"prod"}) {
+export function Deployments({project}: {project?: string}) {
   const query = useQuery({...deploymentQuery(project), refetchInterval: refreshInterval})
   const [params, setParams] = useSearchParams()
   function update(key: string, value: string) {
@@ -39,6 +39,8 @@ export function Deployments({project,environment}: {project?: string;environment
     if (key !== "release") next.delete("release")
     setParams(next, {replace: key === "q"})
   }
+  const env = params.get("env")
+  const environment = env==="dev" || env==="prod" ? env : ""
   const rows = (query.data ?? []).filter(row=>!environment || row.environment===environment)
   const search = params.get("q") ?? ""
   const filter = params.get("status") ?? ""
@@ -67,9 +69,12 @@ export function Deployments({project,environment}: {project?: string;environment
         <div className="flex flex-wrap gap-2">
           <input className={control+" min-w-0 flex-1"} type="search" aria-label="Search deployments"
             placeholder="Search services, projects, images or revisions" value={search} onChange={e=>update("q",e.target.value)}/>
+          <select className={control} aria-label="Environment" value={environment} onChange={e=>update("env",e.target.value)}>
+            <option value="">All environments</option><option value="dev">Development</option><option value="prod">Production</option>
+          </select>
           {!project && <select className={control} aria-label="Project" value={selected ?? ""} onChange={e=>update("project",e.target.value)}>
             <option value="">All projects</option>
-            {[...new Set(rows.map(r=>r.project))].sort().map(id=><option key={id}>{id}</option>)}
+            {[...new Set((query.data ?? []).map(r=>r.project))].sort().map(id=><option key={id}>{id}</option>)}
           </select>}
         </div>
         {!visible.length ? <p role="status" className="py-10 text-center text-sm text-muted-foreground">
@@ -81,8 +86,8 @@ export function Deployments({project,environment}: {project?: string;environment
               <TableCell><button className="focus-ring font-medium underline underline-offset-4" aria-expanded={detail===r}
                 onClick={()=>update("release",detail===r?"":r.application)}>{r.service}</button>
                 {!project && <Link className="block text-xs text-muted-foreground hover:underline"
-                  to={"/projects/"+r.project+(r.environment==="prod"?"/production":"/development/deployments")}>{r.project}</Link>}</TableCell>
-              <TableCell>{r.environment}</TableCell>
+                  to={"/projects/"+r.project+"/deployments?env="+r.environment}>{r.project}</Link>}</TableCell>
+              <TableCell>{r.environment==="prod"?"Production":"Development"}</TableCell>
               <TableCell className="max-w-56 truncate" title={r.images.join(", ")}>{r.images[0] ? imageVersion(r.images[0]) : "—"}
                 {r.images.length>1 && <span> +{r.images.length-1}</span>}</TableCell>
               <TableCell><code title={r.history[0]?.revision ?? undefined}>{r.history[0]?.revision?.slice(0,8) || "—"}</code></TableCell>
@@ -96,4 +101,21 @@ export function Deployments({project,environment}: {project?: string;environment
         {detail && <DeploymentSheet key={detail.application} release={detail} close={()=>update("release","")}/>}
       </Card>}
   </>
+}
+
+export function RecentDeployments({project}:{project?:string}) {
+  const query = useQuery({...deploymentQuery(project),refetchInterval:30_000})
+  const items = [...(query.data ?? [])].filter(r=>r.history[0]?.deployed)
+    .sort((a,b)=>Date.parse(b.history[0].deployed!)-Date.parse(a.history[0].deployed!)).slice(0,4)
+  const base = project ? "/projects/"+project+"/deployments" : "/deployments"
+  return <Card className="min-w-0 gap-3 p-5 text-sm shadow-none">
+    <div className="flex justify-between"><h2 className="font-semibold">Recent deployments</h2>
+      <Link className="text-primary hover:underline" to={base}>View all</Link></div>
+    {!items.length && <p className="text-muted-foreground">{query.isPending?"Loading…":query.isError?"Deployments unavailable.":"No deployments yet."}</p>}
+    {items.map(r=><Link key={r.application} className="flex flex-wrap items-center gap-2 border-t pt-3 hover:underline"
+      to={base+"?env="+r.environment+"&release="+r.application}>
+      <strong className="break-all">{r.service}</strong><span>{!project && r.project+" · "}{r.environment}</span>
+      <Badge variant="outline">{r.health}</Badge><time className="ml-auto text-xs text-muted-foreground">{new Date(r.history[0].deployed!).toLocaleString()}</time>
+    </Link>)}
+  </Card>
 }

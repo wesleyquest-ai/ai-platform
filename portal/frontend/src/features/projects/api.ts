@@ -6,6 +6,8 @@ type KubernetesProjectStatus = "Healthy" | "Needs attention" | "No workloads" | 
 export type Project = ProjectIdentity & { team: string; environment: string; status: string }
 export type KubernetesProject = ProjectIdentity & {
   status: KubernetesProjectStatus | "Unavailable"
+  development_status?: string
+  production_status?: string
   lifecycle?: string
   pod_quota?: number
   pod_count: number | null
@@ -42,5 +44,5 @@ type ProjectUsage = {
   cpu_cores: UsageReading
   memory_bytes: UsageReading
 }
-export const projectUsageQuery = (id: string) =>
-  apiQuery<ProjectUsage>(`/projects/${encodeURIComponent(id)}/usage`)
+export const projectUsageQuery = (id: string, production=false) =>
+  apiQuery<ProjectUsage>(`/projects/${encodeURIComponent(id)}/usage${production?"?environment=prod":""}`)

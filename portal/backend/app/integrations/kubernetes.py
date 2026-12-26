@@ -251,6 +251,7 @@ def read_inventory(
                 {
                     "name": p.metadata.name,
                     "status": p.status.phase or "Unknown",
+                    "access_modes": ", ".join(p.spec.access_modes or []) or "—",
                     "storage_class": p.spec.storage_class_name or "—",
                     "capacity": (p.status.capacity or {}).get("storage", "—"),
                 }

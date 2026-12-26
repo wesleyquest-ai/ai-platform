@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { sessionQuery } from "@/features/auth/api"
 import { Layers3 } from "lucide-react"
 import { NavLink } from "react-router"
-import { navigation } from "@/config/navigation"
+import { navigation, hasWorkspaceRole } from "@/config/navigation"
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent,
   SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarRail, useSidebar,
@@ -15,7 +15,8 @@ const revision = import.meta.env.VITE_COMMIT_SHA ?? ""
 
 // The collapsible navigation follows sidebar-07.
 export function AppSidebar() {
-  const admin = useQuery(sessionQuery).data?.user?.admin
+  const user = useQuery(sessionQuery).data?.user
+  const admin = user?.admin
   const running=useQuery({...operations(),enabled:!!admin}).data?.items.filter(o=>o.status==="Running").length
   const { isMobile, setOpenMobile } = useSidebar()
   function closeMobileMenu() {
@@ -43,8 +44,9 @@ export function AppSidebar() {
           <SidebarGroupContent>
             <nav aria-label="Primary navigation">
               <SidebarMenu className="gap-1">
-                {navigation.filter(item => item.showInSidebar && (!item.adminOnly || admin)).map(({ label, href, icon: Icon }) => (
-                  <SidebarMenuItem key={href} className={href==="/infrastructure"?"mt-3 border-t pt-3":undefined}>
+                {navigation.filter(item => (!item.adminOnly || admin) && (item.href !== "/workspaces" || hasWorkspaceRole(user))).map(({ label, href, icon: Icon, group }) => (
+                  <SidebarMenuItem key={href} className={href==="/infrastructure"?"mt-3 border-t border-sidebar-border pt-3":undefined}>
+                    {group && <div className="px-2 pt-3 pb-1 text-xs font-medium uppercase tracking-wider text-sidebar-foreground/70 group-data-[collapsible=icon]:hidden">{group}</div>}
                     <SidebarMenuButton asChild tooltip={label}
                       className="h-9 gap-2.5 text-sidebar-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-semibold aria-[current=page]:text-sidebar-accent-foreground">
                       <NavLink to={href} end={href === "/"} onClick={closeMobileMenu}>
