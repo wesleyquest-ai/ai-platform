@@ -71,8 +71,12 @@ def render(
         profile = storage_config.project_profile(
             files.get(storage_config.STORAGE), files.get(storage_config.NFS), set(current) | {key}
         )
+        if profile:
+            templates["workspace"] = renderer.workspace_bases(
+                files.get(renderer.PORTAL_CONFIG), files.get(renderer.WORKSPACE_CONFIG)
+            )
     except (ValueError, TypeError, KeyError, yaml.YAMLError) as exc:
-        raise HTTPException(409, "Check storage.yaml and nfs.yaml in GitOps.") from exc
+        raise HTTPException(409, "Check storage and Workspace configuration in GitOps.") from exc
     if profile:
         templates["storage"] = profile
         if deleting and profile["cleanup"] != "managed":
@@ -100,6 +104,7 @@ def render(
         != ["../../base/policies", "../../base/portal-reader"]
         + (["../../base/drain"] if phase else [])
         + (["claims.yaml"] if profile else [])
+        + templates.get("workspace", [])
         or scope["spec"]["sourceRepos"] != [repo_url]
         or scope["spec"]["destinations"] != [destination]
         or app["spec"]["destination"] != destination
@@ -277,6 +282,8 @@ async def commit(
                 RENDERER,
                 storage_config.STORAGE,
                 storage_config.NFS,
+                renderer.PORTAL_CONFIG,
+                renderer.WORKSPACE_CONFIG,
                 *renderer.paths(key).values(),
                 *renderer.storage_paths(key).values(),
                 *(f"projects/templates/{name}.yaml" for name in TEMPLATES),

@@ -132,7 +132,7 @@ Set all four OIDC variables from [the environment template](.env.example) to req
 | Principal | Access |
 | --- | --- |
 | Viewer | Assigned project details and usage |
-| Developer | Viewer access and personal workspaces in enabled projects |
+| Developer | Viewer access and personal workspaces in NFS development projects when enabled site-wide |
 | Owner | Developer access and management of developers and viewers |
 | `/platform-admin` | All configured projects and detailed Infrastructure metrics |
 | Any signed-in user | Cluster totals and combined shared platform service usage |

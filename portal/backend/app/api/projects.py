@@ -109,7 +109,7 @@ def router(ctx: Context) -> APIRouter:
                 if definition:
                     detail.name = definition.name
                 if user and (user.admin or user.roles.get(project_id) in {"developer", "owner"}):
-                    detail.native_workspaces = project_id in settings.workspace_projects and user.roles.get(
+                    detail.native_workspaces = settings.workspace_enabled and user.roles.get(
                         project_id
                     ) in {"developer", "owner"}
                 return detail

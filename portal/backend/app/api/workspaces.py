@@ -38,7 +38,7 @@ def router(ctx: Context):
     def require(project_id: ProjectId, user: Viewer, request: Request):
         if not user or user.roles.get(project_id) not in ROLES:
             raise HTTPException(403, "Project developer or owner required.")
-        if project_id not in ctx.settings.workspace_projects or project_id not in ctx.definitions():
+        if not ctx.settings.workspace_enabled or project_id not in ctx.definitions():
             raise HTTPException(404, "Native workspaces are disabled.")
         if request.method != "GET" and request.headers.get("origin") != ctx.auth.origin:
             raise HTTPException(403, "Invalid request origin.")

@@ -36,7 +36,7 @@ def target(conn, grant):
 
 def install(app: FastAPI, api: APIRouter, ctx):
     domain = ctx.settings.workspace_domain
-    if not ctx.settings.workspace_projects:
+    if not ctx.settings.workspace_enabled:
         return
     auth = ctx.auth
     editor = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -57,7 +57,7 @@ def install(app: FastAPI, api: APIRouter, ctx):
         if (
             not user
             or user.roles.get(project) not in ROLES
-            or project not in ctx.settings.workspace_projects
+            or not ctx.settings.workspace_enabled
             or project not in ctx.definitions()
             or request.headers.get("origin") != auth.origin
         ):
@@ -83,7 +83,7 @@ def install(app: FastAPI, api: APIRouter, ctx):
         user = await auth.sessions.get(grant["session"])
         if not user:
             return "portal_session_missing_or_expired"
-        if project not in ctx.settings.workspace_projects or project not in ctx.definitions():
+        if not ctx.settings.workspace_enabled or project not in ctx.definitions():
             return "project_unavailable"
         if (await auth.memberships.roles(user.id)).get(project) not in ROLES:
             return "role_denied"

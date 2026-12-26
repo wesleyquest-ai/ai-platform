@@ -1,8 +1,10 @@
 """Disposable compute, stable owner-bound NFS claims. No client-supplied manifests."""
 
+import base64
 import json
 import re
 from hashlib import sha256
+from pathlib import Path
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -19,6 +21,7 @@ OWNER = "platform.ai-platform.io/owner"
 SPEC = "platform.ai-platform.io/workspace"
 NAME = "portal-workspace"
 HOME_PATH = "/home/workspace"
+PULL_CONFIG = Path("/etc/portal/workspace-pull/.dockerconfigjson")
 
 
 class Options(BaseModel):
@@ -246,6 +249,49 @@ class Workspaces:
         )
         check_policies(self.core.api_client.sanitize_for_serialization(policies.items))
 
+    def ensure_pull_secret(self):
+        if not self.pull_secret:
+            return
+        try:
+            auths = json.loads(PULL_CONFIG.read_bytes())["auths"]
+            registries = {image.split("/", 1)[0] for image in self.images.values()}
+            if not isinstance(auths, dict) or set(auths) != registries:
+                raise ValueError
+            for registry, entry in auths.items():
+                auth = entry["auth"]
+                if not isinstance(auth, str):
+                    raise ValueError
+                user, _, password = base64.b64decode(auth, validate=True).partition(b":")
+                if not user or not password:
+                    raise ValueError
+                auths[registry] = {"auth": auth}
+        except (OSError, ValueError, KeyError, TypeError):
+            raise HTTPException(503, "Check the site workspace registry credential.") from None
+        secret = optional(self.core.read_namespaced_secret, self.pull_secret, self.ns)
+        if (
+            not secret
+            or secret.type != "kubernetes.io/dockerconfigjson"
+            or (secret.metadata.labels or {}).get(APP) != NAME
+            or secret.metadata.deletion_timestamp
+        ):
+            raise HTTPException(409, "Wait for the managed workspace pull Secret.")
+        payload = base64.b64encode(json.dumps({"auths": auths}, sort_keys=True).encode()).decode()
+        if (secret.data or {}).get(".dockerconfigjson") == payload:
+            return
+        self.core.patch_namespaced_secret(
+            self.pull_secret,
+            self.ns,
+            [
+                {
+                    "op": "test",
+                    "path": "/metadata/resourceVersion",
+                    "value": secret.metadata.resource_version,
+                },
+                {"op": "add", "path": "/data", "value": {".dockerconfigjson": payload}},
+            ],
+            _request_timeout=_TIMEOUT,
+        )
+
     def create(self, options):
         if options.image not in self.images:
             raise HTTPException(422, "Select an approved workspace image.")
@@ -254,6 +300,7 @@ class Workspaces:
             if not claim or claim.status.phase != "Bound" or (claim.spec.storage_class_name or "") != sc:
                 raise HTTPException(409, "Project NFS claims must be bound first.")
         self.check_policy()
+        self.ensure_pull_secret()
         home = self.core.create_namespaced_persistent_volume_claim(
             self.ns, claim_manifest(self.owner, options), _request_timeout=_TIMEOUT
         )
@@ -282,6 +329,7 @@ class Workspaces:
             )
         elif action == "start" and not dep:
             self.check_policy()
+            self.ensure_pull_secret()
             self.start(home)
         elif action == "stop" and dep:
             self.apps.delete_namespaced_deployment(

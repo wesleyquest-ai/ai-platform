@@ -98,7 +98,7 @@ def portal(tmp_path, monkeypatch):
         session_redis_url="redis://localhost",
         projects_file=path,
         kubernetes_mode="in-cluster",
-        workspace_projects={PROJECT},
+        workspace_enabled=True,
         workspace_images={"python": IMAGE},
         workspace_domain="ws.example.test",
     )
@@ -332,3 +332,48 @@ def test_two_project_members_only_control_their_own_workspace(portal, monkeypatc
     core.delete_namespaced_persistent_volume_claim.assert_not_called()
     apps.delete_namespaced_deployment.assert_not_called()
     apps.patch_namespaced_deployment.assert_not_called()
+
+
+def test_site_pull_secret(tmp_path, monkeypatch):
+    path = tmp_path / "config"
+    monkeypatch.setattr(w, "PULL_CONFIG", path)
+    api = Mock()
+    ws = w.Workspaces(api, PROJECT, "alice", {"python": IMAGE})
+    ws.ensure_pull_secret()
+    api.read_namespaced_secret.assert_not_called()
+    ws.pull_secret = "workspace-pull"
+    for invalid in (
+        None,
+        "{}",
+        '{"auths":{"example.test":{"auth":"bad"}}}',
+        '{"auths":{"other.test":{"auth":"YTpi"}}}',
+    ):
+        if invalid:
+            path.write_text(invalid)
+        with pytest.raises(HTTPException) as exc:
+            ws.ensure_pull_secret()
+        assert exc.value.status_code == 503
+    path.write_text('{"auths":{"example.test":{"auth":"YTpi","extra":"ignored"}}}')
+    secret = api.read_namespaced_secret.return_value
+    secret.type = "kubernetes.io/dockerconfigjson"
+    secret.metadata.deletion_timestamp = None
+    secret.metadata.labels = {}
+    secret.data = {}
+    with pytest.raises(HTTPException):
+        ws.ensure_pull_secret()
+    api.patch_namespaced_secret.assert_not_called()
+    secret.metadata.labels = {w.APP: w.NAME}
+    secret.metadata.resource_version = "2"
+    ws.ensure_pull_secret()
+    name, ns, patch = api.patch_namespaced_secret.call_args.args
+    assert (name, ns) == ("workspace-pull", PROJECT + "-dev")
+    assert patch[0] == {"op": "test", "path": "/metadata/resourceVersion", "value": "2"}
+    secret.data = patch[1]["value"]
+    assert json.loads(w.base64.b64decode(secret.data[".dockerconfigjson"])) == {
+        "auths": {"example.test": {"auth": "YTpi"}}
+    }
+    ws.ensure_pull_secret()
+    api.patch_namespaced_secret.assert_called_once()
+    path.write_text('{"auths":{"example.test":{"auth":"YTpj"}}}')
+    ws.ensure_pull_secret()
+    assert api.patch_namespaced_secret.call_count == 2

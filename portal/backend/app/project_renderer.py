@@ -6,7 +6,7 @@ import re
 import yaml
 
 # Bump only when the generated manifest contract changes incompatibly.
-FORMAT_VERSION = "6"
+FORMAT_VERSION = "7"
 FORMAT_PATH = "projects/renderer-version"
 TEMPLATES = ("application", "namespace", "policies")
 INDEX = "projects/kustomization.yaml"
@@ -147,7 +147,31 @@ def minimum_storage(profile):
     return 1, 10
 
 
-def add_storage(outputs, project, profile):
+PORTAL_CONFIG = f"{OVERLAY}/kustomization.yaml"
+WORKSPACE_CONFIG = f"{OVERLAY}/workspace/kustomization.yaml"
+
+
+def workspace_bases(overlay, component):
+    if "workspace" not in yaml.safe_load(overlay or "{}").get("components", []):
+        return []
+    config = yaml.safe_load(component or "{}")
+    for entry in config.get("patches", []):
+        patch = yaml.safe_load(entry["patch"])
+        if isinstance(patch, dict) and patch.get("metadata", {}).get("name") == "portal-backend":
+            containers = patch["spec"]["template"]["spec"]["containers"]
+            env = {e["name"]: e["value"] for c in containers if c["name"] == "api" for e in c["env"]}
+            if env.get("PORTAL_WORKSPACE_ENABLED") != "true":
+                break
+            bases = ["../../base/workspace"]
+            if "PORTAL_WORKSPACE_PULL_SECRET" in env:
+                if env["PORTAL_WORKSPACE_PULL_SECRET"] != "workspace-pull":
+                    raise ValueError("Expected the managed workspace-pull Secret")
+                bases.append("../../base/workspace-pull")
+            return bases
+    raise ValueError("Regenerate the Portal workspace component")
+
+
+def add_storage(outputs, project, profile, bases):
     key = project["id"]
     targets = paths(key)
     objects = list(storage_objects(key, profile))
@@ -159,7 +183,24 @@ def add_storage(outputs, project, profile):
         outputs[path] = yaml.safe_dump_all([o for o in objects if o["kind"] == kind], sort_keys=False)
         original = outputs[targets[target]]
         outputs[targets[target]] = original.replace("patches:", f"  - {part}.yaml\npatches:", 1)
+    if bases:
+        path = targets["policies"]
+        outputs[path] = outputs[path].replace(
+            "  - claims.yaml", "  - claims.yaml" + "".join("\n  - " + base for base in bases), 1
+        )
     scope, app = yaml.safe_load_all(outputs[targets["application"]])
+    if "../../base/workspace-pull" in bases:
+        scope["spec"]["namespaceResourceWhitelist"].append({"group": "", "kind": "Secret"})
+        app["spec"]["ignoreDifferences"] = [
+            {
+                "group": "",
+                "kind": "Secret",
+                "name": "workspace-pull",
+                "namespace": development_namespace(key),
+                "jsonPointers": ["/data"],
+            }
+        ]
+        app["spec"]["syncPolicy"]["syncOptions"] = ["RespectIgnoreDifferences=true"]
     scope["spec"]["namespaceResourceWhitelist"].append({"group": "", "kind": "PersistentVolumeClaim"})
     outputs[targets["application"]] = yaml.safe_dump_all([scope, app], sort_keys=False)
 
@@ -197,7 +238,7 @@ def manifests(project, templates, phase=None):
     if not phase and quota and (quota["claims"] < claims or quota["requestsGi"] < size):
         raise ValueError(f"Set storageQuota claims >= {claims}, requestsGi >= {size}")
     if templates.get("storage"):
-        add_storage(outputs, project, templates["storage"])
+        add_storage(outputs, project, templates["storage"], templates.get("workspace", []))
     return outputs
 
 

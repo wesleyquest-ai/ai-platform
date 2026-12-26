@@ -11,10 +11,8 @@ from .integrations import kubernetes
 class Settings(BaseSettings, OIDCSettings):
     model_config = SettingsConfigDict(env_file=".env", env_prefix="PORTAL_")
     service_urls: dict[str, HttpUrl] = {}
-    workspace_pull_secret: str | None = Field(
-        None, max_length=63, pattern=r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$"
-    )
-    workspace_projects: set[str] = set()
+    workspace_pull_secret: Literal["workspace-pull"] | None = None
+    workspace_enabled: bool = False
     workspace_images: dict[str, str] = {}
     workspace_domain: str | None = Field(None, pattern=r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
 
@@ -22,7 +20,7 @@ class Settings(BaseSettings, OIDCSettings):
     def workspace_config(self):
         import re
 
-        if self.workspace_projects and (
+        if self.workspace_enabled and (
             not self.workspace_images
             or not self.workspace_domain
             or not self.session_redis_url

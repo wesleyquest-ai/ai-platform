@@ -62,7 +62,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     cleanup = asyncio.gather(
                         deletions.worker(auth.memberships, settings),
                         changes.worker(auth.memberships, settings),
-                        *([workspace_service.worker(ctx)] if settings.workspace_projects else []),
+                        *([workspace_service.worker(ctx)] if settings.workspace_enabled else []),
                     )
             elif auth.issuer and settings.projects_file:
                 raise RuntimeError("PORTAL_DATABASE_URL is required for an authenticated project catalog.")

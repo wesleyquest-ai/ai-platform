@@ -562,7 +562,7 @@ def test_project_workspace_access(tmp_path, monkeypatch):
     app = configured_app(
         projects_file=path,
         kubernetes_mode="in-cluster",
-        workspace_projects={"project-a"},
+        workspace_enabled=True,
         workspace_images={"python": "example.test/image@sha256:" + "a" * 64},
         workspace_domain="ws.example.test",
         session_redis_url="redis://localhost",

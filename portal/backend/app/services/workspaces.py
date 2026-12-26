@@ -46,12 +46,23 @@ async def reconcile(ctx, project):
             await run_in_threadpool(stop, ctx, project, name, owner)
 
 
+def sync_pull(ctx, project):
+    with connect(ctx, project, "") as ws:
+        ws.ensure_pull_secret()
+
+
 async def worker(ctx):
     while True:
-        for project in ctx.settings.workspace_projects:
+        try:
+            projects = ctx.definitions()
+        except Exception as exc:
+            logger.warning("Workspace catalog unavailable (%s)", type(exc).__name__)
+            projects = {}
+        for project in projects:
             try:
-                if project in ctx.definitions():
-                    await reconcile(ctx, project)
+                await reconcile(ctx, project)
+                if ctx.settings.workspace_pull_secret:
+                    await run_in_threadpool(sync_pull, ctx, project)
             except Exception as exc:
                 logger.warning("Workspace reconciliation for %s failed (%s)", project, type(exc).__name__)
         await asyncio.sleep(30)
