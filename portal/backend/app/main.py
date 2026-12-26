@@ -19,6 +19,7 @@ from .api import (
     preferences,
     projects,
     promotions,
+    registries,
     releases,
     service_access,
     service_operations,
@@ -63,6 +64,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         infrastructure_api,
         projects,
         promotions,
+        registries,
         releases,
         service_settings,
         service_operations,
@@ -104,6 +106,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request, error):
+        if "/admin/registries" in request.url.path:
+            return JSONResponse({"detail": "Check registry fields and credentials."}, status_code=422)
         if request.method == "POST" and any(p in request.url.path for p in ("/services/", "/promotions/")):
             return JSONResponse(
                 {"detail": "Check service fields and variable names. Use Secrets for credentials."},

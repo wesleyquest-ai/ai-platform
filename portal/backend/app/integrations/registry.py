@@ -15,6 +15,8 @@ from kubernetes.client.exceptions import ApiException
 from .gitops import github_tls
 from .kubernetes import _TIMEOUT, _core_api
 
+TOKEN_URL = "platform.ai-platform.io/registry-token-url"
+PROFILE = "platform.ai-platform.io/registry-profile"
 TAG = r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}"
 REPOSITORY = r"[a-z0-9][a-z0-9.-]*(?::[0-9]{1,5})?(?:/[a-z0-9]+(?:[._-]+[a-z0-9]+)*)+"
 ACCEPT = ", ".join(
@@ -41,14 +43,22 @@ def credentials(settings, ns, repo):
         auth = config["auths"][repo.split("/")[0]]["auth"]
         if b":" not in base64.b64decode(auth, validate=True):
             raise ValueError
-        return auth
+        notes = secret.metadata.annotations or {}
+        managed = notes.get(PROFILE) and notes.get("platform.ai-platform.io/registry-mode") == "auto"
+        return auth, notes.get(TOKEN_URL, "") if managed else ""
     except (KeyError, ValueError, TypeError, ApiException) as exc:
         raise HTTPException(503, MISSING) from exc
 
 
 @asynccontextmanager
 async def connection(settings, ns, repo):
-    auth = await asyncio.to_thread(credentials, settings, ns, repo)
+    auth, token_url = await asyncio.to_thread(credentials, settings, ns, repo)
+    async with client_for(repo, auth, token_url) as client:
+        yield client
+
+
+@asynccontextmanager
+async def client_for(repo, auth, token_url=""):
     host, name = repo.split("/", 1)
     async with httpx.AsyncClient(
         base_url=f"https://{host}/v2/{name}/", timeout=8, verify=github_tls(), trust_env=False
@@ -68,7 +78,10 @@ async def connection(settings, ns, repo):
                 if (
                     scheme.lower() != "bearer"
                     or url.scheme != "https"
-                    or url.netloc != host
+                    or (realm != token_url if token_url else url.netloc != host)
+                    or url.username is not None
+                    or not realm.isascii()
+                    or any(ord(c) < 33 or c == chr(92) for c in realm)
                     or url.query
                     or url.fragment
                 ):

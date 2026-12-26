@@ -34,7 +34,7 @@ def test_registry_scope(monkeypatch):
     )
     monkeypatch.setattr(registry, "_core_api", lambda *_: nullcontext(api))
     s = NS(kubernetes_mode="demo", kubeconfig=None)
-    assert registry.credentials(s, "project-lab-dev", REPO) == "dTpw"
+    assert registry.credentials(s, "project-lab-dev", REPO) == ("dTpw", "")
     for bad in (
         "registry.test/lab2/a",
         "registry.test/lab/../other",
@@ -66,7 +66,7 @@ def test_tags_and_confirmation(monkeypatch):
         return httpx.Response(200, json={"tags": ["v1", "stable"]})
 
     old = httpx.AsyncClient
-    monkeypatch.setattr(registry, "credentials", lambda *_: "dTpw")
+    monkeypatch.setattr(registry, "credentials", lambda *_: ("dTpw", ""))
     monkeypatch.setattr(
         httpx, "AsyncClient", lambda **kw: old(transport=httpx.MockTransport(handler), **kw)
     )
@@ -213,3 +213,29 @@ def test_registration_conflicts(monkeypatch):
     submit("prod", SPEC.model_copy(update={"confirmation": "project-lab-demo-prod"}))
     assert len(git.write.call_args.args[1]) == 2
     assert git.write.await_count == 2
+
+
+def test_explicit_token_endpoint(monkeypatch):
+    url = "https://git.example.org/jwt/auth"
+
+    def handler(req):
+        if str(req.url).startswith(url + "?"):
+            assert req.headers["authorization"] == "Basic dTpw"
+            return httpx.Response(200, json={"token": "pull"})
+        assert req.url.host == "registry.test"
+        return httpx.Response(401, headers={"www-authenticate": f'Bearer realm="{url}"'})
+
+    old = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx, "AsyncClient", lambda **kw: old(transport=httpx.MockTransport(handler), **kw)
+    )
+
+    async def connect(realm):
+        async with registry.client_for(REPO, "dTpw", realm) as client:
+            assert client.headers["authorization"] == "Bearer pull"
+
+    run(connect, url)
+    for realm in ["", url + "/other"]:
+        with pytest.raises(HTTPException) as exc:
+            run(connect, realm)
+        assert exc.value.status_code == 502

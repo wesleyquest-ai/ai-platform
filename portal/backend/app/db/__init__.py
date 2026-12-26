@@ -91,6 +91,12 @@ class Memberships:
         if not projects:
             return
         async with nullcontext(connection) if connection else self.pool.connection() as conn:
+            await conn.execute(
+                """UPDATE portal_registries SET config=jsonb_set(config,'{projects}',
+                   (config->'projects') - %s::text[]), revision=revision+1
+                   WHERE issuer=%s AND (config->'projects') ?| %s::text[]""",
+                (sorted(projects), self.issuer, sorted(projects)),
+            )
             # Concurrent replicas only audit the rows they actually removed.
             await conn.execute(
                 """WITH removed AS (

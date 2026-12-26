@@ -94,3 +94,43 @@ def test_reject_invalid_rules(monkeypatch, tmp_path, rules):
     path.write_text(json.dumps({"auth": "dTpw", "scopes": rules}))
     with pytest.raises(ValueError):
         r.read_config()
+
+
+def test_profiles_and_production_override(monkeypatch, tmp_path):
+    monkeypatch.setattr(r, "CONFIG", tmp_path / "none")
+    api = Mock()
+    monkeypatch.setattr(r, "_core_api", lambda *_: nullcontext(api))
+    monkeypatch.setattr(r, "source", lambda api: {"one": "dTpw", "two": "dTpx"})
+    ctx = NS(
+        settings=NS(kubernetes_mode="in-cluster", kubeconfig=None),
+        definitions=lambda: {"project-a": NS(production=True)},
+    )
+    config = {
+        "profiles": {
+            "dev": {"host": "registry.example.org", "path": "team/{project}/", "ref": "one", "realm": ""},
+            "prod": {
+                "host": "prod.example.org",
+                "path": "team/",
+                "ref": "two",
+                "realm": "https://git.example.org/jwt/auth",
+            },
+        },
+        "default": "dev",
+        "projects": {"project-a": {"prod": "prod"}},
+    }
+    api.read_namespaced_secret.side_effect = lambda *args, **kw: secret()
+    r.sync(ctx, config)
+    dev, prod = api.patch_namespaced_secret.call_args_list
+    assert dev.args[2][1]["value"][r.SCOPE] == "registry.example.org/team/project-a/"
+    assert prod.args[2][1]["value"][r.TOKEN_URL] == "https://git.example.org/jwt/auth"
+    assert json.loads(base64.b64decode(prod.args[2][2]["value"][r.KEY]))["auths"] == {
+        "prod.example.org": {"auth": "dTpx"}
+    }
+    scopes = {"project-a": "legacy.test/image"}
+    assert r.selection(config, scopes, "project-a", "dev") == ("", "legacy.test/image")
+    assert r.selection(config, scopes, "project-a", "prod") == ("prod", "prod.example.org/team/")
+    config["projects"]["project-a"] = {"dev": "dev", "path": "team/project-a/demo"}
+    assert r.selection(config, scopes, "project-a", "prod") == (
+        "dev",
+        "registry.example.org/team/project-a/demo",
+    )

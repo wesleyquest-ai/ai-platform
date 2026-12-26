@@ -12,6 +12,7 @@ import { Favorite, usePreferences, useVisit, roleFor } from "./preferences"
 import { RecentOperations } from "../activity/recent-operations"
 import { SquareTerminal } from "lucide-react"
 import { ProjectSettings } from "./project-manager"
+import { ProjectRegistry } from "../registries/registries"
 import { Members } from "./members"
 import { sessionQuery } from "../auth/api"
 import { Navigate, Link, useLocation, useNavigate, useSearchParams } from "react-router"
@@ -71,7 +72,7 @@ export function LiveProjectDetail({ data, updated }: {
         {manager && <TabsTrigger value="members">Members</TabsTrigger>}
         {admin && <TabsTrigger value="settings">Settings</TabsTrigger>}
       </TabsList>
-      {admin && <TabsContent value="settings"><ProjectSettings id={data.id} /></TabsContent>}
+      {admin && <TabsContent value="settings"><ProjectRegistry key={data.id} project={data.id} /><ProjectSettings id={data.id} /></TabsContent>}
       {manager && <TabsContent value="members"><Members admin={!!admin} key={data.id} id={data.id} /></TabsContent>}
       <TabsContent value="overview" className="grid min-w-0 gap-4 @2xl/main:grid-cols-2">
         <Card className="min-w-0 gap-4 p-5 shadow-none @2xl/main:col-span-2">

@@ -1,4 +1,4 @@
-import { Activity, Rocket, FolderKanban, LayoutDashboard, Server, Terminal, type LucideIcon } from "lucide-react"
+import { Activity, Container, Rocket, FolderKanban, LayoutDashboard, Server, Terminal, type LucideIcon } from "lucide-react"
 import type { PortalUser } from "@/features/auth/api"
 
 type NavigationItem = {
@@ -15,6 +15,7 @@ export const navigation: NavigationItem[] = [
   { label: "Workspaces", href: "/workspaces", icon: Terminal },
   { label: "Deployments", href: "/deployments", icon: Rocket },
   { label: "Infrastructure", href: "/infrastructure", icon: Server, adminOnly: true, group: "Platform" },
+  { label: "Registries", href: "/registries", icon: Container, adminOnly: true },
   { label: "Activity", href: "/activity", icon: Activity, adminOnly: true },
 ]
 

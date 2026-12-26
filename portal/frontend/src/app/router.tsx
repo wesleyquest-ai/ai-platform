@@ -8,6 +8,7 @@ import { sessionQuery } from "@/features/auth/api"
 
 const Deployments = lazy(async () => ({ default: (await import("@/features/deployments/deployments")).Deployments }))
 const Activity = lazy(async () => ({ default: (await import("@/features/activity/activity")).Activity }))
+const Registries = lazy(async () => ({ default: (await import("@/features/registries/registries")).Registries }))
 const Infrastructure = lazy(async () => ({ default: (await import("@/features/infrastructure/infrastructure")).Infrastructure }))
 const Overview = lazy(async () => ({ default: (await import("@/features/overview/overview")).Overview }))
 const CreateProject = lazy(async () => ({ default: (await import("@/features/projects/project-manager")).CreateProject }))
@@ -44,6 +45,7 @@ export const router = createBrowserRouter([{
       { path: ":projectId/members", element: <ProjectDetail /> },
     ] },
     { path: "workspaces", element: <Workspaces /> },
+    { path: "registries", element: <PlatformPage><Registries /></PlatformPage> },
     { path: "infrastructure", element: <PlatformPage><Infrastructure /></PlatformPage> },
     { path: "infrastructure/nodes", element: <PlatformPage><Infrastructure /></PlatformPage> },
     { path: "infrastructure/services", element: <PlatformPage><Infrastructure /></PlatformPage> },
