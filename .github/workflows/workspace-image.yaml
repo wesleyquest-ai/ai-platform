@@ -47,6 +47,8 @@ jobs:
               test "$(getent passwd 1000 | cut -d: -f6)" = "$HOME"
               python3 -c "import ssl, sqlite3, ctypes, venv"
               git --version
+              uv --version
+              uv venv --offline --no-python-downloads --python /usr/local/bin/python /tmp/check-venv
               code-server --auth none --bind-addr 127.0.0.1:8080 --disable-telemetry \
                 --disable-update-check /home/workspace &
               curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/healthz
