@@ -1,0 +1,99 @@
+import { useState } from "react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { apiQuery } from "@/lib/api"
+import { ErrorState, LoadingState } from "@/components/common/feedback"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import type { Release } from "./deployments"
+
+type Resources = {cpu:number; memory:number; replicas:number}
+type Plan = {head:string; uid:string; prune:boolean; resources:Resources}
+type Action = "configure" | "delete"
+
+const fields = [
+  ["cpu","CPU per pod (m)",1,100000],
+  ["memory","Memory per pod (MiB)",16,1048576],
+  ["replicas","Replicas",1,100],
+] as const
+
+export function ServiceSettings({row}:{row:Release}) {
+  const path = "/projects/"+row.project+"/services/"+row.environment+"/"+row.service+"/settings"
+  const query = useQuery({...apiQuery<Plan>(path),staleTime:0,retry:false,refetchOnWindowFocus:false})
+  if(query.isPending || query.isFetching) return <LoadingState/>
+  if(query.isError) return <ErrorState error={query.error} retry={()=>void query.refetch()}/>
+  return <Editor key={query.data.head} row={row} plan={query.data} path={path} refresh={()=>void query.refetch()}/>
+}
+
+function Editor({row,plan,path,refresh}:{row:Release;plan:Plan;path:string;refresh:()=>void}) {
+  const client=useQueryClient()
+  const [draft,setDraft]=useState(plan.resources)
+  const [action,setAction]=useState<Action>()
+  const [confirmation,setConfirmation]=useState("")
+  const deleting=action==="delete"
+  const prod=row.environment==="prod"
+  const changed=fields.some(([key])=>draft[key]!==plan.resources[key])
+  const save=useMutation({
+    retry:false,
+    mutationFn:async()=>{
+      const response=await fetch("/api/v1"+path,{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({action,head:plan.head,uid:plan.uid,confirmation,resources:deleting?null:draft}),
+      })
+      const result=await response.json()
+      if(!response.ok)throw new Error(typeof result.detail==="string"?result.detail:"Check GitOps before retrying.")
+      return result as {revision:string;submitted:boolean}
+    },
+    onSuccess:()=>{
+      void client.invalidateQueries({predicate:q=>String(q.queryKey[0]).startsWith("/deployments")})
+      void client.invalidateQueries({queryKey:["/projects/"+row.project+"/releases/"+row.environment+"/"+row.service]})
+    },
+  })
+  if(save.data)return <div role="status" className="space-y-3 rounded-md border p-4">
+    <p>GitOps {save.data.revision.slice(0,8)}</p>
+    <p>{deleting?"Deletion submitted. Argo CD will remove this deployment and service.":
+      save.data.submitted?"Settings submitted. Check Overview for rollout status.":"Commit saved. Check Argo CD and use Deploy to retry sync."}</p>
+  </div>
+  if(action)return <div className="space-y-4">
+    <h3 className="font-semibold">{deleting?"Delete service":"Review settings"} · {row.namespace}</h3>
+    {deleting?<div className="space-y-3 rounded-md border border-destructive p-4">
+      <p>This removes the Argo CD application, Deployment, Pods and Service in {row.namespace}. Other environments and registry images are kept.</p>
+      <label className="block">Type <strong>{row.application}</strong> to confirm
+        <Input className="mt-2" autoComplete="off" value={confirmation} onChange={e=>setConfirmation(e.target.value)}/>
+      </label>
+    </div>:<>
+      {fields.map(([key,label])=><div key={key} className="flex justify-between border-b pb-2">
+        <span>{label}</span><span>{plan.resources[key]} → {draft[key]}</span>
+      </div>)}
+      <p>Requests and limits will match. Changing CPU or memory restarts pods. A single replica may cause downtime.</p>
+      {prod && <label className="flex items-start gap-2 rounded-md border border-amber-500 p-3">
+        <input type="checkbox" className="mt-1" checked={confirmation===row.application}
+          onChange={e=>setConfirmation(e.target.checked?row.application:"")}/>
+        Apply to production · {row.application}
+      </label>}
+    </>}
+    {save.error && <p role="alert" className="text-destructive">{save.error.message}</p>}
+    <div className="flex gap-2">
+      <Button variant="outline" disabled={save.isPending} onClick={()=>{setAction(undefined);setConfirmation("");if(save.isError)refresh()}}>Back</Button>
+      <Button variant={deleting?"destructive":"default"}
+        disabled={save.isPending || save.isError || ((deleting || prod) && confirmation!==row.application)}
+        onClick={()=>save.mutate()}>{save.isPending?"Submitting…":deleting?"Confirm deletion":"Apply settings"}</Button>
+    </div>
+  </div>
+  return <div className="space-y-6">
+    <form className="space-y-3" onSubmit={e=>{e.preventDefault();setAction("configure")}}>
+      <h3 className="font-semibold">Resources and replicas</h3>
+      {fields.map(([key,label,min,max])=><label key={key} className="flex items-center justify-between gap-3">{label}
+        <Input className="w-32" type="number" min={min} max={max} required value={draft[key]||""}
+          onChange={e=>setDraft({...draft,[key]:Number(e.target.value)})}/>
+      </label>)}
+      <p className="text-muted-foreground">Total · {draft.replicas*draft.cpu}m CPU · {draft.replicas*draft.memory} MiB</p>
+      <Button disabled={!changed || row.sync!=="Synced" || row.health!=="Healthy"}>Review settings</Button>
+    </form>
+    <div className="space-y-3 border-t pt-4">
+      <h3 className="font-semibold">Danger zone</h3>
+      <p>Remove {row.service} from {row.namespace}.</p>
+      {!plan.prune && <p>Ask an administrator to check onprem-services sync and pruning.</p>}
+      <Button variant="destructive" disabled={!plan.prune} onClick={()=>setAction("delete")}>Delete service</Button>
+    </div>
+  </div>
+}

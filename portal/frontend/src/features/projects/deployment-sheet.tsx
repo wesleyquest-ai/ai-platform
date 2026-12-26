@@ -1,4 +1,5 @@
 import { sessionQuery } from "../auth/api"
+import { ServiceSettings } from "./service-settings"
 import { ReleaseControls } from "./release-controls"
 import { useQuery } from "@tanstack/react-query"
 import { ErrorState, LoadingState } from "@/components/common/feedback"
@@ -9,6 +10,7 @@ import { apiQuery } from "@/lib/api"
 import type { Release } from "./deployments"
 
 type Detail = Release & {
+  managed?: boolean
   source_repository?: string
   started?: string
   finished?: string
@@ -38,6 +40,7 @@ export function DeploymentSheet({ release, close }: { release: Release; close: (
   const params = new URLSearchParams({ project: release.project, application: release.application })
   const query = useQuery({ ...apiQuery<Detail[]>("/deployments?" + params), refetchInterval: refreshInterval })
   const row = query.data?.find(r => r.application === release.application)
+  const manage = row?.managed && (user?.admin || role==="owner")
   const live = row?.rollout
   const problems = live?.pods.filter(p => !p.is_ready && p.reason) ?? []
   return <Sheet open onOpenChange={open => { if (!open) close() }}>
@@ -46,10 +49,10 @@ export function DeploymentSheet({ release, close }: { release: Release; close: (
       <SheetDescription>{release.namespace} · {release.application}</SheetDescription>
       {query.isPending ? <LoadingState/> : query.isError ?
         <ErrorState error={query.error} retry={()=>void query.refetch()}/> :
-        !row ? <p>Deployment unavailable.</p> :
+        !row ? <p>This service is no longer listed. Refresh deployments to check the current state.</p> :
         <Tabs defaultValue="Overview" className="min-h-0 flex-1">
           <TabsList variant="line" aria-label="Deployment views" className="w-full shrink-0 justify-start overflow-x-auto border-b">
-            {["Overview","Events","Resources","Details",...(permitted?["Deploy"]:[])].map(tab =>
+            {["Overview","Events","Resources","Details",...(permitted?["Deploy"]:[]),...(manage?["Settings"]:[])].map(tab =>
               <TabsTrigger key={tab} value={tab} className="px-1 text-xs sm:text-sm">{tab}</TabsTrigger>)}
           </TabsList>
           <TabsContent value="Overview" className={content}>
@@ -86,6 +89,7 @@ export function DeploymentSheet({ release, close }: { release: Release; close: (
               {p.reason && <p className="text-destructive">{p.reason}</p>}
             </div>)}
           </TabsContent>
+          {manage && <TabsContent value="Settings" className={content}><ServiceSettings row={row}/></TabsContent>}
           {permitted && <TabsContent value="Deploy" className={content}><ReleaseControls row={row}/></TabsContent>}
           <TabsContent value="Details" className={content}>
             {row.source_repository && <p>Source repository · <code>{row.source_repository}</code></p>}

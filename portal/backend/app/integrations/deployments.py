@@ -64,6 +64,7 @@ def service(app, allowed, repository):
         "service": name,
         "namespace": ns,
         "application": meta["name"],
+        "managed": (meta.get("annotations") or {}).get(PREFIX + "registered-by") == "portal",
         "source_repository": (meta.get("annotations") or {}).get(PREFIX + "source"),
         "sync": sync.get("status", "Unknown"),
         "health": (status.get("health") or {}).get("status", "Unknown"),

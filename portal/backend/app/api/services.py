@@ -21,7 +21,14 @@ MANAGED = "clusters/onprem/services/managed"
 Environment = Literal["dev", "prod"]
 
 
-class Service(BaseModel):
+class Resources(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    cpu: int = Field(ge=1, le=100000, strict=True)
+    memory: int = Field(ge=16, le=1048576, strict=True)
+    replicas: int = Field(ge=1, le=100, strict=True)
+
+
+class Service(Resources):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(pattern=r"^[a-z](?:[a-z0-9-]*[a-z0-9])?$", max_length=48)
     repository: str = Field(pattern=f"^{registry.REPOSITORY}$", max_length=255)
@@ -29,9 +36,6 @@ class Service(BaseModel):
     digest: str = Field(pattern=f"^{releases.DIGEST}$")
     tag: str | None = Field(default=None, pattern=f"^{registry.TAG}$")
     port: int = Field(ge=1024, le=65535, strict=True)
-    cpu: int = Field(ge=1, le=100000, strict=True)
-    memory: int = Field(ge=16, le=1048576, strict=True)
-    replicas: int = Field(ge=1, le=100, strict=True)
     confirmation: str = ""
 
     @field_validator("source")
@@ -44,16 +48,32 @@ class Service(BaseModel):
         return value
 
 
-def capacity(quota, spec):
+def allocation(spec):
     requests = {"cpu": f"{spec.cpu}m", "memory": f"{spec.memory}Mi"}
     needed = {"pods": "1", **{f"{k}.{r}": v for k in ("requests", "limits") for r, v in requests.items()}}
-    for key, value in needed.items():
+    return {key: spec.replicas * parse_quantity(value) for key, value in needed.items()}
+
+
+def capacity(quota, spec, previous=None):
+    before = allocation(previous) if previous else {}
+    for key, value in allocation(spec).items():
         if not quota or key not in (quota.hard or {}) or key not in (quota.used or {}):
             raise HTTPException(409, "Wait for project quota status.")
-        if parse_quantity(quota.used[key]) + spec.replicas * parse_quantity(value) > parse_quantity(
+        if parse_quantity(quota.used[key]) + max(0, value - before.get(key, 0)) > parse_quantity(
             quota.hard[key]
         ):
             raise HTTPException(409, f"Insufficient quota for {key}.")
+
+
+def current_quota(api, ns):
+    return next(
+        (
+            item.status
+            for item in _pages(api.list_namespaced_resource_quota, ns)
+            if item.metadata.name == "project-capacity"
+        ),
+        None,
+    )
 
 
 def check_cluster(settings, ns, app, spec):
@@ -95,14 +115,7 @@ def check_cluster(settings, ns, app, spec):
         for listing in (apps.list_namespaced_deployment, api.list_namespaced_service):
             if any(item.metadata.name == spec.name for item in _pages(listing, ns)):
                 raise HTTPException(409, "Service or deployment name already in use.")
-        quota = next(
-            (
-                item.status
-                for item in _pages(api.list_namespaced_resource_quota, ns)
-                if item.metadata.name == "project-capacity"
-            ),
-            None,
-        )
+        quota = current_quota(api, ns)
         capacity(quota, spec)
         return bool(scope)
 
