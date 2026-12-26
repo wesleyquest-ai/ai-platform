@@ -1,3 +1,4 @@
+import { PodLogs } from "./pod-logs"
 import { Link } from "react-router"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -13,7 +14,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from "@/components/ui/input"
 
 type Workspace = {
-  pods?: null | {node_name:string|null;phase:string;reason:string|null}[]
+  pods?: null | {name?: string;node_name:string|null;phase:string;reason:string|null}[]
   id: string; name: string; state: string; image: string
   cpu: number; memory: number; gpu: number; home: number
 }
@@ -98,9 +99,10 @@ export function Workspaces({project,inventory,refresh,compact=false,filtered=fal
           <div className="flex items-center gap-2 text-sm font-semibold">{w.name}<StatusBadge status={w.state}/></div>
           <p className="text-xs text-muted-foreground">{w.image} · {cpuLabel(w.cpu/1000)} · {memoryLabel(w.memory*2**20)} · {w.gpu} GPU · {w.home>=1024?w.home/1024+" TiB":w.home+" GiB"} home</p>
           {w.pods===null && <p className="text-xs text-muted-foreground">Pod placement unavailable</p>}
-          {w.pods?.map((pod,i)=><p key={i} className="text-xs">
+          {w.pods?.map((pod,i)=><div key={i} className="flex flex-wrap items-center gap-2 text-xs">
             {pod.node_name ?? "Unassigned"} · {pod.phase} {pod.reason && "· "+pod.reason}
-          </p>)}
+            {!compact && pod.name && <PodLogs project={project} pod={pod.name}/>}
+          </div>)}
           {w.state==="Starting" && <Link className="text-xs underline" to={"/projects/"+project+"/resources?section=events"}>Check project events</Link>}
         </div>
         {running && <Button size="sm" disabled={change.isPending} onClick={()=>act("access/open")}>Open IDE <ExternalLink/></Button>}

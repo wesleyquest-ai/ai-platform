@@ -9,6 +9,36 @@ const series = [
   { key: "memory", title: "Memory", format: memoryLabel },
 ] as const
 
+function Coverage({
+  points,
+  field,
+  weekly,
+}: {
+  points: UsagePoint[]
+  field: "cpu" | "memory"
+  weekly: boolean
+}) {
+  const samples = points.filter((p) => p[field] != null)
+  if (!samples.length) return null
+  const date = new Intl.DateTimeFormat("en-GB", {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  })
+  const first = date.format(samples[0].time * 1000)
+  const last = date.format(samples[samples.length - 1].time * 1000)
+  const missing = points.length - samples.length
+  return (
+    <p className="mb-2 text-xs text-muted-foreground">
+      {first} – {last} · {samples.length}/{points.length} {weekly ? "hourly samples" : "samples"}
+      {missing > 0 && (
+        <span className="font-medium text-amber-700 dark:text-amber-400"> · {missing} missing</span>
+      )}
+    </p>
+  )
+}
+
 export function UsageCharts({ points, range }: { points: UsagePoint[]; range: string }) {
   const uid = useId()
   const clock = new Intl.DateTimeFormat(
@@ -30,8 +60,9 @@ export function UsageCharts({ points, range }: { points: UsagePoint[]; range: st
               {key === "cpu" ? "5 min average" : "Working set"}
             </span>
           </h3>
+          <Coverage points={points} field={key} weekly={range === "7d"} />
           {!points.some((p) => p[key] != null) ? (
-            <EmptyState message="No samples in this period." />
+            <EmptyState message="No measurements for this period. Check workload activity and metrics collection." />
           ) : (
             <ResponsiveContainer width="100%" height={174}>
               <AreaChart data={points} margin={{ right: 16, top: 6 }}>
@@ -46,7 +77,10 @@ export function UsageCharts({ points, range }: { points: UsagePoint[]; range: st
                   dataKey="time"
                   axisLine={false}
                   tickLine={false}
-                  minTickGap={35}
+                  ticks={
+                    range === "7d" ? points.filter((_, i) => i % 24 === 0).map((p) => p.time) : undefined
+                  }
+                  minTickGap={20}
                   fontSize={11}
                   tickFormatter={(t) => clock.format(new Date(t * 1000))}
                 />
@@ -69,7 +103,13 @@ export function UsageCharts({ points, range }: { points: UsagePoint[]; range: st
                   name={title}
                   stroke={`var(--chart-${key})`}
                   strokeWidth={2}
-                  dot={{ r: 1.2, fill: `var(--chart-${key})` }}
+                  dot={({ cx, cy, index, payload }) =>
+                    payload[key] == null ? (
+                      <g key={index} />
+                    ) : (
+                      <circle key={index} cx={cx} cy={cy} r={1.2} fill={`var(--chart-${key})`} />
+                    )
+                  }
                   activeDot={{ r: 4 }}
                   isAnimationActive={false}
                   connectNulls={false}

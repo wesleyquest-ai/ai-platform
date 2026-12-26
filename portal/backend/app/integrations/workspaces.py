@@ -236,7 +236,9 @@ def placements(core, namespace, selector):
         status = _pod(pod)
         if status.phase in ("Succeeded", "Failed"):
             continue
-        result.setdefault(instance, []).append(status.model_dump(include={"node_name", "phase", "reason"}))
+        result.setdefault(instance, []).append(
+            status.model_dump(include={"name", "node_name", "phase", "reason"})
+        )
     return result
 
 

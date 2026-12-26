@@ -474,5 +474,5 @@ def test_workspace_placement_is_scoped_and_preserves_pending_reason():
     ]
     result = w.placements(core, PROJECT, selector)
     assert core.list_namespaced_pod.call_args.kwargs["label_selector"] == selector
-    assert result["a"] == [{"node_name": "node-2", "phase": "Running", "reason": None}]
+    assert result["a"] == [{"name": "a-1", "node_name": "node-2", "phase": "Running", "reason": None}]
     assert result["b"][0]["reason"] == "Unschedulable"

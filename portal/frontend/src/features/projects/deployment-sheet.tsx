@@ -1,4 +1,5 @@
 import { modeName } from "./service-exposure"
+import { PodLogs } from "./pod-logs"
 import { CopyButton } from "@/components/operations/copy-button"
 import { sessionQuery } from "../auth/api"
 import { ServiceSettings } from "./service-settings"
@@ -124,6 +125,7 @@ export function DeploymentSheet({ release, close }: { release: Release; close: (
             {!live?.pods.length && <p>No matching Pods reported.</p>}
             {live?.pods.map(p=><div key={p.name} className="border-b pb-2">
               <code>{p.name}</code>
+              <PodLogs project={release.project} pod={p.name} production={release.environment==="prod"}/>
               <p>{p.phase} · {p.is_ready?"Ready":"Not ready"} · Restarts {p.restarts}</p>
               {p.reason && <p className="text-destructive">{p.reason}</p>}
             </div>)}

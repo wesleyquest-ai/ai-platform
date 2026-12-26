@@ -2,14 +2,14 @@ import logging
 from typing import Annotated, Literal
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Path, Response
 from kubernetes.client.exceptions import ApiException
 from kubernetes.config import ConfigException
 from urllib3.exceptions import HTTPError
 
 from .. import demo, project_renderer
 from ..auth import Principal
-from ..integrations import deployments, kubernetes, prometheus
+from ..integrations import deployments, kubernetes, pod_logs, prometheus, workspaces
 from ..schemas import (
     KubernetesProjectDetail,
     KubernetesProjects,
@@ -170,6 +170,28 @@ def router(ctx: Context) -> APIRouter:
         return project_renderer.development_namespace(project_id) if settings.projects_file else project_id
 
     LiveProject = Annotated[str, Depends(readable_project)]
+
+    @api.get("/projects/{project_id}/pods/{pod}/logs")
+    def logs(
+        project_id: str,
+        pod: Annotated[str, Path(pattern=r"^[a-z0-9][a-z0-9.-]{0,252}$")],
+        user: Viewer,
+        response: Response,
+        environment: Literal["dev", "prod"] = "dev",
+        container: str | None = None,
+        previous: bool = False,
+    ):
+        if user is None:
+            raise HTTPException(401, "Sign in to read logs.")
+        role = user.roles.get(project_id)
+        if not (user.admin or role == "owner" or (role == "developer" and environment == "dev")):
+            raise HTTPException(403, "Log access is restricted for this environment.")
+        namespace = readable_project(project_id, user, environment)
+        owner = None
+        if environment == "dev" and role in ("developer", "owner") and settings.workspace_enabled:
+            owner = workspaces.identity(ctx.auth.issuer, user.id)
+        response.headers["Cache-Control"] = "private, no-store"
+        return pod_logs.snapshot(settings, namespace, pod, container, previous, owner)
 
     @api.get("/projects/{project_id}/production")
     def production(project_id: str, user: Viewer):
