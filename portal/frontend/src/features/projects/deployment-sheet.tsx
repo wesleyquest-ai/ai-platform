@@ -1,3 +1,5 @@
+import { sessionQuery } from "../auth/api"
+import { ReleaseControls } from "./release-controls"
 import { useQuery } from "@tanstack/react-query"
 import { ErrorState, LoadingState } from "@/components/common/feedback"
 import { runningRefreshMs } from "@/components/operations/api"
@@ -29,6 +31,9 @@ const date = (value?: string | null) => value ? new Date(value).toLocaleString()
 const content = "space-y-3 overflow-y-auto py-4 text-sm [overflow-wrap:anywhere]"
 
 export function DeploymentSheet({ release, close }: { release: Release; close: () => void }) {
+  const user = useQuery(sessionQuery).data?.user
+  const role = user?.roles?.[release.project]
+  const permitted = user?.admin || role==="owner" || (role==="developer" && release.environment==="dev")
   const params = new URLSearchParams({ project: release.project, application: release.application })
   const query = useQuery({ ...apiQuery<Detail[]>("/deployments?" + params), refetchInterval: refreshInterval })
   const row = query.data?.find(r => r.application === release.application)
@@ -42,8 +47,8 @@ export function DeploymentSheet({ release, close }: { release: Release; close: (
         <ErrorState error={query.error} retry={()=>void query.refetch()}/> :
         !row ? <p>Deployment unavailable.</p> :
         <Tabs defaultValue="Overview" className="min-h-0 flex-1">
-          <TabsList variant="line" aria-label="Deployment views" className="w-full shrink-0 border-b">
-            {["Overview","Events","Resources","Details"].map(tab =>
+          <TabsList variant="line" aria-label="Deployment views" className="w-full shrink-0 justify-start overflow-x-auto border-b">
+            {["Overview","Events","Resources","Details",...(permitted?["Deploy"]:[])].map(tab =>
               <TabsTrigger key={tab} value={tab} className="px-1 text-xs sm:text-sm">{tab}</TabsTrigger>)}
           </TabsList>
           <TabsContent value="Overview" className={content}>
@@ -80,6 +85,7 @@ export function DeploymentSheet({ release, close }: { release: Release; close: (
               {p.reason && <p className="text-destructive">{p.reason}</p>}
             </div>)}
           </TabsContent>
+          {permitted && <TabsContent value="Deploy" className={content}><ReleaseControls row={row}/></TabsContent>}
           <TabsContent value="Details" className={content}>
             <p>Compared GitOps revision · <code>{row.revision ?? "—"}</code></p>
             <h3 className="font-medium">Container images</h3>

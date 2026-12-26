@@ -78,6 +78,8 @@ class Settings(BaseSettings, OIDCSettings):
 
     database_url: SecretStr | None = None
     gitops_write_token: SecretStr | None = None
+    argocd_url: HttpUrl | None = None
+    argocd_token: SecretStr | None = None
     kubernetes_namespaces: set[str] = set()
     grafana_namespace_dashboard: HttpUrl | None = None
 

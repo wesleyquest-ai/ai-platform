@@ -8,7 +8,17 @@ from fastapi.responses import JSONResponse
 from psycopg_pool import PoolTimeout
 from redis.exceptions import RedisError
 
-from .api import administration, editor, members, operations, overview, preferences, projects, workspaces
+from .api import (
+    administration,
+    editor,
+    members,
+    operations,
+    overview,
+    preferences,
+    projects,
+    releases,
+    workspaces,
+)
 from .api import infrastructure as infrastructure_api
 from .api.dependencies import Context
 from .auth import Authentication
@@ -44,6 +54,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         overview,
         infrastructure_api,
         projects,
+        releases,
         administration,
         members,
         operations,
