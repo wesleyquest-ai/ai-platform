@@ -2,7 +2,7 @@ import { EnvironmentTable, EnvironmentValue, Comparison, envs } from "@/componen
 import { ArrowUpRight, Box, ChevronRight } from "lucide-react"
 import { RelativeTime } from "@/components/common/refresh"
 import { Pin } from "@/components/common/pin"
-import { usePins } from "@/hooks/use-preference"
+import type { usePins } from "@/hooks/use-preference"
 import { Link } from "react-router"
 
 import { Button } from "@/components/ui/button"
@@ -102,6 +102,7 @@ function RowAction({ group, visible, select }: { group: Group; visible: Group; s
 }
 
 export function ServiceTable({
+  bookmarks,
   rows,
   sort,
   all,
@@ -109,6 +110,7 @@ export function ServiceTable({
   project,
   environment,
 }: {
+  bookmarks:ReturnType<typeof usePins>
   sort: string
   rows: Release[]
   all: Release[]
@@ -116,7 +118,7 @@ export function ServiceTable({
   project?: string
   environment: string
 }) {
-  const { pins, toggle } = usePins("service-pins")
+  const { pins, toggle } = bookmarks
   const { groups, complete, sorted } = groupServices(rows, all, pins, sort)
   const columns = envs.filter((env) => !environment || env === environment)
   return (

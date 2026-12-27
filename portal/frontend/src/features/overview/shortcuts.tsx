@@ -6,7 +6,7 @@ import { ServiceIcon } from "../applications/service-icon"
 import { QueryFeedback } from "@/components/common/feedback"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { Link } from "react-router"
-import { History, Star } from "lucide-react"
+import { Star } from "lucide-react"
 import { Card, CardTitle } from "@/components/ui/card"
 import { StatusBadge } from "@/components/common/status-badge"
 import { infrastructureQuery } from "../infrastructure/api"
@@ -23,12 +23,12 @@ export function Shortcuts({ projects }: { projects: ProjectDirectory }) {
   const rows = !data
     ? []
     : projects.items
-        .filter((p) => data[p.id]?.favorite || data[p.id]?.visited_at)
+        .filter((p) => data[p.id]?.favorite)
         .sort(projectOrder(data))
         .slice(0, 4)
   if (!rows.length && !favorites.length) return null
   return (
-    <section aria-label="Favorites and recently visited" className="flex flex-wrap items-center gap-2">
+    <section aria-label="Favorites" className="flex flex-wrap items-center gap-2">
       <h2 className="mr-1 text-sm font-medium">Quick access</h2>
       {favorites.map((app) => (
         <Link
@@ -46,11 +46,7 @@ export function Shortcuts({ projects }: { projects: ProjectDirectory }) {
           to={"/projects/" + encodeURIComponent(p.id)}
           className="focus-ring flex max-w-full items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm hover:bg-muted"
         >
-          {data?.[p.id]?.favorite ? (
-            <Star size={15} className="shrink-0 fill-favorite text-favorite" aria-label="Favorite" />
-          ) : (
-            <History size={15} aria-label="Recently visited" />
-          )}
+          <Star size={15} className="shrink-0 fill-favorite text-favorite" aria-label="Favorite" />
           <span className="truncate">{p.name}</span>
         </Link>
       ))}

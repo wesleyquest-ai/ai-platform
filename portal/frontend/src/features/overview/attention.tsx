@@ -1,4 +1,4 @@
-import { usePipelineHealth } from "../pipelines/pipeline-api"
+import type { usePipelineHealth } from "../pipelines/pipeline-api"
 import { pipelineRows } from "../pipelines/pipeline-filters"
 import { activityQuery } from "@/components/operations/api"
 import { useDashboardQuery } from "@/lib/dashboard-query"
@@ -12,21 +12,21 @@ type Project = { id: string; name: string }
 type Reading = { usage: ComputeResources; limits: ComputeResources }
 
 export function OverviewAttention({
-  administrator,
+  administrator,pipelines,
   workspaceIssues,
   projects,
   problemCount,
   deployments,
   readings,
 }: {
-  administrator: boolean
+  administrator: boolean; pipelines:ReturnType<typeof usePipelineHealth>
   workspaceIssues: number
   projects: Project[]
   problemCount: number
   deployments?: Release[]
   readings?: Record<string, Reading>
 }) {
-  const pipelines = usePipelineHealth("", "", true, "overview")
+
   const failures = useDashboardQuery({
     ...activityQuery("resource=pipeline&hours=24&status=Failed"),
     retry: false,

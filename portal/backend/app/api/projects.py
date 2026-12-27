@@ -3,7 +3,7 @@ import logging
 from typing import Annotated, Literal
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Path, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from kubernetes.client.exceptions import ApiException
 from kubernetes.config import ConfigException
 from urllib3.exceptions import HTTPError
@@ -15,9 +15,11 @@ from ..schemas import (
     KubernetesProjectDetail,
     KubernetesProjects,
     ProjectDetail,
+    ProjectPage,
     Projects,
     ProjectUsage,
 )
+from ..services.directories import deployment_page, project_page
 from .dependencies import Context
 from .service_access import traffic
 
@@ -39,7 +41,19 @@ def router(ctx: Context) -> APIRouter:
             raise HTTPException(403, "You do not have access to this project.")
 
     @api.get("/deployments")
-    async def releases(user: Viewer, project: str | None = None, application: str | None = None):
+    async def releases(
+        user: Viewer,
+        project: str | None = None,
+        application: str | None = None,
+        page: int | None = Query(None, ge=1),
+        env: Literal["", "dev", "prod"] = "",
+        q: str = "",
+        status: Literal["", "Healthy", "Progressing", "attention"] = "",
+        sort: Literal["", "name", "recent"] = "",
+        pin: list[str] = Query(default=[]),
+        release: str = "",
+        scope: str = "",
+    ):
         if user is None:
             raise HTTPException(401, "Sign in to view deployments.")
         if project is not None:
@@ -61,12 +75,29 @@ def router(ctx: Context) -> APIRouter:
                     if row.get("external_url"):
                         row["traffic"] = await traffic(ctx.auth.redis, uid)
                 return rows
-            return await asyncio.to_thread(deployments.read, settings, allowed)
+            rows = await asyncio.to_thread(deployments.read, settings, allowed)
+            if page:
+                return deployment_page(rows, page, env, q, status, sort, pin, release, scope)
+            return rows
         except (ApiException, ConfigException, HTTPError, OSError) as exc:
             raise HTTPException(503, "Deployment data unavailable. Check portal-reader access.") from exc
 
     @api.get("/projects")
-    def projects(user: Viewer) -> Projects | KubernetesProjects:
+    def projects(
+        user: Viewer,
+        page: int | None = Query(None, ge=1),
+        size: int = Query(10, ge=1, le=50),
+        q: str = "",
+        status: str = "",
+        sort: Literal["", "name", "namespace", "status"] = "",
+        desc: bool = False,
+    ) -> Projects | ProjectPage | KubernetesProjects:
+        result = project_rows(user)
+        if page and not result.demo:
+            return ProjectPage(**project_page(result, page, size, q, status, sort, desc))
+        return result
+
+    def project_rows(user):
         if settings.kubernetes_mode == "demo":
             return Projects(
                 items=[project for project in demo.PROJECTS if user is None or user.can_read(project.id)]

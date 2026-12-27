@@ -42,6 +42,8 @@ def test_server_groups_large_directory_and_retains_focus():
             assert result["items"][0]["dag"] == "task-09999" and len(result["items"]) == 9
             assert [r["dag"] for r in result["selected"]] == ["task-00100"]
             summary = await page_of(*args, overview=True)
+            focused = await page_of(*args, overview=True, focus=("p-099", "task-09999"))
+            assert len(focused["selected"]) == 2 and "health" not in focused["selected"][0]
             assert not summary["items"] and summary["prod_failed"] == 1
             filtered = await page_of(db, keys, "09999", "Failed", "", 2)
             assert [r["environment"] for r in filtered["items"]] == ["dev", "prod"]

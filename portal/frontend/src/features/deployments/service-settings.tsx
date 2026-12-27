@@ -8,6 +8,8 @@ import {
 } from "@/components/common/runtime-fields"
 import { ServiceExposure, modeName } from "./service-exposure"
 import { bounds, scale, toApi } from "@/lib/resource-units"
+import {SubmissionWarning} from "@/components/operations/change-guidance"
+import { EnvironmentBadge } from "@/components/common/environment-badge"
 import { useServiceChange } from "./service-operations"
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
@@ -120,12 +122,15 @@ function Editor({
         <h3 className="font-semibold">
           {deleting ? "Delete service" : "Review settings"} · {row.namespace}
         </h3>
+        <div className="flex flex-wrap items-center gap-2"><EnvironmentBadge environment={row.environment} full/>{row.project} · {row.service}</div>
         {deleting ? (
           <div className="space-y-3 rounded-md border border-destructive p-4">
             <p>
               This removes the Argo CD application, Deployment, Pods and Service in {row.namespace}. Other
               environments and registry images are kept.
             </p>
+            {row.ready!=null && <p>{row.ready} ready replicas will stop.</p>}
+            {row.external_url && <p className="break-all">Endpoint removed · {row.external_url}</p>}
             <label className="block">
               Type <strong>{row.application}</strong> to confirm
               <Input
@@ -138,7 +143,7 @@ function Editor({
           </div>
         ) : (
           <>
-            {fields.map(([key, label]) => (
+            {fields.filter(([key])=>plan.resources[key]!==draft[key]).map(([key, label]) => (
               <div key={key} className="flex justify-between border-b pb-2">
                 <span>{label}</span>
                 <span>
@@ -147,9 +152,7 @@ function Editor({
               </div>
             ))}
             <RuntimeReview rows={rows} before={plan.runtime} />
-            <p>
-              Service access · {modeName(plan.exposure)} → {modeName(exposure)}
-            </p>
+            {plan.exposure!==exposure && <p>Service access · {modeName(plan.exposure)} → {modeName(exposure)}</p>}
             {prod && (
               <p>
                 HTTP readiness · {plan.readiness_path ?? "TCP"} → {readiness}. One temporary pod is required.
@@ -173,6 +176,7 @@ function Editor({
             )}
           </>
         )}
+        <SubmissionWarning error={save.error} resource="deployment" project={row.project}/>
         {save.error && (
           <p role="alert" className="text-destructive">
             {save.error.message}

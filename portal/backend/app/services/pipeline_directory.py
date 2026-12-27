@@ -42,8 +42,8 @@ WITH catalog AS MATERIALIZED (
   FROM matches WHERE visible AND NOT %(overview)s
 ), wanted AS (
   SELECT c.*,r.pos FROM catalog c LEFT JOIN ranked r USING(project,dag) CROSS JOIN totals t
-  WHERE NOT %(overview)s AND (r.pos BETWEEN 8*t.page-7 AND 8*t.page
-    OR (c.project=%(source)s AND c.dag=%(dag)s))
+  WHERE (NOT %(overview)s AND r.pos BETWEEN 8*t.page-7 AND 8*t.page)
+    OR (c.project=%(source)s AND c.dag=%(dag)s)
 )
 SELECT t.*,w.project,w.dag,w.environment,w.pos,s.snapshot,s.checked_at,s.failures,
   s.observed_at,s.observed_state,s.checked_at<now()-interval '90 seconds' AS stale
@@ -81,6 +81,11 @@ async def page_of(db, keys, q, status, sort, page, overview=False, focus=None):
     counts[""] = stats["all_count"]
     result = dict(counts=counts, pending=stats["pending"], prod_failed=stats["prod_failed"], items=[])
     if overview:
+        result["selected"] = [
+            dict(project=r["project"], dag=r["dag"], environment=r["environment"])
+            for r in rows
+            if r["dag"] is not None
+        ]
         return result
     end = stats["page"] * 8
     result.update(page=stats["page"], total=stats["total"], selected=[])

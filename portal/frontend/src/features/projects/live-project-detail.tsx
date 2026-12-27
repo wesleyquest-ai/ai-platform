@@ -3,7 +3,8 @@ import {useEffect,useRef} from "react"
 import {Activity} from "../activity/activity"
 import {PipelineLinks} from "../pipelines/pipeline-links"
 import {ProjectMenu,ProjectTabs} from "./project-navigation"
-import { resourceSections,hasWorkspaceRole,canManageServices,canOpenSection,projectPath } from "@/config/navigation"
+import {useProjectEnvironment} from "./environment"
+import { resourceSections,hasWorkspaceRole,canManageServices,canOpenSection } from "@/config/navigation"
 import { QuotaMeter } from "@/components/common/resource-meter"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { Choice, environments } from "@/components/common/filters"
@@ -39,6 +40,7 @@ export function LiveProjectDetail({ data, updated }: {
   const [, , , section, child] = useLocation().pathname.split("/")
   const tab = section || "overview"
   const [params,setParams] = useSearchParams()
+  const {path,remember}=useProjectEnvironment()
   const prod = params.get("env")==="prod"
   const production=useDashboardQuery({...productionQuery(data.id),enabled:tab==="overview" || tab==="deployments" || (tab==="resources" && prod)})
   const base = "/projects/" + encodeURIComponent(data.id)
@@ -65,7 +67,7 @@ export function LiveProjectDetail({ data, updated }: {
     <PageHeading title={data.name ?? data.id} description={data.name && data.name !== data.id ? data.id : undefined}
       demo={false}
       action={<><Favorite id={data.id} info={info}/><Refresh updated={updated} compact={manager} />{manager && <ProjectMenu base={base} admin={!!admin} section={tab}/>}</>} />
-    <Tabs value={tab} activationMode="manual" className="min-w-0 gap-4" onValueChange={next=>navigate(projectPath(data.id,next,params))}>
+    <Tabs value={tab} activationMode="manual" className="min-w-0 gap-4" onValueChange={next=>navigate(path(data.id,next,params))}>
       <ProjectTabs section={tab} workspaces={canWork}/>
       {managing && <h2 className="font-semibold capitalize">{tab}</h2>}
       <TabsContent value="activity" className="grid min-w-0 gap-4"><Activity scope={data.id}/></TabsContent>
@@ -102,7 +104,7 @@ export function LiveProjectDetail({ data, updated }: {
       </TabsContent>
       <TabsContent value="resources" className="grid min-w-0 gap-4">
         <div className="flex flex-wrap items-center gap-3">
-          <Choice label="Environment" options={environments} value={prod?"prod":"dev"} onChange={env=>{const next=new URLSearchParams(params);next.set("env",env);setParams(next)}}/>
+          <Choice label="Environment" options={environments} value={prod?"prod":"dev"} onChange={env=>{remember(data.id,env);const next=new URLSearchParams(params);next.set("env",env);setParams(next)}}/>
           <span className="text-sm text-muted-foreground">{prod?production.data?.configured && production.data.namespace:data.namespace}</span>
         </div>
         {prod && <QueryFeedback query={production} />}

@@ -97,6 +97,12 @@ class KubernetesProjects(BaseModel):
     items: list[KubernetesProject]
 
 
+class ProjectPage(KubernetesProjects):
+    page: int
+    total: int
+    counts: dict[str, int]
+
+
 class Quota(BaseModel):
     requested: float
     quota: float

@@ -1,3 +1,4 @@
+import { SubmissionWarning } from "@/components/operations/change-guidance"
 import { useDraftGuard } from "@/components/common/unsaved-changes"
 import { canManageServices } from "@/config/navigation"
 import { ReviewForm, type Plan, type Resources } from "./promotion-review"
@@ -89,6 +90,7 @@ function Review({ row, close }: { row: Release; close: () => void }) {
         <SheetDescription>
           {row.project} · {row.service} · Development to Production
         </SheetDescription>
+        <SubmissionWarning error={save.error} resource="deployment" project={row.project} />
         {plan.isFetching ? (
           <LoadingState />
         ) : plan.isError ? (

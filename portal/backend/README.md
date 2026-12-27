@@ -22,6 +22,12 @@ Use `PORTAL_SERVICE_URLS` in the environment overlay to supply approved HTTPS li
 
 Run **Check connection** on a project binding to read the first allowed DAG in the selected environment via `GET /projects/{project}/integrations/airflow/check?env=dev` or `?env=prod`. Configured means that configuration was detected. It does not guarantee service availability. Apply connection and secret changes through the existing GitOps workflow.
 
+## Directory pagination
+
+Live clients can request `GET /api/v1/projects?page=1&size=10` (maximum size 50) and `GET /api/v1/deployments?page=1` (eight services per page). Omit `page` to preserve the original response. Demo clients use the original shape. Authorization and cluster observations precede pagination, so paging reduces response size while cluster reads still cover the authorized catalog.
+
+Deployment `items` includes both available environments for each matching service. Render only application IDs in `visible`. Counts refer to matching deployments before the status filter, and `total` counts filtered services. The optional `release` parameter returns the authorized selection separately in `selected` even outside the page.
+
 ## Read projects from Kubernetes
 
 When configured, `PORTAL_PROJECTS_FILE` overrides the static list. Mount the generated JSON

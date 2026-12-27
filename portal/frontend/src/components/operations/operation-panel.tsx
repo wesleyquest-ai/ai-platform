@@ -1,3 +1,4 @@
+import {ChangeGuidance} from "./change-guidance"
 import {activityKey} from "@/components/operations/api"
 import { operationStatus,operationLabels } from "./labels"
 import { postApi } from "@/lib/api"
@@ -91,6 +92,7 @@ function OperationContent({summary,admin,now,actions,tab,onTabChange}:Props & {
               CPU and memory requests remain assigned until cleanup is verified.
             </p>
           )}
+          <ChangeGuidance op={op} now={updated}/>
           {op.target && <SettingChanges target={op.target} onlyDiff/>}
 
           {op.failure && (

@@ -4,6 +4,7 @@ import {
   Comparison,
   environmentFilter,
 } from "@/components/common/environment-table"
+import {useProjectEnvironment} from "../projects/environment"
 import { Link, useSearchParams } from "react-router"
 import { SnapshotView } from "./pipeline-summary"
 import { StatusFilters } from "@/components/common/status-filters"
@@ -12,7 +13,7 @@ import { matches, pipelineRows, version } from "./pipeline-filters"
 import { pageNumber } from "@/lib/list"
 import { filterParams } from "@/lib/filter-params"
 import { Pagination } from "@/components/common/pagination"
-import { Choice, ScopeFilters, SearchField, ClearFilters } from "@/components/common/filters"
+import { EnvironmentFilters } from "@/components/common/environment-filters"
 import { PageHeading } from "@/components/common/page-heading"
 import { QueryFeedback, EmptyState } from "@/components/common/feedback"
 import { Refresh } from "@/components/common/refresh"
@@ -24,6 +25,7 @@ import { envs, usePipelineHealth, pipelineLink, type PipelineItem } from "./pipe
 
 export default function PipelineDirectory({ project }: { project?: string }) {
   const [params, set] = useSearchParams()
+  const {remember}=useProjectEnvironment()
   const env = environmentFilter(params)
   const scope = project ?? params.get("project") ?? ""
   const status = ["Failed", "Running", "Paused", "Unavailable"].find((s) => params.get("status") === s) ?? ""
@@ -91,6 +93,7 @@ export default function PipelineDirectory({ project }: { project?: string }) {
   const detail = selected ?? single
   const reset = ["dag", "source", "target", "run", "list", "review"]
   function change(key: string, value: string) {
+    if(key==="env") remember(project,value)
     const next = filterParams(params, key, value, [...reset, ...(key === "page" ? [] : ["page"])])
     next.set("list", "1")
     set(next, { replace: true })
@@ -140,26 +143,7 @@ export default function PipelineDirectory({ project }: { project?: string }) {
       )}
       <div className="grid min-w-0 gap-4">
         <StatusFilters options={options} value={status} onChange={(v) => change("status", v)} />
-        <div className="flex flex-wrap gap-2">
-          <SearchField label="Search pipelines" value={q} onChange={(v) => change("q", v)} />
-          <ScopeFilters
-            environment={env}
-            project={scope}
-            projects={project ? undefined : (directory.data?.projects ?? items.map((i) => i.project))}
-            change={change}
-          />
-          <Choice
-            label="Sort pipelines"
-            value={sort}
-            options={[
-              ["", "Name"],
-              ["failed", "Failed first"],
-              ["recent", "Most recent"],
-            ]}
-            onChange={(v) => change("sort", v)}
-          />
-          {filtering && <ClearFilters clear={() => set({ list: "1" })} />}
-        </div>
+        <EnvironmentFilters kind="pipelines" environment={env} project={scope} q={q} status={status} sort={sort} projects={project?undefined:(directory.data?.projects ?? items.map(i=>i.project))} change={change} clear={()=>{remember(project,"");set({list:"1"})}}/>
         {pending > 0 && (
           <span role="status" className="text-xs text-muted-foreground">
             Checking {pending} · Counts may change

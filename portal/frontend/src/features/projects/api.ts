@@ -31,7 +31,7 @@ type ProjectDetail =
   | { demo: true; project: Project; cpu: Quota; memory: Quota; workloads: Workload[] }
   | KubernetesProjectDetail
 
-export type ProjectDirectory = DemoList<Project> | { demo: false; items: KubernetesProject[] }
+export type ProjectDirectory = DemoList<Project> | { demo: false; items: KubernetesProject[]; counts?:Record<string,number>;page?:number;total?:number }
 export const projectsQuery = apiQuery<ProjectDirectory>("/projects")
 export const projectQuery = (id: string) => apiQuery<ProjectDetail>(`/projects/${encodeURIComponent(id)}`)
 

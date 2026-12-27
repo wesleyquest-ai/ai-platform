@@ -35,7 +35,7 @@ type Directory = {
   unavailable: string[]
 }
 export function healthInterval(states: (Health | undefined)[]) {
-  if (states.some((h) => h && (!h.checked || h.stale))) return 3000
+  if (states.some((h) => h && !h.checked)) return 3000
   return states.some((h) => active(h?.snapshot?.runs[0]?.state ?? "")) ? runningRefreshMs : dashboardRefreshMs
 }
 export function usePipelineHealth(

@@ -12,24 +12,44 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils"
 import { EmptyState } from "./feedback"
 
-export function DataTable<T extends { id: string; status: string }>({ data, columns, noun, preview = false, secondaryColumns, extraStatuses = [] }: {
-  data: T[]; columns: ColumnDef<T>[]; noun: string; preview?: boolean; secondaryColumns?: string[]; extraStatuses?: string[]
+export function DataTable<T extends { id: string; status: string }>({ data, columns, noun, server, preview = false, secondaryColumns, extraStatuses = [] }: {
+  server?:{page:number;total:number;statuses:string[]};data: T[]; columns: ColumnDef<T>[]; noun: string; preview?: boolean; secondaryColumns?: string[]; extraStatuses?: string[]
 }) {
-  const [,setParams] = useSearchParams()
+  const [params,setParams] = useSearchParams()
+  const order=params.get("order")
+  const controlled=noun==="projects" && !preview
+  const sorting=order?[{id:order,desc:params.get("desc")==="1"}]:[]
+  const size=Number(params.get("size"))
+  const pagination={pageIndex:(server?.page??1)-1,pageSize:[10,25,50].includes(size)?size:10}
+  function change(updates:Record<string,string>) {
+    const next=new URLSearchParams(params)
+    next.delete("page")
+    for(const [k,v] of Object.entries(updates)) if(v)next.set(k,v);else next.delete(k)
+    setParams(next,{replace:true})
+  }
   const [term, setSearch] = useUrlFilter("q")
   const [filter, setStatus] = useUrlFilter("status")
   const search = preview ? "" : term
   const status = preview ? "" : filter
-  const statuses = Array.from(new Set([...data.map(row => row.status), ...extraStatuses, ...(status ? [status] : [])])).sort()
+  const statuses = Array.from(new Set([...(server?.statuses??data.map(row => row.status)), ...extraStatuses, ...(status ? [status] : [])])).sort()
   const columnFilters = useMemo(() => status ? [{ id: "status", value: status }] : [], [status])
   const table = useReactTable({
     data, columns, autoResetPageIndex: false, enableMultiSort: false, getRowId: row => row.id,
-    state: { globalFilter: search, columnFilters },
+    manualPagination:!!server,manualSorting:!!server,manualFiltering:!!server,rowCount:server?.total,
+    state: { globalFilter: search, columnFilters,...(server?{pagination}:{}),...(controlled?{sorting}:{}) },
+    ...(controlled?{onSortingChange:(update:import("@tanstack/react-table").Updater<typeof sorting>)=>{
+      const value=(typeof update==="function"?update(sorting):update)[0]
+      change({order:value?.id??"",desc:value?.desc?"1":""})
+    }}:{}),
+    ...(server?{onPaginationChange:(update:import("@tanstack/react-table").Updater<typeof pagination>)=>{
+      const value=typeof update==="function"?update(pagination):update
+      change({page:value.pageIndex?String(value.pageIndex+1):"",size:String(value.pageSize)})
+    }}:{}),
     getSortedRowModel: getSortedRowModel(), getCoreRowModel: getCoreRowModel(), getFilteredRowModel: getFilteredRowModel(),
     getPaginationRowModel: getPaginationRowModel(), initialState: { pagination: { pageIndex: 0, pageSize: 10 } },
   })
   const rows = table.getRowModel().rows
-  const count = table.getFilteredRowModel().rows.length
+  const count = server?.total ?? table.getFilteredRowModel().rows.length
   const { pageIndex, pageSize } = table.getState().pagination
 
   const pageCount = table.getPageCount()
@@ -41,10 +61,10 @@ export function DataTable<T extends { id: string; status: string }>({ data, colu
   return (
     <div className={cn("@container/table min-w-0 overflow-hidden bg-card", !preview && "rounded-xl border")}>
       {!preview && <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-card p-3.5 sm:px-5">
-        <SearchField label={`Search ${noun}`} value={search} onChange={v=>{ table.setPageIndex(0); setSearch(v) }}/>
+        <SearchField label={`Search ${noun}`} value={search} onChange={v=>{ if(server) change({q:v});else {table.setPageIndex(0); setSearch(v)} }}/>
         <Choice label="Status" value={status} className="min-w-36"
           options={[["", "All statuses"], ...statuses.map(value => [value, value === "attention" ? "Needs attention" : value] as const)]}
-          onChange={value => { table.setPageIndex(0); setStatus(value) }} />
+          onChange={value => { if(server)change({status:value});else{table.setPageIndex(0); setStatus(value)} }} />
         {optional.length > 0 && <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="outline" className="hidden @lg/table:inline-flex"><Columns3 />Columns</Button>
@@ -61,7 +81,7 @@ export function DataTable<T extends { id: string; status: string }>({ data, colu
         </DropdownMenu>}
         {(status || search) && <ClearFilters clear={()=>{table.setPageIndex(0);setParams(prev=>{
           const next=new URLSearchParams(prev)
-          next.delete("q")
+          next.delete("page");next.delete("q")
           next.delete("status")
           return next
         })}}/>}
@@ -82,7 +102,7 @@ export function DataTable<T extends { id: string; status: string }>({ data, colu
                 )}>
                   {!preview && header.column.getCanSort() ?
                     <button type="button" className={cn("inline-flex min-h-8 items-center gap-1 rounded hover:text-primary focus-visible:-outline-offset-1", sorted && "text-primary")}
-                      onClick={() => { table.setPageIndex(0); header.column.toggleSorting() }}>
+                      onClick={() => { if(!server)table.setPageIndex(0); header.column.toggleSorting() }}>
                       {content}<Icon aria-hidden className="size-3.5" />
                     </button> : content}
                 </TableHead>

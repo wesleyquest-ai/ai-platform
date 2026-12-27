@@ -1,5 +1,6 @@
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
 import { useDashboardQuery } from "@/lib/dashboard-query"
+import { useRecentResource } from "@/hooks/use-recent-resource"
 import { usePins } from "@/hooks/use-preference"
 import { Link } from "react-router"
 import { Card } from "@/components/ui/card"
@@ -16,12 +17,14 @@ export function RecentDeployments({ project }: { project?: string }) {
 
 export function DeploymentSummary({ query, project }: { query: UseQueryResult<Release[]>; project?: string }) {
   const { pins } = usePins("service-pins")
+  const last=useRecentResource("deployment")
   const favorites = (query.data ?? []).filter((r) => pins.has(r.project + "/" + r.service))
   const items = [...(query.data ?? [])]
-    .filter((r) => r.history[0]?.deployed)
+    .filter((r) => r.history[0]?.deployed && !favorites.includes(r) && (project || r.application!==last))
     .sort((a, b) => Date.parse(b.history[0].deployed!) - Date.parse(a.history[0].deployed!))
     .slice(0, 4)
   const base = project ? "/projects/" + project + "/deployments" : "/deployments"
+  if (!project && query.data && !query.error && !items.length && !favorites.length) return <Link className="text-sm text-primary hover:underline" to={base+"?sort=recent"}>Recent deployments</Link>
   return (
     <Card className="min-w-0 gap-3 p-5 text-sm shadow-none">
       <div className="flex justify-between">
@@ -51,7 +54,7 @@ export function DeploymentSummary({ query, project }: { query: UseQueryResult<Re
           ))}
         </div>
       )}
-      {query.data && !items.length && (
+      {query.data && !items.length && !favorites.length && (
         <EmptyState message={query.data.length ? "No deployment timestamps available." : "No deployments yet."} />
       )}
       {items.map((r) => (

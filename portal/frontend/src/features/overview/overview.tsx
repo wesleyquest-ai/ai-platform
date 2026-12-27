@@ -1,4 +1,6 @@
 import { canManageServices, hasWorkspaceRole } from "@/config/navigation"
+import { usePipelineHealth,pipelineLink } from "../pipelines/pipeline-api"
+import { useRecentResource } from "@/hooks/use-recent-resource"
 import { ContinueWorking } from "./continue-working"
 import { MyProjects } from "./my-projects"
 import { dashboardRefreshMs, useDashboardQuery } from "@/lib/dashboard-query"
@@ -124,6 +126,11 @@ export function Overview() {
   const personal = live && !admin
   const hasProjects = !!items?.length
   const showSummary = live && (admin || hasProjects)
+  const lastPipeline=useRecentResource("pipeline")
+  const focus=lastPipeline?.match(/^\/projects\/([a-z0-9-]+)\/pipelines\?(.+)$/)
+  const dag=focus && new URLSearchParams(focus[2]).get("dag")
+  const pipelines=usePipelineHealth("","",showSummary,"overview",focus && dag && dag.length<=250 ? new URLSearchParams({source:focus[1],dag}) : undefined)
+  const recentPipeline=pipelines.isError ? undefined : (pipelines.data?.selected ?? pipelines.data?.items)?.find(item=>pipelineLink(item)===lastPipeline)
   const usage = useDashboardQuery({
     ...overviewUsageQuery, enabled: showSummary,
     refetchInterval: query => query.state.data?.status === "disabled" ? false : dashboardRefreshMs,
@@ -142,13 +149,13 @@ export function Overview() {
   return <>
     <PageHeading title="Overview" description={personal ? "Welcome back" + (user?.name ? ", " + user.name : "") : undefined} demo={!!projects.data?.demo}
       action={<Refresh updated={projects.dataUpdatedAt} />} />
-    {showSummary && <OverviewAttention administrator={admin} workspaceIssues={workspaceIssues} projects={items ?? []} problemCount={attention}
+    {showSummary && <OverviewAttention pipelines={pipelines} administrator={admin} workspaceIssues={workspaceIssues} projects={items ?? []} problemCount={attention}
       deployments={deployments.data} readings={personal ? data?.projects : undefined} />}
     {admin && <nav aria-label="Platform actions" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-medium">
       <Link className="underline" to="/reports">Plan capacity</Link>
       <Link className="underline" to="/audit">Audit logs</Link>
     </nav>}
-    {showSummary && user && <ContinueWorking user={user.id} deployments={deployments.isError ? undefined : deployments.data} mine={eligible.length && !personalWorkspaces.isError ? personalWorkspaces.data : undefined} />}
+    {showSummary && user && <ContinueWorking pipeline={recentPipeline} user={user.id} deployments={deployments.isError ? undefined : deployments.data} mine={eligible.length && !personalWorkspaces.isError ? personalWorkspaces.data : undefined} />}
     {live && projects.data && <Shortcuts projects={projects.data}/>}
     {personal && workspace}
     {personal && !eligible.length && managed.length > 0 && <div><ProjectAction projects={managed} action="service" /></div>}
@@ -176,7 +183,7 @@ export function Overview() {
         <ServiceSummary />
       </section>
     </>}
-    {admin && <RecentOperations />}
+
     {items?.length===0 ? <Card className="gap-2 p-5 shadow-none">
       <CardTitle>{admin?"No projects yet":"No assigned projects"}</CardTitle>
       {admin?<Link className="text-sm text-primary underline" to="/projects/new">Create a project</Link>
@@ -187,8 +194,10 @@ export function Overview() {
     </> : <OverviewProjects query={projects} />}
     {personal && hasProjects && <QueryFeedback query={usage} />}
     {personal && hasProjects && data && !!Object.keys(data.projects ?? {}).length && <UsageTimestamp time={data.evaluated_at} />}
-    {showSummary && <DeploymentSummary query={deployments} />}
-    {personal && hasProjects && <RecentOperations />}
+    {showSummary && <section className="grid min-w-0 items-start gap-4 @4xl/main:grid-cols-2" aria-label="Recent work">
+      <RecentOperations />
+      <DeploymentSummary query={deployments} />
+    </section>}
     {showSummary && data && mine && (mine.project_count > 1 || (admin && mine.project_count === 1)) && <details className="rounded-lg border bg-card p-4">
       <summary className="cursor-pointer text-sm font-medium">My resource usage · {mine.project_count} {mine.project_count === 1 ? "project" : "projects"} · combined limits</summary>
       <div className="my-4 grid gap-4 @3xl/main:grid-cols-2">

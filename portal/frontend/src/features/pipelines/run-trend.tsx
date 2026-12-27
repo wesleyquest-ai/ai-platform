@@ -1,3 +1,4 @@
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { elapsed, type Run } from "./pipeline-state"
 
 export function RunTrend({ runs }: { runs: Run[] }) {
@@ -12,6 +13,7 @@ export function RunTrend({ runs }: { runs: Run[] }) {
     >
       <figcaption className="mr-auto text-muted-foreground">
         Last {completed.length} completed · {rate}% success
+        {completed.some(r=>r.duration==null) && <span className="block">Gray · Duration unavailable</span>}
       </figcaption>
       <div className="flex h-8 items-end gap-1" aria-label="Oldest to newest">
         {completed.map((r) => {
@@ -21,13 +23,12 @@ export function RunTrend({ runs }: { runs: Run[] }) {
             elapsed(r.duration) || "Duration unavailable",
           ].join(" · ")
           return (
-            <span
-              key={r.id}
+            <Tooltip key={r.id}><TooltipTrigger asChild>
+            <span tabIndex={0}
               role="img"
-              title={label}
               aria-label={label}
               className={
-                "w-2 rounded-sm " +
+                "focus-ring w-2 rounded-sm " +
                 (r.duration == null
                   ? "bg-muted-foreground"
                   : r.state === "failed"
@@ -35,7 +36,7 @@ export function RunTrend({ runs }: { runs: Run[] }) {
                     : "bg-success")
               }
               style={{ height: Math.max(3, (32 * (r.duration ?? 0)) / max) }}
-            />
+            /></TooltipTrigger><TooltipContent>{label}</TooltipContent></Tooltip>
           )
         })}
       </div>

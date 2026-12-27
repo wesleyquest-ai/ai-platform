@@ -243,7 +243,20 @@ def test_platform_sync_only_returns_operational_fields(monkeypatch):
             "status": {
                 "sync": {"status": "Synced", "revision": "abc"},
                 "health": {"status": "Healthy"},
-                "operationState": {"message": "sensitive detail"},
+                "operationState": {
+                    "message": "sensitive detail",
+                    "syncResult": {
+                        "resources": [
+                            {
+                                "kind": "Job",
+                                "name": "portal-verify",
+                                "hookType": "PostSync",
+                                "hookPhase": "Failed",
+                                "message": "sensitive",
+                            }
+                        ]
+                    },
+                },
             },
         }
 
@@ -256,6 +269,7 @@ def test_platform_sync_only_returns_operational_fields(monkeypatch):
                 sync="Synced",
                 health="Healthy",
                 revision="abc",
+                verification="Failed",
                 checked=None,
                 started=None,
                 deployed=None,

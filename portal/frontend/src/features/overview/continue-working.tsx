@@ -1,35 +1,23 @@
-import { useDashboardQuery } from "@/lib/dashboard-query"
+
 import { Link } from "react-router"
 import { useRecentResource } from "@/hooks/use-recent-resource"
 import { EnvironmentBadge } from "@/components/common/environment-badge"
 import type { Release } from "../deployments/api"
-import { apiQuery } from "@/lib/api"
+
 import { type PipelineItem, pipelineLink } from "../pipelines/pipeline-api"
 import { recentWorkspace } from "../workspaces/use-workspace-change"
 import type { Mine } from "../workspaces/api"
 
 export function ContinueWorking({
-  user,
+  user,pipeline:dag,
   deployments,
   mine,
 }: {
-  user: string
+  user: string; pipeline?:PipelineItem
   deployments?: Release[]
   mine?: Mine
 }) {
-  const lastPipeline = useRecentResource("pipeline")
-  const lastRelease = useRecentResource("deployment")
-  const project = lastPipeline?.split("/")[2]
-  const catalog = useDashboardQuery({
-    ...apiQuery<{ items: PipelineItem[] }>("/pipelines?env=all&project=" + encodeURIComponent(project ?? "")),
-    enabled: !!project,
-    staleTime: 0,
-    retry: false,
-  })
-  const dag =
-    catalog.isFetchedAfterMount &&
-    !catalog.error &&
-    catalog.data?.items.find((item) => pipelineLink(item) === lastPipeline)
+  const lastRelease=useRecentResource("deployment")
   const service = deployments?.find((r) => r.application === lastRelease)
   const last = recentWorkspace(user)
   const links: { label: string; project: string; name: string; to: string; env?: string }[] = []

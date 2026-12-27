@@ -1,7 +1,8 @@
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { useQuery } from "@tanstack/react-query"
 import { sessionQuery } from "../auth/api"
-import { canOpenSection, projectPath } from "@/config/navigation"
+import { useProjectEnvironment } from "./environment"
+import { canOpenSection } from "@/config/navigation"
 import { useNavigate, useSearchParams } from "react-router"
 import { Choice } from "@/components/common/filters"
 import { projectOrder, usePreferences } from "./preferences"
@@ -10,6 +11,7 @@ import { projectsQuery } from "./api"
 export function ProjectSwitcher({ id, section }: { id: string; section?: string }) {
   const { data, isError } = useDashboardQuery({ ...projectsQuery, staleTime: 30000, refetchInterval: false })
   const prefs = usePreferences(!!data && !data.demo)
+  const {path}=useProjectEnvironment()
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const user = useQuery(sessionQuery).data?.user
@@ -34,7 +36,7 @@ export function ProjectSwitcher({ id, section }: { id: string; section?: string 
         if (key === "$all") navigate("/projects")
         else if (key === "$home") navigate("/projects/" + encodeURIComponent(id))
         else if (key !== id)
-          navigate(projectPath(key, section && canOpenSection(user, key, section) ? section : "overview", params))
+          navigate(path(key, section && canOpenSection(user, key, section) ? section : "overview", params,true))
       }}
     />
   )

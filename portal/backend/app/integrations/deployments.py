@@ -48,6 +48,18 @@ def platform_sync(settings):
                 continue
             status = app.get("status") or {}
             sync = status.get("sync") or {}
+            operation = status.get("operationState") or {}
+            hooks = (operation.get("syncResult") or {}).get("resources") or []
+            verification = next(
+                (
+                    h.get("hookPhase")
+                    for h in hooks
+                    if h.get("kind") == "Job"
+                    and h.get("name") == "portal-verify"
+                    and h.get("hookType") == "PostSync"
+                ),
+                None,
+            )
             results.setdefault(namespace, []).append(
                 dict(
                     name=app["metadata"]["name"],
@@ -60,7 +72,8 @@ def platform_sync(settings):
                         (h["deployedAt"] for h in status.get("history") or [] if h.get("deployedAt")),
                         default=None,
                     ),
-                    operation=(status.get("operationState") or {}).get("phase"),
+                    operation=operation.get("phase"),
+                    **({"verification": verification} if verification else {}),
                 )
             )
     return results

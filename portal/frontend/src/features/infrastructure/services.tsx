@@ -44,7 +44,7 @@ function Meter({ row, metric }: { row: NamespaceMetrics; metric: typeof metrics[
 
 function ServiceDetail({row, dashboard}: {row: NamespaceMetrics; dashboard?: string | null}) {
   const history = useServiceHistory(true)
-  const gitops=useDashboardQuery({...apiQuery<Record<string,{name:string;sync:string;health:string;revision?:string;started?:string;checked?:string;deployed?:string;operation?:string}[]>>("/infrastructure/services/gitops"),staleTime:30000,retry:false})
+  const gitops=useDashboardQuery({...apiQuery<Record<string,{name:string;sync:string;health:string;revision?:string;verification?:string;started?:string;checked?:string;deployed?:string;operation?:string}[]>>("/infrastructure/services/gitops"),staleTime:30000,retry:false})
   const apps=gitops.data?.[row.namespace]
   const rolling = !gitops.isError && apps?.find(a=>a.operation==="Running" ||
     (a.health==="Progressing" && a.operation!=="Failed" && a.operation!=="Error"))
@@ -74,6 +74,7 @@ function ServiceDetail({row, dashboard}: {row: NamespaceMetrics; dashboard?: str
  <StatusBadge status={a.sync}/><StatusBadge status={a.health}/>
  {a.revision&&<code title={a.revision} className="text-xs">{a.revision.slice(0,12)}</code>}
  {a.operation&&["Running","Error","Failed"].includes(a.operation)&&<StatusBadge status={a.operation}/>}
+ {a.verification && <span className="inline-flex items-center gap-1 text-xs">Post-sync check <StatusBadge status={a.verification}/></span>}
  {a.deployed&&<RelativeTime prefix="Last sync " time={Date.parse(a.deployed)}/>}
  {a.checked&&<RelativeTime prefix="Checked " time={Date.parse(a.checked)}/>}</div>)}</section>
     <section className="space-y-2"><h3 className="font-medium">Active pods</h3>

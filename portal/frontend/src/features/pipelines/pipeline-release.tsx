@@ -1,3 +1,4 @@
+import {SubmissionWarning} from "@/components/operations/change-guidance"
 import { useQueryClient, useMutation } from "@tanstack/react-query"
 import { apiQuery, postApi } from "@/lib/api"
 import { Link, useSearchParams } from "react-router"
@@ -90,12 +91,15 @@ export function PipelineRelease({ project, dag, prod }: { project: string; dag: 
   const review = useMutation({
     mutationFn: () => client.fetchQuery({ ...apiQuery<Review>(path), staleTime: 0, retry: false }),
   })
+  const sending=useRef(false)
   const submit = useMutation({
+    retry:false,
     mutationFn: async ({ head, uid, target }: Review): Promise<{ commit: string; operation: string }> => {
       const response = await postApi(path, { head, uid, target }, "Could not submit the release.")
       return response.json()
     },
     onSettled: () => {
+      sending.current=false
       void history.refetch()
       void client.invalidateQueries({ queryKey: activityKey })
     },
@@ -152,7 +156,7 @@ export function PipelineRelease({ project, dag, prod }: { project: string; dag: 
             {label} · {dag}
           </strong>
           <div className="space-y-2 rounded-lg border border-environment-prod/40 bg-environment-prod-subtle p-3">
-            <p className="font-medium text-environment-prod">Production change</p>
+            <p className="font-medium text-environment-prod">Production change · {project}</p>
             <p className="flex flex-wrap items-center gap-2">
               Revision · <code>{data.current?.slice(0, 8) ?? "First release"}</code>
               <ArrowRight className="size-4" aria-label="to" />
@@ -178,7 +182,7 @@ export function PipelineRelease({ project, dag, prod }: { project: string; dag: 
             <Button
               size="sm"
               disabled={submit.isPending || submit.isError}
-              onClick={() => submit.mutate(data)}
+              onClick={() => {if(!sending.current){sending.current=true;submit.mutate(data)}}}
             >
               {submit.isPending ? "Submitting…" : prod ? "Confirm rollback" : "Confirm promotion"}
             </Button>
@@ -196,6 +200,7 @@ export function PipelineRelease({ project, dag, prod }: { project: string; dag: 
           </div>
         </Card>
       )}
+      <SubmissionWarning error={submit.error} resource="pipeline" project={project}/>
       {(review.error || submit.error) && <p role="alert">{review.error?.message ?? submit.error?.message}</p>}
     </div>
   )
