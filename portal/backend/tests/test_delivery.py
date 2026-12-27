@@ -15,7 +15,8 @@ from app.db import Memberships
 
 
 @pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="requires test database")
-def test_delivery(monkeypatch):
+@pytest.mark.parametrize("health", ["Healthy", "Degraded"])
+def test_delivery(monkeypatch, health):
     ctx, user = context()
     ctx.auth.issuer = str(uuid4())
     db = ctx.auth.memberships = Memberships(os.environ["TEST_DATABASE_URL"], ctx.auth.issuer)
@@ -72,7 +73,14 @@ def test_delivery(monkeypatch):
                 await due()
                 await delivery.tick(ctx)
                 git.write.assert_not_called()
-                state["health"] = "Healthy"
+                state["health"] = health
+                if health == "Degraded":
+                    delivery.resolve.return_value = FIRST
+                    await due()
+                    await delivery.tick(ctx)
+                    git.write.assert_not_called()
+                    assert "Degraded" in (await client.get(url)).json()["rule"]["status"]
+                    delivery.resolve.return_value = SECOND
                 await due()
                 assert sorted(await asyncio.gather(delivery.tick(ctx), delivery.tick(ctx))) == [False, True]
                 git.write.assert_awaited_once()
@@ -111,3 +119,22 @@ def test_gateway_counters(monkeypatch):
     pipe.execute.side_effect = TimeoutError()
     run(service_access.count_request, redis, "uid", 200)
     assert run(service_access.traffic, redis, "uid") is None
+
+
+@pytest.mark.parametrize(
+    "blocked",
+    [
+        {"busy": True},
+        {"sync": "OutOfSync"},
+        {"sync": "Unknown"},
+        {"health": "Missing"},
+        {"health": "Suspended"},
+        {"health": "Progressing"},
+        {"operation": "Failed"},
+        {"operation": "Error"},
+        {"conditions": ["ComparisonError"]},
+    ],
+)
+def test_recovery_requires_settled_gitops(blocked):
+    state = dict(busy=False, sync="Synced", health="Degraded", operation="Succeeded")
+    assert not releases.automatic_target_ready(state | blocked)

@@ -385,6 +385,31 @@ class Workspaces:
             _request_timeout=_TIMEOUT,
         )
 
+    def existing_home(self, options):
+        matches = []
+        for home in self.core.list_namespaced_persistent_volume_claim(
+            self.ns, label_selector=f"{APP}={NAME},{OWNER}={self.owner}", _request_timeout=_TIMEOUT
+        ).items:
+            meta = home.metadata
+            if not valid_home(meta) or meta.labels[OWNER] != self.owner:
+                continue
+            try:
+                saved = Options.model_validate_json((meta.annotations or {})[SPEC])
+            except (KeyError, ValueError) as exc:
+                raise HTTPException(409, "Cannot verify existing workspace settings.") from exc
+            if saved.name == options.name:
+                matches.append((home, saved))
+        if not matches:
+            return None
+        if len(matches) != 1 or matches[0][1] != options:
+            raise HTTPException(
+                409, "Workspace name already used. Check your workspaces or use another name."
+            )
+        home = matches[0][0]
+        if home.metadata.deletion_timestamp or home.spec.storage_class_name != "nfs-workspace":
+            raise HTTPException(409, "Workspace home unavailable. Refresh the workspace list.")
+        return home
+
     def create(self, options):
         if options.image not in self.images:
             raise HTTPException(422, "Select an approved workspace image.")
@@ -394,10 +419,25 @@ class Workspaces:
                 raise HTTPException(409, "Project NFS claims must be bound first.")
         self.check_policy()
         self.ensure_pull_secret()
-        home = self.core.create_namespaced_persistent_volume_claim(
-            self.ns, claim_manifest(self.owner, options), _request_timeout=_TIMEOUT
-        )
-        self.start(home)
+        home = self.existing_home(options)
+        if home is None:
+            home = self.core.create_namespaced_persistent_volume_claim(
+                self.ns, claim_manifest(self.owner, options), _request_timeout=_TIMEOUT
+            )
+        else:
+            dep = self.deployment(home)
+            if dep:
+                if dep.metadata.deletion_timestamp:
+                    raise HTTPException(409, "Workspace is stopping. Refresh the workspace list.")
+                return home.metadata.name
+        try:
+            self.start(home)
+        except (ApiException, HTTPError, OSError) as exc:
+            # A timed-out write may already have succeeded. Never delete its home.
+            raise HTTPException(
+                503,
+                "Could not confirm startup. Your home was kept. Refresh and use Start if stopped.",
+            ) from exc
         return home.metadata.name
 
     def start(self, home):

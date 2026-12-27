@@ -65,7 +65,7 @@ def router(ctx: Context):
                     "DELETE FROM development_delivery WHERE issuer=%s AND project=%s AND service=%s", key
                 )
                 return {"enabled": False}
-            if not auto or row["busy"] or row["sync"] != "Synced" or row["health"] != "Healthy":
+            if not auto or not releases.automatic_target_ready(row) or row["health"] != "Healthy":
                 raise HTTPException(409, "Wait for a healthy development service with automatic sync.")
             if plan["uid"] != uid:
                 raise HTTPException(409, "Service changed. Refresh and retry.")
@@ -109,10 +109,12 @@ async def follow(ctx, rule):
     _, uid, _, auto, row = await asyncio.to_thread(releases.snapshot, ctx.settings, project, "dev", name)
     if uid != rule["uid"] or not row["managed"] or not auto:
         return "Service changed. Reconfigure delivery.", None
-    if row["busy"] or row["sync"] != "Synced" or row["health"] != "Healthy":
-        return "Waiting for healthy sync", None
+    if not releases.automatic_target_ready(row):
+        return "Waiting for deployment or sync to settle", None
     target = await resolve(ctx, project, rule["repository"], rule["tag"])
     if target == rule["observed"]:
+        if row["health"] == "Degraded":
+            return "Degraded · waiting for a new digest or manual rollback", target
         return "Watching", target
     plan = await releases.release(ctx, actor, project, "dev", name)
     if plan["uid"] != uid or plan["repository"] != rule["repository"]:

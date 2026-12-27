@@ -7,6 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from kubernetes.client.exceptions import ApiException
 from kubernetes.config import ConfigException
+from starlette.concurrency import run_in_threadpool
 from urllib3.exceptions import HTTPError
 
 from ..catalog import ProjectId
@@ -64,9 +65,20 @@ def router(ctx: Context):
         return {"fits": await workspace_fit(ctx.settings, cpu, memory)}
 
     @api.post("", status_code=201)
-    def create(project_id: ProjectId, owner: Owner, options: Options):
-        with connect(ctx, project_id, owner) as ws:
-            return {"id": ws.create(options)}
+    async def create(project_id: ProjectId, owner: Owner, options: Options):
+        def provision():
+            with connect(ctx, project_id, owner) as ws:
+                return {"id": ws.create(options)}
+
+        # The API replicas share a database. Keep the lock through the first start.
+        key = f"workspace:{project_id}:{owner}:{options.name}"
+        async with ctx.auth.memberships.pool.connection() as conn:
+            lock = await conn.execute(
+                "SELECT pg_try_advisory_xact_lock(hashtextextended(%s,0)) AS held", (key,)
+            )
+            if not (await lock.fetchone())["held"]:
+                raise HTTPException(409, "Workspace creation in progress. Refresh the workspace list.")
+            return await run_in_threadpool(provision)
 
     @api.post("/ws-{uid}/{action}")
     def change(

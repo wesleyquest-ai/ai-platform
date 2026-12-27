@@ -219,6 +219,19 @@ async def guard(conn, auth, user, project, *, automation=False):
         raise HTTPException(409, "Project deletion in progress.")
 
 
+def automatic_target_ready(row):
+    # Degraded workloads can recover through a new digest once GitOps has settled.
+    return (
+        not row["busy"]
+        and row["sync"] == "Synced"
+        and row["health"] in ("Healthy", "Degraded")
+        and row.get("operation") not in ("Failed", "Error", "Running", "Terminating")
+        and not any(
+            c in ("ComparisonError", "InvalidSpecError", "SyncError") for c in row.get("conditions", [])
+        )
+    )
+
+
 def valid_name(project, env, name):
     return re.fullmatch(r"[a-z](?:[a-z0-9-]*[a-z0-9])?", name) and len(f"{project}-{name}-{env}") <= 63
 
@@ -277,7 +290,7 @@ async def release(ctx, user, project, env, name, change=None, *, verify=None, au
             if automation is not None and (
                 not auto
                 or not row["managed"]
-                or row["health"] != "Healthy"
+                or not automatic_target_ready(row)
                 or repo != automation["repository"]
             ):
                 raise HTTPException(409, "Automatic delivery target changed.")

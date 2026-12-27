@@ -134,6 +134,12 @@ def test_grants_and_origin(portal):
     client, manager, auth = portal
     assert client.get(BASE).status_code == 200
     assert client.post(BASE, json=OPTS).status_code == 403
+    conn = AsyncMock()
+    auth.memberships.pool.connection.return_value = nullcontext(conn)
+    conn.execute.return_value.fetchone.return_value = {"held": False}
+    assert client.post(BASE, json=OPTS, headers={"Origin": ORIGIN}).status_code == 409
+    manager.create.assert_not_called()
+    conn.execute.return_value.fetchone.return_value = {"held": True}
     manager.create.return_value = "example"
     assert client.post(BASE, json=OPTS, headers={"Origin": ORIGIN}).status_code == 201
     auth.memberships.roles.return_value = {PROJECT: "viewer"}
