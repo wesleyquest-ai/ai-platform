@@ -108,8 +108,10 @@ test("workspaces switch from five seconds to normal polling after startup", asyn
   const { calls, responses } = await mockPortal(page)
   const item = { id: "one", name: "Notebook", image: "ide", cpu: 1000, memory: 2048, gpu: 0, home: 1, state: "Starting" }
   responses["/workspaces/mine"] = { enabled: true, projects: { alpha: { items: [item], images: [] } } }
+  responses["/projects/alpha/storage-usage"] = { used: { one: 2 ** 31 } }
   await page.goto("/workspaces")
   await expect(page.getByText("Starting", { exact: true })).toBeVisible()
+  await expect(page.getByText(/1 GiB home requested · 2 GiB used/)).toBeVisible()
   item.state = "Running"
   await page.clock.fastForward(5_500)
   await expect(page.getByRole("button", { name: "Open IDE" })).toBeVisible()

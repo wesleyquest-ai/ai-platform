@@ -10,7 +10,7 @@ from urllib3.exceptions import HTTPError
 
 from .. import demo, project_renderer
 from ..auth import Principal
-from ..integrations import deployments, kubernetes, pod_logs, prometheus, workspaces
+from ..integrations import deployments, kubernetes, nfs_usage, pod_logs, prometheus, workspaces
 from ..schemas import (
     KubernetesProjectDetail,
     KubernetesProjects,
@@ -253,6 +253,19 @@ def router(ctx: Context) -> APIRouter:
             return await prometheus.read_pod_metrics(settings.prometheus_url, project_id)
         except (httpx.HTTPError, ValueError) as exc:
             raise HTTPException(503, "Pod metrics are unavailable.") from exc
+
+    @api.get("/projects/{project_id}/storage-usage")
+    async def storage_usage(project_id: LiveProject, user: Viewer):
+        if not user:
+            raise HTTPException(401, "Sign in to view storage usage.")
+        if not settings.prometheus_url or not project_id.endswith("-dev"):
+            return {}
+        owner = workspaces.identity(ctx.auth.issuer, user.id)
+        try:
+            visible = await asyncio.to_thread(nfs_usage.claims, settings, project_id, owner)
+        except (ApiException, ConfigException, HTTPError, OSError) as exc:
+            raise _cluster_connection_error(exc) from exc
+        return await nfs_usage.read(settings.prometheus_url, project_id, visible)
 
     @api.get("/projects/{project_id}/inventory/{section}")
     def inventory(

@@ -548,3 +548,10 @@ def test_fit_never_combines_nodes(monkeypatch):
     nodes[1].cordoned = False
     del used["b"]
     assert run(allocation.workspace_fit, settings, 1000, 4096) is None
+
+
+def test_storage_scope(portal):
+    client, _, _ = portal
+    assert client.get("/api/v1/infrastructure/storage").status_code == 403
+    assert client.get("/api/v1/projects/project-other/storage-usage").status_code == 403
+    assert client.get(f"/api/v1/projects/{PROJECT}/storage-usage").json() == {}

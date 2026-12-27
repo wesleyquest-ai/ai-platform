@@ -1,6 +1,7 @@
 import httpx
 from fastapi import APIRouter, HTTPException
 
+from ..integrations import nfs_usage
 from ..integrations.platform_services import read_history
 from ..schemas import (
     InfrastructureDisabled,
@@ -28,6 +29,14 @@ def router(ctx: Context) -> APIRouter:
         if isinstance(snapshot, InfrastructureSnapshot):
             snapshot.grafana_namespace_dashboard = settings.grafana_namespace_dashboard
         return snapshot
+
+    @api.get("/infrastructure/storage")
+    async def storage(user: Viewer):
+        if not user or not user.admin:
+            raise HTTPException(403, "Administrator access is required.")
+        if not settings.infrastructure_enabled:
+            return {}
+        return await nfs_usage.read(settings.prometheus_url)
 
     @api.get("/infrastructure/services/history")
     async def service_history(user: Viewer, ids: ProjectIds) -> ServiceHistory:

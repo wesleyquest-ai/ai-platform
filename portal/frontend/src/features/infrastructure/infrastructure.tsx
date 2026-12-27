@@ -1,3 +1,4 @@
+import { FilesystemUsage } from "./filesystem"
 import { dashboardRefreshMs, useDashboardQuery } from "@/lib/dashboard-query"
 import { QueryFeedback } from "@/components/common/feedback"
 import { StackedBar } from "@/components/charts/stacked-bar"
@@ -78,6 +79,7 @@ function Summary({ data }: { data: InfrastructureSnapshot }) {
       <p className="col-span-full text-xs text-muted-foreground">Container CPU averaged over 5 minutes · Current memory working set.
         {" "}Requests and limits cover scheduled regular containers. Limits can exceed allocatable.</p>
     </section>
+    <FilesystemUsage />
     <Distribution groups={data.usage_groups} total={data.usage} />
   </>
 }

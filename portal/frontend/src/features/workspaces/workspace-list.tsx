@@ -1,3 +1,4 @@
+import { storageLabel, useStorageUsage } from "../projects/storage-usage"
 import { PodIssue } from "@/components/common/pod-issue"
 import { postApi } from "@/lib/api"
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
@@ -54,6 +55,7 @@ export function Workspaces({project,inventory,refresh,compact=false,featured}: {
   const base = `/projects/${encodeURIComponent(project)}/workspaces`
   const query = useDashboardQuery({...workspaceQuery(base), enabled:!inventory})
   const data = inventory ?? query.data
+  const usage = useStorageUsage(project, !!data?.items.length)
   const [params, setParams] = useSearchParams()
   const creating = !compact && params.get("create") === "workspace" && (!inventory || params.get("project") === project)
   function setCreating(value: boolean) {
@@ -122,7 +124,7 @@ export function Workspaces({project,inventory,refresh,compact=false,featured}: {
         <div className="mr-auto min-w-0 space-y-1 [overflow-wrap:anywhere]">
           <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
             {featured ? <Link className="text-lg hover:underline" to={base}>{w.name}</Link> : w.name}<StatusBadge status={w.state}/></div>
-          <p className="text-xs text-muted-foreground">{featured && project + " · "}{w.image} · {cpuLabel(w.cpu/1000)} · {memoryLabel(w.memory*2**20)}{w.gpu > 0 && " · " + w.gpu + " GPU"} · {w.home>=1024?w.home/1024+" TiB":w.home+" GiB"} home</p>
+          <p className="text-xs text-muted-foreground">{featured && project + " · "}{w.image} · {cpuLabel(w.cpu/1000)} · {memoryLabel(w.memory*2**20)}{w.gpu > 0 && " · " + w.gpu + " GPU"} · {w.home>=1024?w.home/1024+" TiB":w.home+" GiB"} home requested{usage?.used?.[w.id] != null && " · " + storageLabel(usage.used[w.id]) + " used"}</p>
           {(!featured || !running) && <>
           {w.pods===null && <p className="text-xs text-muted-foreground">Pod placement unavailable</p>}
           {w.pods?.map((pod,i)=><div key={i} className="flex flex-wrap items-center gap-2 text-xs">
