@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..catalog import ProjectId
 from ..integrations import airflow, gitops
+from ..services import pipeline_monitor
 from . import releases
 
 ROOT = "platform/dataops/airflow/"
@@ -174,6 +175,7 @@ def plan(files, project, dag, uid, dev_uid):
             "revision": entry["revision"],
             "current": current and current["revision"],
             "images": [i["image"] for i in entry["images"].values()],
+            "previous_images": [i["image"] for i in current["images"].values()] if current else [],
         },
         updates,
         before,
@@ -223,12 +225,38 @@ def release_router(ctx):
             await asyncio.to_thread(verify_runtime, dev, prod, dag, review["target"], before)
             if not approval:
                 return review
-            return await writer.write(
-                head,
-                updates,
-                f"{action} {dag} to production",
-                f"Portal actor: {user.id}\nSource: {review['revision']}",
+            db = ctx.auth.memberships
+            oid = await pipeline_monitor.reserve(db, user, project, dag, action, review)
+            try:
+                result = await writer.write(
+                    head,
+                    updates,
+                    f"{action} {dag} to production",
+                    f"Portal actor: {user.id}\nSource: {review['revision']}",
+                )
+            except Exception:
+                await pipeline_monitor.record(
+                    db, oid, "unconfirmed", failure="Submission uncertain. Check GitOps before retrying."
+                )
+                raise
+            await pipeline_monitor.record(db, oid, "syncing", commit=result["commit"])
+            return {**result, "operation": oid}
+
+    @api.get("/projects/{project}/pipeline-releases/{dag}")
+    async def history(project: ProjectId, dag: str, user: Viewer):
+        releases.authorize(ctx, user, project, "prod")
+        cfg, _ = await asyncio.to_thread(airflow.connection, ctx.settings, project, "prod")
+        if not cfg:
+            return {"items": []}
+        db = ctx.auth.memberships
+        async with db.pool.connection() as conn:
+            rows = await conn.execute(
+                """SELECT id,action,revision,git_commit,phase,started_at,failure FROM pipeline_releases
+              WHERE issuer=%s AND project=%s AND namespace_uid=%s AND dag=%s
+              ORDER BY started_at DESC LIMIT 5""",
+                (db.issuer, project, cfg["uid"], dag),
             )
+            return {"items": await rows.fetchall()}
 
     @api.get(path)
     async def review(project: ProjectId, dag: str, action: Action, user: Viewer):

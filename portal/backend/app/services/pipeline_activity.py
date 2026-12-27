@@ -10,7 +10,7 @@ from ..integrations import airflow
 logger = logging.getLogger(__name__)
 
 
-async def finish(db, oid, state, failure=None):
+async def finish(db, oid, state, failure=None, *, submitted=False):
     phase = "failed" if failure else "done" if state == "success" else "running"
     if state == "unknown":
         phase = "unconfirmed"
@@ -23,6 +23,16 @@ async def finish(db, oid, state, failure=None):
           WHERE issuer=%s AND id=%s AND check_after IS NOT NULL""",
             (phase, failure, phase == "running", db.issuer, oid),
         )
+        if submitted or phase != "running":
+            await conn.execute(
+                """
+              UPDATE pipeline_snapshots s SET check_after=now(),checked_at=NULL,snapshot=NULL
+              FROM pipeline_operations o WHERE o.issuer=%s AND o.id=%s
+                AND (s.issuer,s.project,s.environment,s.namespace_uid,s.dag)=
+                    (o.issuer,o.project,o.environment,o.namespace_uid,o.dag)
+            """,
+                (db.issuer, oid),
+            )
 
 
 async def submit(ctx, user, project, dag, request_id, cfg):
@@ -67,7 +77,7 @@ async def submit(ctx, user, project, dag, request_id, cfg):
         if exc.status_code < 500:
             await finish(db, row["id"], None, "Submission rejected. Check pipeline availability.")
         raise
-    await finish(db, row["id"], result["state"])
+    await finish(db, row["id"], result["state"], submitted=True)
     return result
 
 

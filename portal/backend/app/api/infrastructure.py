@@ -1,7 +1,9 @@
 import httpx
 from fastapi import APIRouter, HTTPException, Query
+from kubernetes.client.exceptions import ApiException
+from urllib3.exceptions import HTTPError
 
-from ..integrations import nfs_usage
+from ..integrations import deployments, nfs_usage
 from ..integrations.platform_services import read_history
 from ..schemas import (
     InfrastructureDisabled,
@@ -39,6 +41,16 @@ def router(ctx: Context) -> APIRouter:
     ):
         ctx.require_operator(user)
         return {"nodes": await placement(settings, cpu, memory, gpu)}
+
+    @api.get("/infrastructure/services/gitops")
+    def service_sync(user: Viewer):
+        ctx.require_operator(user)
+        if not settings.infrastructure_enabled or settings.kubernetes_mode == "demo":
+            raise HTTPException(404, "Platform synchronization unavailable.")
+        try:
+            return deployments.platform_sync(settings)
+        except (ApiException, HTTPError) as exc:
+            raise HTTPException(503, "GitOps status unavailable.") from exc
 
     @api.get("/infrastructure/storage")
     async def storage(user: Viewer):

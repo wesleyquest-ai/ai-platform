@@ -91,6 +91,15 @@ DETAIL_QUERIES = {
         'max by (namespace,pod,uid,phase) (kube_pod_status_phase{phase=~"Running|Pending|Unknown"}) == 1',
         ("namespace", "pod", "uid", "phase"),
     ),
+    "images": (
+        'max by (namespace,pod,uid,image) (kube_pod_container_info{image!=""})',
+        ("namespace", "pod", "uid", "image"),
+    ),
+    "restarts": (
+        "sum by (namespace,pod,uid) (max by (namespace,pod,uid,container) "
+        "(kube_pod_container_status_restarts_total))",
+        ("namespace", "pod", "uid"),
+    ),
     "pod_ready": (
         'min by (namespace,pod,uid) (kube_pod_status_ready{condition="true"})',
         ("namespace", "pod", "uid"),
@@ -176,7 +185,9 @@ async def read_snapshot(
     queries += (LABEL_QUERY,)
     if detailed:
         queries += tuple(
-            scoped_pod_query(query, platform) if key in {"active_pods", "pod_ready"} else query
+            scoped_pod_query(query, platform)
+            if key in {"active_pods", "pod_ready", "images", "restarts"}
+            else query
             for key, (query, _) in DETAIL_QUERIES.items()
         )
     async with httpx.AsyncClient(base_url=str(url).rstrip("/") + "/", timeout=5.0) as client:
@@ -265,12 +276,21 @@ async def read_snapshot(
         "other": [],
     }
     platform_pods: dict[str, list[ServicePod]] = {}
+    images = {}
+    for ns, pod, uid, image in sorted(extra["images"]):
+        images.setdefault((ns, pod, uid), []).append(image)
     for ns, pod, uid, phase in sorted(extra["active_pods"]):
         if _group_name(ns, projects, platform) != "platform":
             continue
         ready = extra["pod_ready"].get((ns, pod, uid))
         platform_pods.setdefault(ns, []).append(
-            ServicePod(name=pod, phase=phase, ready=bool(ready) if ready in (0, 1) else None)
+            ServicePod(
+                name=pod,
+                images=images.get((ns, pod, uid), []),
+                restarts=extra["restarts"].get((ns, pod, uid)),
+                phase=phase,
+                ready=bool(ready) if ready in (0, 1) else None,
+            )
         )
     inventory = {name for (name,) in extra["namespaces"]}
     namespaces = inventory | by_namespace.keys() | ns_requests.keys() | ns_limits.keys()

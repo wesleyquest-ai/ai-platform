@@ -15,6 +15,7 @@ class Application:
     category: str
     description: str
     path: str | None = None
+    integration: str | None = None
 
 
 CATALOG = (
@@ -22,8 +23,9 @@ CATALOG = (
         "airflow",
         "Apache Airflow",
         "Data & pipelines",
-        "Run and inspect development pipelines.",
+        "Run and inspect development and production pipelines.",
         "/pipelines",
+        "airflow",
     ),
     Application("grafana", "Grafana", "Operations", "Explore namespace metrics and dashboards."),
     Application("argocd", "Argo CD", "Operations", "Inspect GitOps deployments and sync history."),
@@ -51,19 +53,22 @@ def public_link(value):
     return url
 
 
-def connections(ctx, user, project=None):
+def connections(ctx, user, project=None, env="dev"):
     if ctx.settings.kubernetes_mode == "demo":
         return
-    for key in sorted(ctx.definitions()):
+    definitions = ctx.definitions()
+    for key in sorted(definitions):
+        if env == "prod" and not definitions[key].production:
+            continue
         if (project and key != project) or not user.can_read(key):
             continue
         try:
-            cfg, _ = airflow.connection(ctx.settings, key)
+            cfg, _ = airflow.connection(ctx.settings, key, env)
         except HTTPException:
             yield key, None, "Unavailable"
             continue
-        if cfg and cfg["dags"]:
-            yield key, cfg, "Configured"
+        if cfg:
+            yield key, cfg, "Configured" if cfg["dags"] else "No pipelines"
         elif project:
             yield key, None, "Not connected"
 
@@ -81,13 +86,38 @@ def catalog(ctx, user, *, manage=False, project=None):
             continue
         links = []
         url = public_link(urls.get(app.id)) if user.admin else None
-        if app.id == "airflow":
-            for key, cfg, status in connections(ctx, user, project):
-                links.append(dict(project=key, status=status, count=len(cfg["dags"]) if cfg else 0))
-                if user.admin and cfg and not url:
-                    url = public_link(cfg["url"])
+        direct = {}
+        if app.integration == "airflow":
+            for env in ("dev", "prod"):
+                if user.admin:
+                    configured = public_link(urls.get("airflow-" + env)) or (url if env == "dev" else None)
+                    if configured:
+                        direct[env] = configured
+                for key, cfg, status in connections(ctx, user, project, env):
+                    if not cfg and status == "Not connected" and env == "prod":
+                        continue
+                    links.append(
+                        dict(
+                            project=key,
+                            environment=env,
+                            status=status,
+                            count=len(cfg["dags"]) if cfg else 0,
+                        )
+                    )
+                    if user.admin and cfg and public_link(cfg["url"]):
+                        direct.setdefault(env, public_link(cfg["url"]))
+            url = direct.get("dev")
         available = any(row["status"] == "Configured" for row in links)
-        if not manage and not (available or url):
+        unavailable = any(row["status"] == "Unavailable" for row in links)
+        if unavailable:
+            state = "Degraded" if available else "Unavailable"
+        elif available or direct or url:
+            state = "Configured"
+        elif urls.get(app.id):
+            state = "Unavailable"
+        else:
+            state = "Not connected"
+        if not manage and not (available or direct or url):
             continue
         if manage and not project and not (links or url or urls.get(app.id) or app.path):
             continue
@@ -96,15 +126,23 @@ def catalog(ctx, user, *, manage=False, project=None):
                 id=app.id,
                 name=app.name,
                 category=app.category,
+                integration=app.integration,
+                capabilities=[
+                    key
+                    for key, enabled in (
+                        ("launch", bool(available and app.path)),
+                        ("external", bool(url or direct)),
+                        ("check", bool(manage and app.integration and available)),
+                        ("configure", bool(manage and project and user.admin and app.integration)),
+                    )
+                    if enabled
+                ],
                 description=app.description,
                 path=app.path if available else None,
                 url=url,
                 connections=links,
-                status="Configured"
-                if available or url
-                else "Unavailable"
-                if any(row["status"] == "Unavailable" for row in links) or urls.get(app.id)
-                else "Not connected",
+                launch_urls=direct,
+                status=state,
             )
         )
     return {"items": rows}

@@ -1,4 +1,4 @@
-"""Airflow v2 API. Each credential is restricted to one development project's reviewed DAGs."""
+"""Airflow v2 API. Each credential is restricted to one project environment's reviewed DAGs."""
 
 import hashlib
 import json
@@ -53,9 +53,44 @@ def connection(settings, project, env="dev"):
         raise HTTPException(503, UNAVAILABLE) from exc
 
 
+def credential_key(cfg):
+    return (cfg["url"], cfg["username"], hashlib.sha256(cfg["password"].encode()).digest())
+
+
+# A short, bounded cache per replica. Callers revalidate membership, UID and DAG before every hit.
+_snapshots = {}
+_read_locks = [threading.Lock() for _ in range(32)]
+_token_locks = [threading.Lock() for _ in range(32)]
+
+
+def recent(cfg, dag, created):
+    with session(cfg, dag) as client:
+        return client.recent(created)
+
+
+def snapshot(cfg, dag, created):
+    key = (credential_key(cfg), cfg["uid"], created, dag)
+    with _read_locks[hash(key) % len(_read_locks)]:
+        with _lock:
+            cached = _snapshots.get(key)
+            if cached and cached[0] > time.monotonic():
+                return cached[1]
+        result = recent(cfg, dag, created)
+        with _lock:
+            if len(_snapshots) >= 512:
+                _snapshots.pop(next(iter(_snapshots)))
+            _snapshots[key] = (time.monotonic() + 4, result)
+        return result
+
+
 def authenticate(client, cfg):
-    # Keep short-lived tokens local to this replica. Rotation changes the cache key.
-    key = hashlib.sha256(cfg["password"].encode()).digest()
+    key = credential_key(cfg)
+    # Concurrent summaries share a short-lived token without serializing unrelated credentials.
+    with _token_locks[hash(key) % len(_token_locks)]:
+        return _token(client, cfg, key)
+
+
+def _token(client, cfg, key):
     with _lock:
         now = time.monotonic()
         entry = _tokens.get(key)
@@ -108,12 +143,23 @@ class Pipeline:
         dag = self.request()
         return dag["is_paused"] or dag.get("is_stale", False) or dag.get("has_import_errors", False)
 
+    def schedule(self):
+        dag = self.request()
+        broken = bool(dag.get("is_stale") or dag.get("has_import_errors"))
+        paused = dag["is_paused"] or broken
+        return dict(
+            paused=paused,
+            broken=broken,
+            schedule=(dag.get("timetable_summary") or "")[:160],
+            next_run=None if paused else dag.get("next_dagrun_run_after"),
+        )
+
     def recent(self, created):
         page = self.request(
             "/dagRuns", params={"order_by": "-run_after", "limit": 8, "run_after_gte": created.isoformat()}
         )
         return {
-            "paused": self.paused(),
+            **self.schedule(),
             "runs": [summary(row) for row in page["dag_runs"][:8] if current(row, created)],
         }
 
@@ -129,7 +175,7 @@ class Pipeline:
         )
         rows = page["dag_runs"]
         return {
-            "paused": self.paused(),
+            **self.schedule(),
             "more": len(rows) > 15,
             "runs": [summary(row) for row in rows[:15] if current(row, created)],
         }
@@ -156,6 +202,15 @@ class Pipeline:
 
     def run_path(self, run, created):
         return self.lookup(run, created)[0]
+
+    def graph(self):
+        data = self.request("/tasks")
+        nodes = data["tasks"]
+        if len(nodes) > 100 or data.get("total_entries", len(nodes)) > len(nodes):
+            raise HTTPException(422, "Graph exceeds 100 tasks.")
+        return {
+            "nodes": [{"id": node["task_id"], "next": node["downstream_task_ids"] or []} for node in nodes]
+        }
 
     def tasks(self, path):
         result = self.request(path + "/taskInstances", params={"limit": 100})
@@ -228,5 +283,6 @@ def summary(row):
         "id": row["dag_run_id"],
         "state": row["state"],
         "time": row["run_after"],
+        "type": row.get("run_type"),
         "duration": row.get("duration"),
     }

@@ -73,6 +73,11 @@ async def test_infrastructure_groups_namespace_usage_and_preserves_missing_measu
         "active_pods": [
             sample({"namespace": "pipelines", "pod": "scheduler", "uid": "x", "phase": "Running"}, 1)
         ],
+        "images": [
+            sample({"namespace": "pipelines", "pod": "scheduler", "uid": "x", "image": "airflow:3.2.2"}, 1),
+            sample({"namespace": "pipelines", "pod": "scheduler", "uid": "old", "image": "stale"}, 1),
+        ],
+        "restarts": [sample({"namespace": "pipelines", "pod": "scheduler", "uid": "x"}, 2)],
         "pod_ready": [sample({"namespace": "pipelines", "pod": "scheduler", "uid": "x"}, 1)],
         "requests": allocations,
         "limits": [sample({"node": "node-b", "namespace": "monitoring", "resource": "cpu"}, 4)],
@@ -82,7 +87,7 @@ async def test_infrastructure_groups_namespace_usage_and_preserves_missing_measu
         "pods": [sample({"phase": "Pending"}, 0), sample({"phase": "Running"}, 4)],
     }.items():
         query = infrastructure.DETAIL_QUERIES[key][0]
-        if key in {"active_pods", "pod_ready"}:
+        if key in {"active_pods", "pod_ready", "images", "restarts"}:
             query = infrastructure.scoped_pod_query(query, {"argocd", "monitoring", "portal-dev"})
         results[query] = rows
 
@@ -153,7 +158,9 @@ async def test_infrastructure_groups_namespace_usage_and_preserves_missing_measu
     assert monitoring["service"] == "monitoring" and monitoring["pods"] is None
     added = next(row for row in groups["platform"]["namespaces"] if row["namespace"] == "pipelines")
     assert added["service"] == "airflow"
-    assert added["pods"] == [{"name": "scheduler", "phase": "Running", "ready": True}]
+    assert added["pods"] == [
+        {"name": "scheduler", "phase": "Running", "ready": True, "images": ["airflow:3.2.2"], "restarts": 2}
+    ]
     assert all(not row["service"] for key in ("system", "projects") for row in groups[key]["namespaces"])
     assert monitoring["requests"]["cpu_cores"] == 3
     assert "empty" in {item["namespace"] for item in groups["other"]["namespaces"]}
@@ -218,3 +225,30 @@ async def test_service_history_scopes_namespaces_and_preserves_gaps(monkeypatch)
     assert result["workflows"][0]["cpu_cores"] == 0
     assert result["workflows"][1]["cpu_cores"] is None
     assert result["workflows"][-1]["memory_bytes"] == 4
+
+
+def test_platform_sync_only_returns_operational_fields(monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from app.integrations import deployments
+
+    monkeypatch.setattr(deployments, "_core_api", lambda *_: nullcontext(object()))
+
+    def listing(api, selector):
+        assert selector == "!platform.ai-platform.io/project"
+        yield {
+            "metadata": {"name": "portal"},
+            "spec": {"destination": {"namespace": "portal-dev"}},
+            "status": {
+                "sync": {"status": "Synced", "revision": "abc"},
+                "health": {"status": "Healthy"},
+                "operationState": {"message": "sensitive detail"},
+            },
+        }
+
+    monkeypatch.setattr(deployments, "applications", listing)
+    result = deployments.platform_sync(SimpleNamespace(kubernetes_mode="in-cluster", kubeconfig=None))
+    assert result == {
+        "portal-dev": [dict(name="portal", sync="Synced", health="Healthy", revision="abc", checked=None)]
+    }

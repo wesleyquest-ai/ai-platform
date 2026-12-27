@@ -205,7 +205,8 @@ def test_application_catalog_and_integration_boundaries(portal):
     assert client.get(check).status_code == 403
     assert client.get(scope).status_code == 403
     user.roles[PROJECT] = "owner"
-    assert client.get(scope).json()["items"] == [item]
+    assert item["capabilities"] == ["launch"]
+    assert client.get(scope).json()["items"] == [{**item, "capabilities": ["launch", "check"]}]
     assert client.get(check).json() == dict(dag=DAG, paused=False)
     assert all(req.method == "GET" or req.url.path == "/auth/token" for req in calls)
     user.projects = []
@@ -252,3 +253,60 @@ def test_separate_production_credentials_and_permissions(portal):
     assert client.get(f"/projects/{PROJECT}/pipeline-releases/{DAG}/promote").status_code == 403
     user.roles[PROJECT] = "owner"
     assert client.get(prod).json()["can_run"]
+
+
+def test_both_environment_directory_snapshots_graph_and_connection_checks(portal):
+    client, user, calls, replies, meta, path = portal
+    cfg = json.loads(path.read_text())
+    cfg.update(url="https://airflow-prod.example.test")
+    path.with_name(PROJECT + ".prod").write_text(json.dumps(cfg))
+    rows = client.get("/pipelines?env=all").json()["items"]
+    assert [r["environment"] for r in rows] == ["dev", "prod"]
+    query = "/pipelines/summary?item=" + PROJECT + ":" + DAG
+    assert client.get(query).json()["items"][0]["runs"][0]["state"] == "success"
+    replies["dagRuns"] = {"dag_runs": [dict(ROW, state="failed")]}
+    assert client.get(query + "&env=prod").json()["items"][0]["runs"][0]["state"] == "failed"
+    assert client.get(query).json()["items"][0]["runs"][0]["state"] == "success"
+    assert len([r for r in calls if r.url.path.endswith("/dagRuns")]) == 2
+    user.roles[PROJECT] = "owner"
+    check = f"/projects/{PROJECT}/integrations/airflow/check?env=prod"
+    assert client.get(check).status_code == 200
+    assert calls[-1].url.host == "airflow-prod.example.test"
+    item = client.get("/applications").json()["items"][0]
+    assert not item["launch_urls"] and len(item["connections"]) == 2
+    user.admin = True
+    assert set(client.get("/applications").json()["items"][0]["launch_urls"]) == {"dev", "prod"}
+    replies["tasks"] = {"tasks": [dict(task_id="load", downstream_task_ids=["check"], params="secret")]}
+    graph = client.get(BASE + "-prod/" + DAG + "/graph")
+    assert graph.json() == {"nodes": [{"id": "load", "next": ["check"]}]}
+    assert calls[-1].url.host == "airflow-prod.example.test"
+
+
+def test_health_only_uses_authorized_catalog_bindings(portal, monkeypatch):
+    from app.services import pipeline_monitor
+
+    client, user, calls, replies, meta, path = portal
+    seen = []
+
+    async def snapshots(db, keys):
+        seen.extend(keys)
+        return {(p, e, dag): {"checked": None, "stale": None, "snapshot": None} for p, e, uid, dag in keys}
+
+    monkeypatch.setattr(pipeline_monitor, "snapshots", snapshots)
+    data = client.get("/pipelines?env=all&health=true").json()
+    assert data["items"][0]["health"]["checked"] is None
+    assert client.get(BASE + "?health=true").json()["connected"]
+    assert seen == [(PROJECT, "dev", "live", DAG)] * 2
+    seen.clear()
+    meta.uid = "recreated"
+    data = client.get("/pipelines?env=all&health=true").json()
+    assert not data["items"] and data["bindings"][0]["status"] == "Unavailable"
+    user.projects = []
+    assert not client.get("/pipelines?health=true").json()["projects"]
+    assert not calls and not seen
+    meta.uid = "live"
+    user.projects = [PROJECT]
+    replies[DAG].update(timetable_summary="@daily", next_dagrun_run_after=ROW["run_after"])
+    assert client.get(RUNS).json()["next_run"] == ROW["run_after"]
+    replies[DAG]["is_paused"] = True
+    assert client.get(RUNS).json()["next_run"] is None

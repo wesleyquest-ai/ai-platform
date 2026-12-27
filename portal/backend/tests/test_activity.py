@@ -195,3 +195,66 @@ def test_pipeline_reconciliation_does_not_repeat_submission(monkeypatch):
             await db.pool.close()
 
     run(exercise)
+
+
+@pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="dedicated PostgreSQL")
+def test_pipeline_shared_status_and_release_history(monkeypatch):
+    import asyncio
+
+    from app.services import pipeline_monitor as monitor
+
+    ctx, user = context()
+    db = ctx.auth.memberships = Memberships(os.environ["TEST_DATABASE_URL"], str(uuid4()))
+    dag = PROJECT + "-daily"
+    keys = [(PROJECT, env, env + "-uid", dag) for env in ("dev", "prod")]
+    reads = []
+
+    def collect(cfg, dag, created):
+        reads.append(cfg["environment"])
+        return dict(paused=False, runs=[dict(state="failed", type="scheduled")])
+
+    monkeypatch.setattr(monitor.airflow, "recent", collect)
+    monkeypatch.setattr(
+        monitor, "binding", lambda ctx, row, env: ({"environment": env, "dags": [dag]}, None)
+    )
+    monkeypatch.setattr(monitor.deployments, "platform_sync", lambda *_: {})
+
+    async def exercise():
+        await db.open()
+        try:
+            await monitor.snapshots(db, keys)
+            await asyncio.gather(monitor.refresh(ctx), monitor.refresh(ctx))
+            assert sorted(reads) == ["dev", "prod"]
+            states = await monitor.snapshots(db, keys)
+            assert states[PROJECT, "prod", dag]["snapshot"]["runs"][0]["type"] == "scheduled"
+            new = await monitor.snapshots(db, [(PROJECT, "dev", "new", dag)])
+            assert new[PROJECT, "dev", dag]["snapshot"] is None
+            review = dict(uid="prod-uid", target="stamp", revision="abc")
+            oid = await monitor.reserve(db, user, PROJECT, dag, "promote", review)
+            with pytest.raises(HTTPException):
+                await monitor.reserve(db, user, PROJECT, dag, "rollback", review)
+            await monitor.record(db, oid, "syncing", commit="commit")
+            monkeypatch.setattr(monitor, "binding", lambda *_: ({"dags": [dag]}, None))
+            api = Mock()
+            monkeypatch.setattr(monitor.airflow, "session", lambda *_: nullcontext(api))
+            row = dict(dag=dag, target="stamp", git_commit="commit")
+            api.request.return_value = {"description": "old"}
+            assert monitor.verify(ctx, row, [dict(sync="Synced", revision="commit")]) == "loading"
+            api.request.return_value = {"description": "stamp", "has_import_errors": True}
+            assert monitor.verify(ctx, row, []) == "syncing"
+            api.request.return_value = {"description": "stamp"}
+            async with db.pool.connection() as conn:
+                await conn.execute("UPDATE pipeline_releases SET check_after=now() WHERE id=%s", (oid,))
+            await monitor.reconcile(ctx)
+            async with db.pool.connection() as conn:
+                cur = await conn.execute("SELECT * FROM activity_feed WHERE id=%s", (oid,))
+                event = await cur.fetchone()
+                assert (event["phase"], event["action"], event["environment"]) == (
+                    "verified",
+                    "promote",
+                    "prod",
+                )
+        finally:
+            await db.pool.close()
+
+    run(exercise)

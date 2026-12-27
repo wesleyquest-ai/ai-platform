@@ -1,3 +1,5 @@
+from typing import Literal
+
 from fastapi import APIRouter, HTTPException
 
 from ..catalog import ProjectId
@@ -33,11 +35,13 @@ def router(ctx: Context):
         return catalog(ctx, user, manage=True, project=project)
 
     @api.get("/projects/{project}/integrations/airflow/check")
-    def check(project: ProjectId, user: Viewer):
+    def check(project: ProjectId, user: Viewer, env: Literal["dev", "prod"] = "dev"):
         manager(user, project)
-        if ctx.settings.kubernetes_mode == "demo":
+        if ctx.settings.kubernetes_mode == "demo" or (
+            env == "prod" and not ctx.definitions()[project].production
+        ):
             raise HTTPException(404, "Airflow unavailable.")
-        cfg, _ = airflow.connection(ctx.settings, project)
+        cfg, _ = airflow.connection(ctx.settings, project, env)
         if not cfg or not cfg["dags"]:
             raise HTTPException(404, "Airflow is not connected.")
         # Probe one permitted DAG using the existing service account. Never launch a run.

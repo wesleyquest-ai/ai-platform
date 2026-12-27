@@ -1,4 +1,4 @@
-"""Project members can read run state. Developers, owners and admins can run and inspect logs."""
+"""Developers operate DEV. Owners and administrators can also operate PROD."""
 
 import asyncio
 from typing import Literal
@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict
 
 from ..catalog import ProjectId
 from ..integrations import airflow
-from ..services import pipeline_activity
+from ..services import pipeline_activity, pipeline_monitor
 from ..services.applications import connections, public_link
 from .dependencies import Context
 from .pipeline_releases import release_router
@@ -35,29 +35,59 @@ def router(ctx: Context):
     def access(user, project, privileged=False, env="dev"):
         if not user or not user.can_read(project) or (privileged and not operator(user, project, env)):
             raise HTTPException(403, "Pipeline access denied.")
-        if project not in ctx.definitions() or ctx.settings.kubernetes_mode == "demo":
+        definitions = ctx.definitions()
+        if project not in definitions or ctx.settings.kubernetes_mode == "demo":
             raise HTTPException(404, "Project not found.")
         if env == "prod":
-            if not ctx.definitions()[project].production:
+            if not definitions[project].production:
                 return None, None
             return airflow.connection(ctx.settings, project, env)
         return airflow.connection(ctx.settings, project)
 
     @api.get("/pipelines")
-    def directory(user: Viewer):
+    async def directory(
+        user: Viewer,
+        env: Literal["dev", "prod", "all"] = "dev",
+        project: ProjectId | None = None,
+        health: bool = False,
+    ):
         if not user:
             raise HTTPException(401, "Sign in required.")
         items = []
         unavailable = []
-        for project, cfg, _ in connections(ctx, user):
-            if cfg:
-                items.extend({"project": project, "dag": dag} for dag in sorted(cfg["dags"]))
-            else:
-                unavailable.append(project)
-        return {"items": items, "unavailable": unavailable}
+        bindings = []
+        keys = []
+        for target in ("dev", "prod") if env == "all" else (env,):
+            rows = await asyncio.to_thread(lambda e=target: list(connections(ctx, user, project, e)))
+            for key, cfg, status in rows:
+                bindings.append(dict(project=key, environment=target, status=status))
+                if cfg:
+                    for dag in sorted(set(cfg["dags"])):
+                        item = {"project": key, "dag": dag}
+                        if env != "dev" or health:
+                            item["environment"] = target
+                        items.append(item)
+                        keys.append((key, target, cfg["uid"], dag))
+                elif status == "Unavailable":
+                    unavailable.append(key + " · " + target.upper())
+        if not health:
+            return {"items": items, "unavailable": unavailable}
+        states = await pipeline_monitor.snapshots(ctx.auth.memberships, keys)
+        for item in items:
+            item["health"] = states.get((item["project"], item["environment"], item["dag"]))
+        return dict(
+            items=items,
+            bindings=bindings,
+            projects=sorted(k for k in ctx.definitions() if user.can_read(k)),
+            unavailable=unavailable,
+        )
 
     @api.get("/pipelines/summary")
-    async def summary(user: Viewer, item: list[str] = Query(min_length=1, max_length=8)):
+    async def summary(
+        user: Viewer,
+        item: list[str] = Query(min_length=1, max_length=8),
+        env: Literal["dev", "prod"] = "dev",
+    ):
         if not user:
             raise HTTPException(401, "Sign in required.")
         requested = [key.partition(":") for key in item]
@@ -66,7 +96,7 @@ def router(ctx: Context):
 
         async def resolve(project):
             try:
-                return await asyncio.to_thread(access, user, project)
+                return await asyncio.to_thread(access, user, project, False, env)
             except HTTPException:
                 return None, None
 
@@ -78,8 +108,7 @@ def router(ctx: Context):
             if not cfg or dag not in cfg["dags"]:
                 return None
             try:
-                with airflow.session(cfg, dag) as client:
-                    return client.recent(created)
+                return airflow.snapshot(cfg, dag, created)
             except HTTPException:
                 return None
 
@@ -88,12 +117,27 @@ def router(ctx: Context):
 
     @api.get(base + "-{env}")
     @api.get(base)
-    def pipelines(project: ProjectId, user: Viewer, env: Literal["dev", "prod"] = "dev"):
-        cfg, _ = access(user, project, env=env)
+    async def pipelines(
+        project: ProjectId, user: Viewer, env: Literal["dev", "prod"] = "dev", health: bool = False
+    ):
+        cfg, _ = await asyncio.to_thread(access, user, project, env=env)
         result = {"dags": sorted(cfg["dags"]) if cfg else [], "can_run": operator(user, project, env)}
+        if health:
+            result["connected"] = bool(cfg)
+            states = await pipeline_monitor.snapshots(
+                ctx.auth.memberships, [(project, env, cfg["uid"], dag) for dag in result["dags"]]
+            )
+            result["health"] = {dag: states.get((project, env, dag)) for dag in result["dags"]}
         if user.admin and cfg:
             result["url"] = public_link(cfg["url"])
         return result
+
+    @api.get(base + "-{env}" + "/{dag}/graph")
+    @api.get(base + "/{dag}/graph")
+    def graph(project: ProjectId, dag: str, user: Viewer, env: Literal["dev", "prod"] = "dev"):
+        cfg, _ = access(user, project, env=env)
+        with airflow.session(cfg, dag) as client:
+            return client.graph()
 
     @api.get(base + "-{env}" + "/{dag}/runs")
     @api.get(base + "/{dag}/runs")

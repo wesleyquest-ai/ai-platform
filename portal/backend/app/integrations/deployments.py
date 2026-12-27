@@ -19,7 +19,7 @@ def exposure(deployment):
     return labels.get(ACCESS, "internal")
 
 
-def applications(api):
+def applications(api, selector=PREFIX + "project"):
     argo = client.CustomObjectsApi(api.api_client)
     token = None
     while True:
@@ -28,7 +28,7 @@ def applications(api):
             "v1alpha1",
             "argocd",
             "applications",
-            label_selector=PREFIX + "project",
+            label_selector=selector,
             limit=250,
             _continue=token,
             _request_timeout=_TIMEOUT,
@@ -37,6 +37,27 @@ def applications(api):
         token = page["metadata"].get("continue")
         if not token:
             break
+
+
+def platform_sync(settings):
+    results = {}
+    with _core_api(settings.kubernetes_mode, settings.kubeconfig) as api:
+        for app in applications(api, selector="!" + PREFIX + "project"):
+            namespace = app.get("spec", {}).get("destination", {}).get("namespace")
+            if not namespace:
+                continue
+            status = app.get("status") or {}
+            sync = status.get("sync") or {}
+            results.setdefault(namespace, []).append(
+                dict(
+                    name=app["metadata"]["name"],
+                    sync=sync.get("status") or "Unknown",
+                    health=(status.get("health") or {}).get("status") or "Unknown",
+                    revision=sync.get("revision"),
+                    checked=status.get("reconciledAt"),
+                )
+            )
+    return results
 
 
 def service(app, allowed, repository):

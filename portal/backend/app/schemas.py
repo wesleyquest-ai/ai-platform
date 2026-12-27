@@ -201,6 +201,8 @@ class InfrastructureNode(WorkloadAllocation):
 
 
 class ServicePod(BaseModel):
+    images: list[str] = []
+    restarts: int | None = None
     name: str
     phase: str
     ready: bool | None
