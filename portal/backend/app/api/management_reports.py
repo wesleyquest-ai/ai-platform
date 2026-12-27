@@ -46,7 +46,7 @@ def router(ctx: Context, access):
                 count(*) FILTER (WHERE phase IN ('done','verified') AND failure IS NULL) AS succeeded,
                 count(*) FILTER (WHERE resource='deployment') AS deployments,
                 count(*) FILTER (WHERE resource='workspace') AS workspaces
-                FROM management_activity WHERE issuer=%s AND started_at>=now()-make_interval(days=>%s)
+                FROM activity_feed WHERE issuer=%s AND started_at>=now()-make_interval(days=>%s)
                 GROUP BY project ORDER BY failed DESC,total DESC,project""",
                 (db.issuer, int(days)),
             )

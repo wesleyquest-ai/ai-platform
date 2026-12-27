@@ -2,7 +2,7 @@ import json
 from contextlib import nullcontext
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import httpx
@@ -59,6 +59,10 @@ def portal(tmp_path, monkeypatch):
             )
         )
     )
+    conn = AsyncMock()
+    conn.execute.return_value.fetchone.return_value = {"id": uuid4()}
+    ctx.auth.memberships = Mock(issuer="test")
+    ctx.auth.memberships.pool.connection.return_value = nullcontext(conn)
     app = FastAPI()
     app.include_router(router(ctx))
     client = TestClient(app)
@@ -99,6 +103,8 @@ def portal(tmp_path, monkeypatch):
 
 def test_scoped_history_tasks_and_logs(portal):
     client, _, calls, *_ = portal
+    assert client.get("/pipelines").json()["items"] == [{"project": PROJECT, "dag": DAG}]
+    assert client.get(RUN).json()["id"] == "manual__x"
     assert client.get(BASE).json() == {"dags": [DAG], "can_run": True}
     history = client.get(RUNS)
     assert len(history.json()["runs"]) == 1
@@ -112,6 +118,7 @@ def test_scoped_history_tasks_and_logs(portal):
 def test_access_and_recreation(portal):
     client, user, calls, replies, meta, path = portal
     user.projects = []
+    assert client.get("/pipelines").json()["items"] == []
     assert client.get(BASE).status_code == 403
     user.projects = [PROJECT]
     user.roles[PROJECT] = "viewer"

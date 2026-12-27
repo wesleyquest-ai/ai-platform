@@ -125,13 +125,17 @@ class Pipeline:
             raise HTTPException(503, "Submission uncertain. Check run history before retrying.") from exc
         return summary(result)
 
-    def run_path(self, run, created):
+    def lookup(self, run, created):
         if not RUN_ID.fullmatch(run):
             raise HTTPException(404, "Run not found.")
         path = "/dagRuns/" + quote(run, safe="")
-        if not current(self.request(path), created):
+        item = self.request(path)
+        if not current(item, created) or item["dag_run_id"] != run:
             raise HTTPException(404, "Run not found.")
-        return path
+        return path, summary(item)
+
+    def run_path(self, run, created):
+        return self.lookup(run, created)[0]
 
     def tasks(self, path):
         result = self.request(path + "/taskInstances", params={"limit": 100})

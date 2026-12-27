@@ -31,7 +31,7 @@ def router(ctx: Context):
         db, access = scope(user)
         async with db.pool.connection() as conn:
             rows = await conn.execute(
-                """SELECT count(*) AS running FROM management_activity
+                """SELECT count(*) AS running FROM activity_feed
                    WHERE phase NOT IN ('done','verified') AND failure IS NULL AND """
                 + ACCESS,
                 access,
@@ -41,7 +41,7 @@ def router(ctx: Context):
                 recent = await conn.execute(
                     """SELECT id,project,kind,action,service,workspace,environment,
                     CASE WHEN failure IS NULL THEN 'Succeeded' ELSE 'Failed' END AS status
-                    FROM management_activity WHERE updated_at>=now()-interval '1 hour'
+                    FROM activity_feed WHERE updated_at>=now()-interval '1 hour'
                     AND (failure IS NOT NULL OR phase IN ('done','verified')) AND """
                     + ACCESS
                     + " ORDER BY updated_at DESC,id LIMIT 30",
@@ -55,7 +55,7 @@ def router(ctx: Context):
         user: Viewer,
         q: str = Query("", max_length=100),
         project: ProjectId | None = None,
-        resource: Literal["project", "workspace", "deployment", "registry"] | None = None,
+        resource: Literal["project", "workspace", "deployment", "pipeline", "registry"] | None = None,
         service: str | None = Query(None, max_length=63),
         environment: Literal["dev", "prod"] | None = None,
         status: Literal["Running", "Failed", "Succeeded"] | None = None,
@@ -68,13 +68,13 @@ def router(ctx: Context):
             rows = await conn.execute(
                 """WITH visible AS (
                     SELECT id,username,project,resource,kind,action,service,environment,workspace,
-                      actor=%(actor)s AS own,workspace_id,phase,started_at,updated_at,
+                      actor=%(actor)s AS own,workspace_id,run_id,phase,started_at,updated_at,
                       CASE WHEN failure IS NOT NULL THEN 'Failed'
                            WHEN phase IN ('done','verified') THEN 'Succeeded' ELSE 'Running' END AS status,
                       CASE WHEN resource='project' AND NOT %(admin)s AND failure IS NOT NULL
                            THEN 'Project operation failed. Contact a platform administrator.'
                            ELSE failure END AS failure
-                    FROM management_activity
+                    FROM activity_feed
                     WHERE """
                 + ACCESS
                 + """

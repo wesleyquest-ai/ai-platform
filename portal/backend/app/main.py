@@ -37,7 +37,7 @@ from .auth import Authentication
 from .config import Settings
 from .db import Memberships
 from .schemas import Health
-from .services import deletions
+from .services import deletions, pipeline_activity
 from .services import operations as changes
 from .services import registry as service_registry
 from .services import workspaces as workspace_service
@@ -98,6 +98,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         service_registry.worker(ctx),
                         delivery.worker(ctx),
                         workspace_service.verify_worker(ctx),
+                        pipeline_activity.worker(ctx),
                         *([workspace_service.worker(ctx)] if settings.workspace_enabled else []),
                     )
             elif auth.issuer and settings.projects_file:

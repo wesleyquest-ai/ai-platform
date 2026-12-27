@@ -224,6 +224,10 @@ GET `/api/v1/service-operations/history?project=…&environment=…&service=…`
 
 Deploy the backend first. Startup applies `003_operations.sql` under the existing migration lock. Previous deletion records get stable operation IDs. Create and update tracking begins with this release. Keep the existing portal database and volume.
 
+For the pipeline directory and project Activity, deploy all backend replicas before the frontend. Startup migration `016_pipeline_activity.sql` adds `pipeline_operations` and the `activity_feed` view. The existing management view remains available during rollout. Only portal submissions enter Activity. Scheduled runs and task logs remain in Airflow.
+
+The backend reserves a request ID per issuer, project, namespace UID and DAG before calling Airflow. Workers claim due rows using `SKIP LOCKED` and check run status without resubmitting. After 15 minutes without confirmation the operation reports a tracking failure. Check the original `portal__<request_id>` in Airflow before starting another run.
+
 Deploy all backend replicas before the Activity UI. The existing startup lock protects migration `011_activity.sql`, which adds `workspace_operations` and a read-only `portal_activity` view over the three histories. Existing service and project records remain in place. Workspace history starts at rollout.
 
 GET `/api/v1/activity` supports `q`, `project`, `resource` (project, workspace, deployment, registry for administrators), `service`, `environment`, `hours`, `status`, `page` and `operation` (UUID). Each page returns up to 15 summaries. The issuer and project grants restrict both counts and rows. Administrators can read all operations for the issuer, owners can read their projects, and other current members can read their own operations. Detailed project traces remain administrator-only.

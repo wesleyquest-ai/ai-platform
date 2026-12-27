@@ -1,6 +1,6 @@
 """Project members can read run state. Developers, owners and admins can run and inspect logs."""
 
-import logging
+import asyncio
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -8,9 +8,8 @@ from pydantic import BaseModel, ConfigDict
 
 from ..catalog import ProjectId
 from ..integrations import airflow
+from ..services import pipeline_activity
 from .dependencies import Context
-
-logger = logging.getLogger(__name__)
 
 
 class Launch(BaseModel):
@@ -19,7 +18,8 @@ class Launch(BaseModel):
 
 
 def router(ctx: Context):
-    api = APIRouter(prefix="/projects/{project}/pipelines")
+    api = APIRouter()
+    base = "/projects/{project}/pipelines"
     Viewer = ctx.viewer
 
     def operator(user, project):
@@ -32,33 +32,58 @@ def router(ctx: Context):
             raise HTTPException(404, "Project not found.")
         return airflow.connection(ctx.settings, project)
 
-    @api.get("")
+    @api.get("/pipelines")
+    def directory(user: Viewer):
+        if not user:
+            raise HTTPException(401, "Sign in required.")
+        items = []
+        unavailable = []
+        if ctx.settings.kubernetes_mode != "demo":
+            for project in sorted(ctx.definitions()):
+                if not user.can_read(project):
+                    continue
+                try:
+                    cfg, _ = airflow.connection(ctx.settings, project)
+                except HTTPException:
+                    unavailable.append(project)
+                    continue
+                if cfg:
+                    items.extend({"project": project, "dag": dag} for dag in sorted(cfg["dags"]))
+        return {"items": items, "unavailable": unavailable}
+
+    @api.get(base)
     def pipelines(project: ProjectId, user: Viewer):
         cfg, _ = access(user, project)
         return {"dags": sorted(cfg["dags"]) if cfg else [], "can_run": operator(user, project)}
 
-    @api.get("/{dag}/runs")
+    @api.get(base + "/{dag}/runs")
     def history(project: ProjectId, dag: str, user: Viewer, offset: int = Query(0, ge=0)):
         cfg, created = access(user, project)
         with airflow.session(cfg, dag) as client:
             return client.history(created, offset)
 
-    @api.post("/{dag}/runs")
-    def launch(project: ProjectId, dag: str, user: Viewer, request: Request, body: Launch):
+    @api.post(base + "/{dag}/runs")
+    async def launch(project: ProjectId, dag: str, user: Viewer, request: Request, body: Launch):
         if not ctx.auth.origin or request.headers.get("origin") != ctx.auth.origin:
             raise HTTPException(403, "Invalid request origin.")
-        cfg, _ = access(user, project, True)
-        with airflow.session(cfg, dag) as client:
-            logger.info("Pipeline requested dag=%s actor=%r request=%s", dag, user.id, body.request_id)
-            return client.start(body.request_id)
+        cfg, _ = await asyncio.to_thread(access, user, project, True)
+        if not cfg or dag not in cfg["dags"]:
+            raise HTTPException(404, "Pipeline not found.")
+        return await pipeline_activity.submit(ctx, user, project, dag, body.request_id, cfg)
 
-    @api.get("/{dag}/runs/{run}/tasks")
+    @api.get(base + "/{dag}/runs/{run}")
+    def run_info(project: ProjectId, dag: str, run: str, user: Viewer):
+        cfg, created = access(user, project)
+        with airflow.session(cfg, dag) as client:
+            return client.lookup(run, created)[1]
+
+    @api.get(base + "/{dag}/runs/{run}/tasks")
     def tasks(project: ProjectId, dag: str, run: str, user: Viewer):
         cfg, created = access(user, project)
         with airflow.session(cfg, dag) as client:
             return client.tasks(client.run_path(run, created))
 
-    @api.get("/{dag}/runs/{run}/logs")
+    @api.get(base + "/{dag}/runs/{run}/logs")
     def logs(
         project: ProjectId,
         dag: str,

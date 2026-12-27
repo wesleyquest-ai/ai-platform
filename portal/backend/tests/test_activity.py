@@ -133,3 +133,47 @@ def test_verify_observes_readiness_restart_token_shutdown_and_cleanup(monkeypatc
     assert not ws.confirmed(ctx, op)
     manager.core.read_namespaced_service.return_value = None
     assert ws.confirmed(ctx, op)
+
+
+@pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="dedicated PostgreSQL")
+def test_pipeline_reconciliation_does_not_repeat_submission(monkeypatch):
+    from app.services import pipeline_activity as monitor
+
+    ctx, user = context()
+    db = ctx.auth.memberships = Memberships(os.environ["TEST_DATABASE_URL"], str(uuid4()))
+    ctx.auth.issuer = db.issuer
+    client = Mock()
+    client.start.side_effect = HTTPException(503, "response lost")
+    monkeypatch.setattr(monitor.airflow, "session", lambda *_: nullcontext(client))
+    observe = Mock(return_value="success")
+    monkeypatch.setattr(monitor, "observe", observe)
+    app = FastAPI()
+    app.include_router(activity.router(ctx))
+
+    async def exercise():
+        await db.open()
+        try:
+            args = (ctx, user, PROJECT, "train", uuid4(), {"uid": "namespace"})
+            for code in (503, 409):
+                with pytest.raises(HTTPException) as error:
+                    await monitor.submit(*args)
+                assert error.value.status_code == code
+            async with db.pool.connection() as conn:
+                await conn.execute(
+                    "UPDATE pipeline_operations SET check_after=now() WHERE issuer=%s", (db.issuer,)
+                )
+            await monitor.tick(ctx)
+            await monitor.tick(ctx)
+            client.start.assert_called_once()
+            observe.assert_called_once()
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url=ctx.auth.origin
+            ) as api:
+                result = await api.get("/activity", params={"resource": "pipeline", "project": PROJECT})
+                (op,) = result.json()["items"]
+                assert op["service"] == "train" and op["status"] == "Succeeded"
+                assert op["run_id"] == "portal__" + str(args[4])
+        finally:
+            await db.pool.close()
+
+    run(exercise)
