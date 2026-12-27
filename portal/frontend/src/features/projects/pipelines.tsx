@@ -43,7 +43,17 @@ export function State({ state }: { state: string }) {
 
 export function Pipelines({ project }: { project: string }) {
   const user = useQuery(sessionQuery).data?.user
-  const base = "/projects/" + encodeURIComponent(project) + "/pipelines"
+  const [params, setParams] = useSearchParams()
+  const prod = params.get("env") === "prod"
+  const base = "/projects/" + encodeURIComponent(project) + (prod ? "/pipelines-prod" : "/pipelines")
+  const environments = (
+    <div className="flex gap-1" role="group" aria-label="Pipeline environment">
+      {["Development", "Production"].map((label, i) => (
+        <Button key={label} size="sm" variant={prod === !!i ? "secondary" : "ghost"}
+          aria-pressed={prod === !!i} onClick={() => setParams(i ? {env: "prod"} : {})}>{label}</Button>
+      ))}
+    </div>
+  )
   const catalog = useDashboardQuery(
     apiQuery<{ dags: string[]; can_run: boolean; url?: string }>(base, [
       base,
@@ -52,27 +62,28 @@ export function Pipelines({ project }: { project: string }) {
       user?.roles?.[project],
     ]),
   )
-  const [params, setParams] = useSearchParams()
   const dags = catalog.data?.dags ?? []
   const dag = params.get("dag") ?? dags[0]
-  if (!catalog.data || catalog.error) return <QueryFeedback query={catalog} />
+  if (!catalog.data || catalog.error) return <>{environments}<QueryFeedback query={catalog} /></>
   if (!dags.length)
     return (
-      <Card>
-        <EmptyState message="No development pipelines connected." />
-      </Card>
+      <div className="grid gap-4">
+        {environments}
+        <Card><EmptyState message={prod ? "No production pipelines connected." : "No development pipelines connected."} /></Card>
+      </div>
     )
   return (
     <div className="grid min-w-0 gap-4">
+      {environments}
       <div className="flex flex-wrap items-center gap-2">
         <Choice
           searchable
           label="Pipeline"
           value={dag}
           options={choices(dags)}
-          onChange={(value) => setParams({ dag: value })}
+          onChange={(value) => setParams(prod ? {env: "prod", dag:value} : {dag:value})}
         />
-        <Badge variant="secondary">Development</Badge>
+
         {user?.admin && catalog.data.url && (
           <Button className="ml-auto" size="sm" variant="outline" asChild>
             <a href={catalog.data.url} target="_blank" rel="noopener noreferrer">
@@ -85,7 +96,12 @@ export function Pipelines({ project }: { project: string }) {
       {!dags.includes(dag) ? (
         <p role="alert">Pipeline unavailable. Select another pipeline.</p>
       ) : (
-        <Runs key={dag} path={base + "/" + encodeURIComponent(dag) + "/runs"} canRun={catalog.data.can_run} />
+        <div key={base + dag} className="grid min-w-0 gap-4">
+          {(user?.admin || user?.roles?.[project] === "owner") && (
+            <PipelineRelease project={project} dag={dag} prod={prod} />
+          )}
+          <Runs path={base + "/" + encodeURIComponent(dag) + "/runs"} canRun={catalog.data.can_run} />
+        </div>
       )}
     </div>
   )
@@ -342,6 +358,60 @@ function Logs({ path, task }: { path: string; task: Task }) {
           {query.data.truncated && "\n… Log truncated"}
         </pre>
       )}
+    </div>
+  )
+}
+
+type Review = {
+  head: string
+  uid: string
+  target: string
+  revision: string
+  current: string | null
+  images: string[]
+}
+
+function PipelineRelease({ project, dag, prod }: { project: string; dag: string; prod: boolean }) {
+  const path = "/projects/" + encodeURIComponent(project) + "/pipeline-releases/" +
+    encodeURIComponent(dag) + (prod ? "/rollback" : "/promote")
+  const label = prod ? "Roll back" : "Promote to production"
+  const client = useQueryClient()
+  const review = useMutation({ mutationFn: () => client.fetchQuery({ ...apiQuery<Review>(path), staleTime: 0, retry: false }) })
+  const submit = useMutation({
+    mutationFn: async ({ head, uid, target }: Review): Promise<{commit: string}> => {
+      const response = await postApi(path, {head, uid, target}, "Could not submit the release.")
+      return response.json()
+    },
+  })
+  const data = review.data
+  if (submit.data) return <p role="status" className="text-sm">
+    GitOps {submit.data.commit.slice(0, 8)} submitted. Check Production after sync.
+    {!data?.current && " New pipelines start paused."}
+  </p>
+  return (
+    <div className="grid min-w-0 justify-items-start gap-2 text-sm">
+      {!data ? (
+        <Button size="sm" variant="outline" disabled={review.isPending} onClick={() => review.mutate()}>
+          {review.isPending ? "Checking…" : label}
+        </Button>
+      ) : (
+        <Card className="grid w-full min-w-0 gap-3 p-4">
+          <strong>{label} · {dag}</strong>
+          <p>Production · {data.current?.slice(0, 8) ?? "First release"} → {data.revision.slice(0, 8)}</p>
+          {data.images.map(image => <code key={image} className="break-all text-xs">{image}</code>)}
+          {!data.current && <p>Starts paused. An administrator must enable project access before the first run.</p>}
+          <div className="flex gap-2">
+            <Button size="sm" disabled={submit.isPending || submit.isError} onClick={() => submit.mutate(data)}>
+              {submit.isPending ? "Submitting…" : "Confirm " + label.toLowerCase()}
+            </Button>
+            <Button size="sm" variant="ghost" disabled={submit.isPending} onClick={() => {
+              review.reset()
+              submit.reset()
+            }}>Cancel</Button>
+          </div>
+        </Card>
+      )}
+      {(review.error || submit.error) && <p role="alert">{review.error?.message ?? submit.error?.message}</p>}
     </div>
   )
 }

@@ -24,26 +24,28 @@ UNAVAILABLE = "Airflow is unavailable. Check the pipeline connection."
 RUN_ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:+~-]{0,249}")
 
 
-def connection(settings, project):
+def connection(settings, project, env="dev"):
+    key = project + (".prod" if env == "prod" else "")
     try:
-        cfg = json.loads((settings.pipelines_dir / project).read_text())
+        cfg = json.loads((settings.pipelines_dir / key).read_text())
         # A projected ConfigMap overrides the legacy list, including an explicitly empty list.
-        catalog = settings.pipelines_dir / (project + ".json")
+        catalog = settings.pipelines_dir / (key + ".json")
         if catalog.is_file():
             entry = json.loads(catalog.read_text())
             if entry["uid"] != cfg["uid"]:
-                raise HTTPException(409, "Reconnect pipelines for this development environment.")
+                raise HTTPException(409, "Reconnect pipelines for this environment.")
             cfg["dags"] = entry["dags"]
-        if not re.fullmatch(r"https://airflow-dev\.[a-z0-9.-]+", cfg["url"]):
+        if not re.fullmatch(rf"https://airflow-{env}\.[a-z0-9.-]+", cfg["url"]):
             raise ValueError
         if not isinstance(cfg["dags"], list) or not all(
             re.fullmatch(project + r"-[a-z][a-z0-9-]{0,49}", dag) for dag in cfg["dags"]
         ):
             raise ValueError
         with kubernetes._core_api(settings.kubernetes_mode, settings.kubeconfig) as api:
-            meta = api.read_namespace(project + "-dev", _request_timeout=kubernetes._TIMEOUT).metadata
+            meta = api.read_namespace(project + "-" + env, _request_timeout=kubernetes._TIMEOUT).metadata
         if meta.uid != cfg["uid"] or meta.deletion_timestamp:
-            raise HTTPException(409, "Reconnect pipelines for this development environment.")
+            raise HTTPException(409, "Reconnect pipelines for this environment.")
+        cfg["environment"] = env
         return cfg, meta.creation_timestamp
     except FileNotFoundError:
         return None, None

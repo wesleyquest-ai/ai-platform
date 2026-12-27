@@ -41,7 +41,7 @@ def portal(tmp_path, monkeypatch):
         SimpleNamespace(pipelines_dir=tmp_path, kubernetes_mode="in-cluster", kubeconfig=None),
         SimpleNamespace(require_user=lambda: user, origin=ORIGIN),
     )
-    ctx.definitions = lambda: {PROJECT: object()}
+    ctx.definitions = lambda: {PROJECT: SimpleNamespace(production=True)}
     meta = SimpleNamespace(
         uid="live", creation_timestamp=datetime(2026, 6, 1, tzinfo=UTC), deletion_timestamp=None
     )
@@ -213,3 +213,26 @@ def test_bounded_summary(portal):
     assert client.get(path, params={"item": [key] * 9}).status_code == 422
     user.projects = []
     assert client.get(path, params={"item": key}).status_code == 403
+
+
+def test_separate_production_credentials_and_permissions(portal):
+    client, user, _, _, meta, path = portal
+    prod = BASE + "-prod"
+    assert client.get(prod).json() == {"dags": [], "can_run": False}
+    config = json.loads(path.read_text())
+    config.update(url="https://airflow-prod.example.test", uid="prod", dags=[])
+    path.with_name(PROJECT + ".prod").write_text(json.dumps(config))
+    path.with_name(PROJECT + ".prod.json").write_text(json.dumps({"uid": "prod", "dags": [DAG]}))
+    assert client.get(prod).status_code == 409
+    meta.uid = "prod"
+    assert client.get(prod).json() == {"dags": [DAG], "can_run": False}
+    assert (
+        client.post(
+            prod + "/" + DAG + "/runs", headers=HEADERS, json={"request_id": str(uuid4())}
+        ).status_code
+        == 403
+    )
+    assert client.get(LOG.replace(BASE, prod)).status_code == 403
+    assert client.get(f"/projects/{PROJECT}/pipeline-releases/{DAG}/promote").status_code == 403
+    user.roles[PROJECT] = "owner"
+    assert client.get(prod).json()["can_run"]

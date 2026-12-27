@@ -34,12 +34,22 @@ async def submit(ctx, user, project, dag, request_id, cfg):
         await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", ("|".join(scope),))
         cur = await conn.execute(
             """INSERT INTO pipeline_operations
-          (issuer,actor,username,project,namespace_uid,dag,run_id)
-          SELECT %s,%s,%s,%s,%s,%s,%s WHERE NOT EXISTS (
+          (issuer,actor,username,project,namespace_uid,dag,run_id,environment)
+          SELECT %s,%s,%s,%s,%s,%s,%s,%s WHERE NOT EXISTS (
             SELECT 1 FROM pipeline_operations
             WHERE issuer=%s AND project=%s AND namespace_uid=%s AND dag=%s AND check_after IS NOT NULL
           ) ON CONFLICT DO NOTHING RETURNING id""",
-            (db.issuer, user.id, user.name, project, cfg["uid"], dag, run, *scope),
+            (
+                db.issuer,
+                user.id,
+                user.name,
+                project,
+                cfg["uid"],
+                dag,
+                run,
+                cfg.get("environment", "dev"),
+                *scope,
+            ),
         )
         row = await cur.fetchone()
     if not row:
@@ -64,7 +74,7 @@ async def submit(ctx, user, project, dag, request_id, cfg):
 def observe(ctx, row):
     if row["project"] not in ctx.definitions():
         raise HTTPException(404, "Project removed.")
-    cfg, created = airflow.connection(ctx.settings, row["project"])
+    cfg, created = airflow.connection(ctx.settings, row["project"], row["environment"])
     if not cfg or cfg["uid"] != row["namespace_uid"]:
         raise HTTPException(409, "Connection changed.")
     with airflow.session(cfg, row["dag"]) as client:

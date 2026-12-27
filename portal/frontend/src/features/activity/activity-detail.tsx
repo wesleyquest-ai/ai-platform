@@ -76,7 +76,7 @@ function ResourceLinks({ op }: { op: Operation }) {
         Manage registries
       </Link>
     )
-  if(op.kind==="pipeline" && op.service)return <Button asChild variant="outline" size="sm"><Link to={"/projects/"+op.project+"/pipelines?"+new URLSearchParams({dag:op.service,...(op.run_id?{run:op.run_id}:{})})}>View pipeline run</Link></Button>
+  if(op.kind==="pipeline" && op.service)return <Button asChild variant="outline" size="sm"><Link to={"/projects/"+op.project+"/pipelines?"+new URLSearchParams({dag:op.service,...(op.environment==="prod"?{env:"prod"}:{}),...(op.run_id?{run:op.run_id}:{})})}>View pipeline run</Link></Button>
   if (op.kind === "workspace") {
     return op.own && op.workspace_id && hasWorkspaceRole(user, op.project) ? <WorkspaceLinks op={op} /> : null
   }
