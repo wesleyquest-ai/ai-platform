@@ -27,9 +27,18 @@ RUN_ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.:+~-]{0,249}")
 def connection(settings, project):
     try:
         cfg = json.loads((settings.pipelines_dir / project).read_text())
+        # A projected ConfigMap overrides the legacy list, including an explicitly empty list.
+        catalog = settings.pipelines_dir / (project + ".json")
+        if catalog.is_file():
+            entry = json.loads(catalog.read_text())
+            if entry["uid"] != cfg["uid"]:
+                raise HTTPException(409, "Reconnect pipelines for this development environment.")
+            cfg["dags"] = entry["dags"]
         if not re.fullmatch(r"https://airflow-dev\.[a-z0-9.-]+", cfg["url"]):
             raise ValueError
-        if not all(re.fullmatch(project + r"-[a-z][a-z0-9-]{0,49}", dag) for dag in cfg["dags"]):
+        if not isinstance(cfg["dags"], list) or not all(
+            re.fullmatch(project + r"-[a-z][a-z0-9-]{0,49}", dag) for dag in cfg["dags"]
+        ):
             raise ValueError
         with kubernetes._core_api(settings.kubernetes_mode, settings.kubeconfig) as api:
             meta = api.read_namespace(project + "-dev", _request_timeout=kubernetes._TIMEOUT).metadata

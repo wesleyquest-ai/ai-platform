@@ -153,3 +153,18 @@ def test_trigger_and_upstream_errors(portal):
     replies["dagRuns"] = 403
     failure = client.get(RUNS)
     assert failure.status_code == 503 and "hidden" not in failure.text
+
+
+def test_projected_catalog_overrides_bootstrap_without_rotating_credentials(portal):
+    client, _, calls, _, _, path = portal
+    credentials = path.read_bytes()
+    catalog = path.with_suffix(".json")
+    for dags in [[PROJECT + "-etl"], []]:
+        catalog.write_text(json.dumps({"uid": "live", "dags": dags}))
+        assert client.get(BASE).json()["dags"] == dags
+        assert client.get(RUNS).status_code == 404
+    catalog.write_text(json.dumps({"uid": "old", "dags": [DAG]}))
+    assert client.get(BASE).status_code == 409
+    catalog.write_text(json.dumps({"uid": "live", "dags": ["project-other-etl"]}))
+    assert client.get(BASE).status_code == 503
+    assert not calls and path.read_bytes() == credentials
