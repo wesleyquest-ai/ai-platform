@@ -1,3 +1,8 @@
+import { usePins } from "@/hooks/use-preference"
+import { useQuery } from "@tanstack/react-query"
+import { sessionQuery } from "../auth/api"
+import { catalogQuery } from "../applications/api"
+import { ServiceIcon } from "../applications/service-icon"
 import { QueryFeedback } from "@/components/common/feedback"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { Link } from "react-router"
@@ -11,22 +16,37 @@ import type { ProjectDirectory } from "../projects/api"
 
 export function Shortcuts({ projects }: { projects: ProjectDirectory }) {
   const { data } = usePreferences()
-  if (!data) return null
-  const rows = projects.items
-    .filter((p) => data[p.id]?.favorite || data[p.id]?.visited_at)
-    .sort(projectOrder(data))
-    .slice(0, 4)
-  if (!rows.length) return null
+  const { pins } = usePins("application-pins")
+  const user = useQuery(sessionQuery).data?.user
+  const apps = useDashboardQuery({ ...catalogQuery(user), enabled: !!user && pins.size > 0, staleTime: 30000 })
+  const favorites = apps.data?.items.filter((app) => pins.has(app.id)).slice(0, 4) ?? []
+  const rows = !data
+    ? []
+    : projects.items
+        .filter((p) => data[p.id]?.favorite || data[p.id]?.visited_at)
+        .sort(projectOrder(data))
+        .slice(0, 4)
+  if (!rows.length && !favorites.length) return null
   return (
     <section aria-label="Favorites and recently visited" className="flex flex-wrap items-center gap-2">
       <h2 className="mr-1 text-sm font-medium">Quick access</h2>
+      {favorites.map((app) => (
+        <Link
+          className="focus-ring flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm hover:bg-muted"
+          key={app.id}
+          to={app.path ?? "/applications#" + app.id}
+        >
+          <ServiceIcon id={app.id} />
+          {app.name}
+        </Link>
+      ))}
       {rows.map((p) => (
         <Link
           key={p.id}
           to={"/projects/" + encodeURIComponent(p.id)}
           className="focus-ring flex max-w-full items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm hover:bg-muted"
         >
-          {data[p.id].favorite ? (
+          {data?.[p.id]?.favorite ? (
             <Star size={15} className="shrink-0 fill-favorite text-favorite" aria-label="Favorite" />
           ) : (
             <History size={15} aria-label="Recently visited" />
@@ -44,9 +64,9 @@ export function ServiceSummary() {
   const rows = live ? platformRows(live) : []
   const nodes = live?.nodes ?? []
   const issues = [
-    nodes.some(node => node.ready === false) && "Not ready",
-    nodes.some(node => node.memory_pressure) && "Memory pressure",
-    nodes.some(node => node.disk_pressure) && "Disk pressure",
+    nodes.some((node) => node.ready === false) && "Not ready",
+    nodes.some((node) => node.memory_pressure) && "Memory pressure",
+    nodes.some((node) => node.disk_pressure) && "Disk pressure",
   ].filter(Boolean)
   return (
     <Card className="gap-3 p-5 shadow-none">
@@ -56,17 +76,22 @@ export function ServiceSummary() {
           View all
         </Link>
       </div>
-      {nodes.length > 0 && <Link to="/infrastructure/nodes" className="flex flex-wrap justify-between gap-2 text-sm hover:underline">
-        <span>{nodes.filter(node => node.ready).length} / {nodes.length} nodes ready</span>
-        {!!issues.length && <span className="font-medium text-warning">{issues.join(" · ")}</span>}
-      </Link>}
-      <p className="text-xs text-muted-foreground">{query.data?.status==="live" && query.data.running_pods!=null && <strong className="text-foreground">{query.data.running_pods} running pods across the cluster · </strong>}Readiness by namespace</p>
-      <QueryFeedback query={query} />
-      {query.data && !rows.length && (
-        <p className="text-sm text-muted-foreground">
-          Service metrics unavailable.
-        </p>
+      {nodes.length > 0 && (
+        <Link to="/infrastructure/nodes" className="flex flex-wrap justify-between gap-2 text-sm hover:underline">
+          <span>
+            {nodes.filter((node) => node.ready).length} / {nodes.length} nodes ready
+          </span>
+          {!!issues.length && <span className="font-medium text-warning">{issues.join(" · ")}</span>}
+        </Link>
       )}
+      <p className="text-xs text-muted-foreground">
+        {query.data?.status === "live" && query.data.running_pods != null && (
+          <strong className="text-foreground">{query.data.running_pods} running pods across the cluster · </strong>
+        )}
+        Readiness by namespace
+      </p>
+      <QueryFeedback query={query} />
+      {query.data && !rows.length && <p className="text-sm text-muted-foreground">Service metrics unavailable.</p>}
       <div className="divide-y">
         {rows.slice(0, 5).map((row) => {
           const pods = row.pods ?? []
@@ -78,10 +103,7 @@ export function ServiceSummary() {
                 ? "Ready"
                 : "Needs attention"
           return (
-            <div
-              key={row.namespace}
-              className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
-            >
+            <div key={row.namespace} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
               <span className="break-all">
                 {row.service || row.namespace}{" "}
                 {pods.length > 0 && (

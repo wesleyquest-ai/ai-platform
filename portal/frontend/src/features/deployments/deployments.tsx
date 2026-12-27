@@ -7,7 +7,7 @@ import { projectsQuery } from "../projects/api"
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { CircleAlert, LoaderCircle } from "lucide-react"
-import { Choice, choices, environments, SearchField, ClearFilters } from "@/components/common/filters"
+import { ScopeFilters, SearchField, ClearFilters } from "@/components/common/filters"
 import { ServiceTable } from "./service-table"
 import { ServiceOperations } from "./service-operations"
 import { useLocation, useNavigate, useSearchParams } from "react-router"
@@ -78,10 +78,7 @@ export function Deployments({project,canRegister,production}: {project?: string;
         <StatusFilters options={groups} value={filter} onChange={value=>update("status",value)} />
         <div className="flex flex-wrap gap-2">
           <SearchField label="Search deployments" placeholder="Search service, image or revision" value={search} onChange={v=>update("q",v)}/>
-          <Choice label="Environment" value={environment} onChange={v=>update("env",v)}
-            options={[["","All environments"],...environments]}/>
-          {!project && <Choice searchable label="Project" value={selected ?? ""} onChange={v=>update("project",v)}
-            options={[["","All projects"],...choices([...new Set((query.data ?? []).map(r=>r.project))].sort())]}/>}
+          <ScopeFilters environment={environment} project={selected??""} projects={project?undefined:query.data.map(row=>row.project)} change={update}/>
           {filtering && <ClearFilters clear={()=>setParams(prev=>{
             const next = new URLSearchParams(prev)
             for (const key of ["q","project","env","status","release","tab"]) next.delete(key)

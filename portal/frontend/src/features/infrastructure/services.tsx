@@ -1,3 +1,6 @@
+import {useDashboardQuery} from "@/lib/dashboard-query"
+import {apiQuery} from "@/lib/api"
+import {RelativeTime} from "@/components/common/refresh"
 import {compareValues} from "@/lib/list"
 import { ResourceBar } from "@/components/common/resource-meter"
 import { QueryFeedback } from "@/components/common/feedback"
@@ -40,6 +43,8 @@ function Meter({ row, metric }: { row: NamespaceMetrics; metric: typeof metrics[
 
 function ServiceDetail({row, dashboard}: {row: NamespaceMetrics; dashboard?: string | null}) {
   const history = useServiceHistory(true)
+  const gitops=useDashboardQuery({...apiQuery<Record<string,{name:string;sync:string;health:string;revision?:string;checked?:string}[]>>("/infrastructure/services/gitops"),staleTime:30000,retry:false})
+  const apps=gitops.data?.[row.namespace]
   const points = history.data?.namespaces[row.namespace]?.map(p => ({time:p.timestamp,cpu:p.cpu_cores,memory:p.memory_bytes}))
   const link = dashboard ? new URL(dashboard) : null
   link?.searchParams.set("var-namespace", row.namespace)
@@ -58,11 +63,18 @@ function ServiceDetail({row, dashboard}: {row: NamespaceMetrics; dashboard?: str
         return <span key={key}>{title} · {value == null ? "No data" : format(value)}</span>
       })}
     </div>
+    <section className="space-y-2"><h3 className="font-medium">GitOps</h3>
+ {gitops.isError?<p className="text-xs text-muted-foreground">GitOps status unavailable.</p>:gitops.isPending?"Loading…":!apps?.length?<p className="text-xs text-muted-foreground">No matching application.</p>:apps.map(a=>
+ <div key={a.name} className="flex flex-wrap items-center gap-3 rounded-md border bg-card p-3"><span className="mr-auto break-all">{a.name}</span>
+ <StatusBadge status={a.sync}/><StatusBadge status={a.health}/>
+ {a.revision&&<code title={a.revision} className="text-xs">{a.revision.slice(0,12)}</code>}
+ {a.checked&&<RelativeTime time={Date.parse(a.checked)}/>}</div>)}</section>
     <section className="space-y-2"><h3 className="font-medium">Active pods</h3>
       {row.pods?.length ? <ul className="max-h-64 divide-y overflow-auto rounded-md border bg-card">
         {row.pods.map(pod => <li key={pod.name} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-          <span className="min-w-0 [overflow-wrap:anywhere]">{pod.name}</span>
-          <span className="flex items-center gap-2 text-xs text-muted-foreground">{pod.phase}
+          <div className="grid min-w-0 gap-1 [overflow-wrap:anywhere]">{pod.name}
+ {pod.images?.map(image=><code className="text-xs text-muted-foreground" title={image} key={image}>{image.replace(/([a-f0-9]{12})[a-f0-9]{28,52}$/, "$1…")}</code>)}</div>
+          <span className="flex items-center gap-2 text-xs text-muted-foreground">{pod.restarts!=null&&<span className={pod.restarts?"text-warning":""}>{pod.restarts} restarts</span>}{pod.phase}
             <StatusBadge status={pod.ready == null ? "Unknown" : pod.ready ? "Ready" : "Not Ready"}/></span>
         </li>)}
       </ul> : <p className="text-muted-foreground">No active pod metrics.</p>}

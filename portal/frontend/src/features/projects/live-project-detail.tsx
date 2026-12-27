@@ -1,6 +1,7 @@
 import Applications from "../applications/applications"
 import {useEffect,useRef} from "react"
 import {Activity} from "../activity/activity"
+import {PipelineLinks} from "./pipeline-links"
 import {ProjectMenu,ProjectTabs} from "./project-navigation"
 import { resourceSections,hasWorkspaceRole,canManageServices,canOpenSection,projectPath } from "@/config/navigation"
 import { QuotaMeter } from "@/components/common/resource-meter"
@@ -8,7 +9,7 @@ import { useDashboardQuery } from "@/lib/dashboard-query"
 import { Choice, environments } from "@/components/common/filters"
 import { EnvironmentCard, productionQuery } from "./production"
 import { Workspaces } from "../workspaces/workspace-list"
-import { Pipelines } from "./pipelines"
+import Pipelines from "./pipeline-directory"
 import { RecentDeployments } from "../deployments/recent-deployments"
 import { Deployments } from "../deployments/deployments"
 import { Inventory, Pods } from "./development-resources"
@@ -82,6 +83,7 @@ export function LiveProjectDetail({ data, updated }: {
               <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 break-all font-medium capitalize">{label==="Project ID"?<code className="normal-case">{value}</code>:value}</dd></div>)}
           </dl>
         </Card>
+        <PipelineLinks project={data.id}/>
         <EnvironmentCard id={data.id} data={data} admin={!!admin}/>
         <QueryFeedback query={production} />
         {production.data && <EnvironmentCard id={data.id} production admin={!!admin} data={production.data.configured ? {

@@ -1,3 +1,7 @@
+import { usePipelineHealth } from "../projects/pipeline-api"
+import { pipelineRows } from "../projects/pipeline-filters"
+import { activityQuery } from "@/components/operations/api"
+import { useDashboardQuery } from "@/lib/dashboard-query"
 import { TriangleAlert } from "lucide-react"
 import { Link } from "react-router"
 import { attention, failed, type Release } from "../deployments/api"
@@ -20,6 +24,11 @@ export function OverviewAttention({
   deployments?: Release[]
   readings?: Record<string, Reading>
 }) {
+  const pipelines = usePipelineHealth()
+  const failures = useDashboardQuery({
+    ...activityQuery("resource=pipeline&hours=24&status=Failed"),
+    retry: false,
+  })
   const issues = deployments?.filter(attention) ?? []
   const links: { to: string; label: string }[] = []
   if (workspaceIssues)
@@ -30,6 +39,20 @@ export function OverviewAttention({
         " " +
         (workspaceIssues === 1 ? "workspace needs" : "workspaces need") +
         " attention · Troubleshoot",
+    })
+  const states = pipelineRows(pipelines.data?.items ?? [], "", "", "", "Failed", "")
+  if (states.rows.length)
+    links.push({
+      to: "/pipelines?status=Failed",
+      label: states.rows.length + (states.rows.length === 1 ? " pipeline" : " pipelines") + " · Latest run failed",
+    })
+  if (pipelines.data?.unavailable.length || states.options.some((o) => o.value === "Unavailable" && o.count))
+    links.push({ to: "/pipelines", label: "Check pipeline connections" })
+  const count = failures.data?.counts?.failed
+  if (count)
+    links.push({
+      to: "/activity?resource=pipeline&hours=24&status=Failed",
+      label: count + " failed portal pipeline " + (count === 1 ? "operation" : "operations") + " · Last 24h",
     })
   if (problemCount)
     links.push({

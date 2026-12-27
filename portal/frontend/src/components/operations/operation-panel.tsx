@@ -84,7 +84,7 @@ function OperationContent({summary,admin,now,actions,tab,onTabChange}:Props & {
           ))}
         </TabsList>
         <TabsContent className="min-h-0 space-y-4 overflow-y-auto overscroll-contain py-4" value="overview">
-          {op.kind==="pipeline" && <p>Pipeline run · <code className="break-all">{op.run_id}</code></p>}
+          {op.kind==="pipeline" && op.run_id && <p>Pipeline run · <code className="break-all">{op.run_id}</code></p>}
           {op.kind!=="registry" && op.kind!=="pipeline" && <Steps op={op} events={events} now={updated}/>}
           {op.kind === "delete" && op.status !== "Succeeded" && (
             <p className="text-muted-foreground">

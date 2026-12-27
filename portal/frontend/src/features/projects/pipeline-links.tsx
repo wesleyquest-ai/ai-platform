@@ -1,0 +1,83 @@
+import { Link } from "react-router"
+import { EnvironmentBadge } from "@/components/common/environment-badge"
+import { useDashboardQuery } from "@/lib/dashboard-query"
+import { deploymentQuery, refreshInterval, releaseState } from "../deployments/api"
+import { envs, usePipelineHealth } from "./pipeline-api"
+import { matches } from "./pipeline-filters"
+
+export function PipelineLinks({ project }: { project: string }) {
+  const query = usePipelineHealth(project)
+  const apps = useDashboardQuery({ ...deploymentQuery(project), refetchInterval: refreshInterval })
+  const base = "/projects/" + project
+  const columns = envs.filter(
+    (env) =>
+      env === "dev" ||
+      query.data?.bindings?.some((b) => b.environment === env) ||
+      apps.data?.some((r) => r.environment === env) ||
+      query.data?.items.some((i) => i.environment === env),
+  )
+  if (
+    !query.data?.items.length &&
+    !query.data?.unavailable.length &&
+    !query.data?.bindings?.some((b) => b.status !== "Not connected") &&
+    !apps.data?.length
+  )
+    return null
+  return (
+    <section
+      aria-label="Environment summary"
+      className="col-span-full grid gap-4 rounded-xl border bg-card p-4 text-sm @2xl/main:grid-cols-2"
+    >
+      {columns.map((env) => {
+        const rows = query.data?.items.filter((i) => (i.environment ?? "dev") === env) ?? []
+        const status = ["Failed", "Unavailable", "Running", "Paused"].find((v) => rows.some((i) => matches(i, v)))
+        const count = status ? rows.filter((i) => matches(i, status)).length : rows.length
+        const binding = query.data?.bindings?.find((b) => b.environment === env)?.status
+        const releases = apps.data?.filter((r) => r.environment === env) ?? []
+        const alert = releases.filter((r) => releaseState(r) === "attention").length
+        const pending = rows.some((i) => i.health && !i.health.checked)
+        return (
+          <div key={env} className="grid gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-1">
+              <EnvironmentBadge environment={env} />
+              <span className="text-xs text-muted-foreground">
+                Airflow ·{" "}
+                {query.error ? "Unavailable" : (binding ?? (rows.length ? "Configured" : "Not connected"))}
+              </span>
+            </div>
+            <Link
+              className="flex justify-between gap-2 hover:underline"
+              to={base + "/pipelines?env=" + env + (status ? "&status=" + status : "")}
+            >
+              Pipelines
+              <span className={status === "Failed" ? "text-destructive" : ""}>
+                {query.error || binding === "Unavailable"
+                  ? "Unavailable"
+                  : status
+                    ? count + " " + status.toLowerCase()
+                    : pending
+                      ? "Checking…"
+                      : count + " registered"}
+              </span>
+            </Link>
+            <Link
+              className="flex justify-between gap-2 hover:underline"
+              to={base + "/deployments?env=" + env + (alert ? "&status=attention" : "")}
+            >
+              Deployments
+              <span className={alert ? "text-warning" : ""}>
+                {apps.error
+                  ? "Unavailable"
+                  : apps.isPending
+                    ? "Checking…"
+                    : alert
+                      ? alert + " need attention"
+                      : releases.length + " total"}
+              </span>
+            </Link>
+          </div>
+        )
+      })}
+    </section>
+  )
+}

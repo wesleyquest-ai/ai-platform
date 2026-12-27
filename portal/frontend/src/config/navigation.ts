@@ -82,7 +82,7 @@ export function projectPath(project: string, section: string, params: URLSearchP
   if (section === "overview") return base
   const next = new URLSearchParams()
   const env = params.get("env")
-  if (["deployments", "resources"].includes(section) && (env === "dev" || env === "prod")) next.set("env", env)
+  if (["deployments","pipelines", "resources"].includes(section) && (env === "dev" || env === "prod")) next.set("env", env)
   const resource = params.get("section")
   if (section === "resources" && resource && resourceSections.includes(resource)) next.set("section", resource)
   return base + "/" + section + (next.size ? "?" + next : "")

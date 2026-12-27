@@ -58,7 +58,7 @@ function Results({ user }: { user: PortalUser | null }) {
     }
   }
   if(live)for(const app of apps.data?.items??[])groups.Applications.push({label:app.name,context:app.category,href:"/applications?"+new URLSearchParams({q:app.name})})
-  if(live)for(const item of pipelines.data?.items??[])groups.Pipelines.push({label:item.dag,context:"Pipeline · "+item.project,href:pipelineLink(item)})
+  if(live)for(const item of pipelines.data?.items??[])groups.Pipelines.push({label:item.dag,context:"Pipeline · "+item.project+" · "+(item.environment??"dev").toUpperCase(),href:pipelineLink(item)})
   if (live) for (const row of releases.data ?? []) {
     groups.Services.push({label:row.service, context:row.project + " · " + row.environment.toUpperCase(),
       href:"/deployments?" + new URLSearchParams({release:row.application})})

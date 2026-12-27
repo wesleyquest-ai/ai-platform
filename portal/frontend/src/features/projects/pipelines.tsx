@@ -1,117 +1,114 @@
+import { PipelineRelease } from "./pipeline-release"
 import { Link, useSearchParams } from "react-router"
-import { Choice, choices } from "@/components/common/filters"
+import { EnvironmentBadge } from "@/components/common/environment-badge"
+import { pipelineBase, type PipelineItem } from "./pipeline-api"
+import { TaskGraph } from "./task-graph"
 import { activityKey } from "@/components/operations/api"
 import { sessionQuery } from "@/features/auth/api"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { useDashboardQuery, runningRefreshMs, dashboardRefreshMs } from "@/lib/dashboard-query"
-import { useMutation } from "@tanstack/react-query"
-import { ExternalLink, CheckCircle2, Circle, CircleX, LoaderCircle, Play, RotateCw } from "lucide-react"
+import { ExternalLink, Play, RotateCw } from "lucide-react"
 import { ApiError, apiQuery, postApi, isTemporaryFailure } from "@/lib/api"
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
 import { Card } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 
-export type Run = { id: string; state: string; time: string; duration: number | null }
-export type History = { paused: boolean; runs: Run[]; more: boolean }
-type Task = { id: string; state: string; attempt: number; index: number; duration: number | null }
-export const active = (state: string) => ["queued", "running", "deferred", "up_for_retry"].includes(state)
-const elapsed = (seconds: number | null) => (seconds == null ? "" : Math.round(seconds) + "s")
-
-export function State({ state }: { state: string }) {
-  const Icon =
-    state === "success" ? CheckCircle2 : state.includes("failed") ? CircleX : active(state) ? LoaderCircle : Circle
-  return (
-    <span className="inline-flex items-center gap-1.5 text-xs capitalize">
-      <Icon
-        className={
-          "size-3.5 " +
-          (state === "success"
-            ? "text-success"
-            : state.includes("failed")
-              ? "text-destructive"
-              : active(state)
-                ? "motion-safe:animate-spin text-primary"
-                : "text-muted-foreground")
-        }
-      />
-      {state.replaceAll("_", " ")}
-    </span>
-  )
+import { State, active, elapsed, type Run } from "./pipeline-state"
+import { type Health, healthInterval } from "./pipeline-api"
+type History = {
+  schedule?: string
+  next_run?: string
+  broken?: boolean
+  paused: boolean
+  runs: Run[]
+  more: boolean
 }
-
+type Task = { id: string; state: string; attempt: number; index: number; duration: number | null }
 function waitingForAirflow(error: Error | null) {
   return error instanceof ApiError && error.status === 424
 }
 
-export function Pipelines({ project }: { project: string }) {
+export function PipelineDetail({ item }: { item: PipelineItem }) {
   const user = useQuery(sessionQuery).data?.user
-  const [params, setParams] = useSearchParams()
-  const prod = params.get("env") === "prod"
-  const base = "/projects/" + encodeURIComponent(project) + (prod ? "/pipelines-prod" : "/pipelines")
-  const environments = (
-    <div className="flex gap-1" role="group" aria-label="Pipeline environment">
-      {["Development", "Production"].map((label, i) => (
-        <Button key={label} size="sm" variant={prod === !!i ? "secondary" : "ghost"}
-          aria-pressed={prod === !!i} onClick={() => setParams(i ? {env: "prod"} : {})}>{label}</Button>
-      ))}
-    </div>
-  )
-  const catalog = useDashboardQuery(
-    apiQuery<{ dags: string[]; can_run: boolean; url?: string }>(base, [
-      base,
-      user?.id,
-      user?.admin,
-      user?.roles?.[project],
-    ]),
-  )
-  const dags = catalog.data?.dags ?? []
-  const dag = params.get("dag") ?? dags[0]
-  if (!catalog.data || catalog.error) return <>{environments}<QueryFeedback query={catalog} /></>
-  if (!dags.length)
-    return (
-      <div className="grid gap-4">
-        {environments}
-        <Card><EmptyState message={prod ? "No production pipelines connected." : "No development pipelines connected."} /></Card>
-      </div>
-    )
+  const { project, dag, environment = "dev" } = item
+  const prod = environment === "prod"
+  const base = pipelineBase(project, environment)
+  const catalog = useCatalog(project, environment)
   return (
-    <div className="grid min-w-0 gap-4">
-      {environments}
-      <div className="flex flex-wrap items-center gap-2">
-        <Choice
-          searchable
-          label="Pipeline"
-          value={dag}
-          options={choices(dags)}
-          onChange={(value) => setParams(prod ? {env: "prod", dag:value} : {dag:value})}
-        />
-
-        {user?.admin && catalog.data.url && (
-          <Button className="ml-auto" size="sm" variant="outline" asChild>
-            <a href={catalog.data.url} target="_blank" rel="noopener noreferrer">
-              Open in Airflow
-              <ExternalLink />
-            </a>
-          </Button>
-        )}
-      </div>
-      {!dags.includes(dag) ? (
-        <p role="alert">Pipeline unavailable. Select another pipeline.</p>
-      ) : (
-        <div key={base + dag} className="grid min-w-0 gap-4">
-          {(user?.admin || user?.roles?.[project] === "owner") && (
-            <PipelineRelease project={project} dag={dag} prod={prod} />
-          )}
-          <Runs path={base + "/" + encodeURIComponent(dag) + "/runs"} canRun={catalog.data.can_run} />
+    <div className="min-w-0 space-y-3 overflow-y-auto pr-1">
+      <div className="space-y-1 pr-20">
+        <h2 className="break-all font-semibold">{dag}</h2>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <EnvironmentBadge environment={environment} />
+          {project}
         </div>
-      )}
+      </div>
+      <QueryFeedback query={catalog} />
+      {catalog.data &&
+        !catalog.error &&
+        (catalog.data.dags.includes(dag) ? (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              {(user?.admin || user?.roles?.[project] === "owner") && (
+                <PipelineRelease project={project} dag={dag} prod={prod} />
+              )}
+              {user?.admin && catalog.data.url && (
+                <Button size="sm" variant="outline" asChild>
+                  <a href={catalog.data.url} target="_blank" rel="noopener noreferrer">
+                    Open in Airflow
+                    <ExternalLink />
+                  </a>
+                </Button>
+              )}
+            </div>
+            <Runs
+              project={project}
+              path={base + "/" + encodeURIComponent(dag) + "/runs"}
+              canRun={catalog.data.can_run}
+              prod={prod}
+              dag={dag}
+            />
+          </>
+        ) : (
+          <p role="alert">Pipeline unavailable in this environment.</p>
+        ))}
     </div>
   )
 }
+export function useCatalog(project: string | undefined, env: string) {
+  const user = useQuery(sessionQuery).data?.user
+  const base = pipelineBase(project ?? "", env)
+  return useDashboardQuery({
+    ...apiQuery<{
+      dags: string[]
+      can_run: boolean
+      url?: string
+      connected?: boolean
+      health?: Record<string, Health>
+    }>(base + "?health=true", ["pipeline-summary", base, user?.id, user?.admin, user?.roles?.[project ?? ""]]),
+    enabled: !!project,
+    refetchInterval: (q) => healthInterval(Object.values(q.state.data?.health ?? {})),
+    staleTime: 15000,
+    retry: false,
+  })
+}
 
-function Runs({ path, canRun }: { path: string; canRun: boolean }) {
+function Runs({
+  path,
+  canRun,
+  prod,
+  dag,
+  project,
+}: {
+  project: string
+  path: string
+  canRun: boolean
+  prod: boolean
+  dag: string
+}) {
+  const [confirm, setConfirm] = useState(false)
   const [params, setParams] = useSearchParams()
   const client = useQueryClient()
   const requested = params.get("run")
@@ -152,6 +149,11 @@ function Runs({ path, canRun }: { path: string; canRun: boolean }) {
     },
     onSettled: () => {
       void client.invalidateQueries({ queryKey: activityKey })
+      // Retrying an unrelated failed catalog can unmount an automatically selected DAG.
+      void client.invalidateQueries({
+        queryKey: ["pipeline-summary"],
+        predicate: (q) => q.state.data !== undefined,
+      })
       void history.refetch()
     },
   })
@@ -165,11 +167,30 @@ function Runs({ path, canRun }: { path: string; canRun: boolean }) {
   const run = requested
     ? (data.runs.find((item) => item.id === requested) ?? (specific.error ? undefined : specific.data))
     : (data.runs.find((item) => item.id === selected) ?? data.runs[0])
+  const index = data.runs.findIndex((r) => r.id === run?.id)
+  const previous =
+    index < 0
+      ? undefined
+      : data.runs.slice(index + 1).find((r) => r.duration != null && ["success", "failed"].includes(r.state))
+  const delta =
+    run?.duration != null && previous?.duration != null && ["success", "failed"].includes(run.state)
+      ? Math.round(run.duration - previous.duration)
+      : null
   return (
     <Card className="min-w-0 gap-0 overflow-hidden py-0">
       <header className="flex flex-wrap items-center gap-2 border-b px-4 py-3">
         <h2 className="mr-auto text-sm font-semibold">Run history</h2>
-        {data.paused && <Badge variant="secondary">Paused</Badge>}
+        {data.broken ? (
+          <Badge variant="destructive">Import error or stale DAG</Badge>
+        ) : (
+          data.paused && <Badge variant="secondary">Paused</Badge>
+        )}
+        {data.schedule && <span className="break-all text-xs text-muted-foreground">{data.schedule}</span>}
+        {data.next_run && !data.paused && (
+          <time dateTime={data.next_run} className="text-xs text-muted-foreground">
+            Next · {new Date(data.next_run).toLocaleString()}
+          </time>
+        )}
         <Button size="sm" variant="outline" aria-label="Refresh runs" onClick={() => void history.refetch()}>
           <RotateCw />
         </Button>
@@ -183,17 +204,45 @@ function Runs({ path, canRun }: { path: string; canRun: boolean }) {
               data.runs.some((r) => active(r.state)) ||
               offset > 0
             }
-            onClick={() => launch.mutate(crypto.randomUUID())}
+            onClick={() => (prod ? setConfirm(true) : launch.mutate(crypto.randomUUID()))}
           >
             <Play />
             {launch.isPending ? "Submitting…" : "Run"}
           </Button>
         )}
       </header>
-      {pendingCheck && (
+      {confirm && canRun && prod && (
+        <div
+          role="group"
+          aria-label="Confirm production run"
+          className="flex flex-wrap items-center gap-2 border-y bg-warning-subtle p-3 text-sm"
+        >
+          <span className="break-all">Run {dag} in production?</span>
+          <Button
+            size="sm"
+            disabled={launch.isPending || data.paused || data.runs.some((r) => active(r.state)) || offset > 0}
+            onClick={() => {
+              setConfirm(false)
+              launch.mutate(crypto.randomUUID())
+            }}
+          >
+            Confirm production run
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => setConfirm(false)}>
+            Cancel
+          </Button>
+        </div>
+      )}
+      {pendingCheck && canRun && (
         <p role="alert" className="p-3 text-sm text-warning">
           Submission unconfirmed. Check{" "}
-          <Link className="underline" to="/activity?resource=pipeline">
+          <Link
+            className="underline"
+            to={
+              "/activity?" +
+              new URLSearchParams({ resource: "pipeline", environment: prod ? "prod" : "dev", project })
+            }
+          >
             Activity
           </Link>{" "}
           and refresh runs before starting another run.
@@ -214,6 +263,13 @@ function Runs({ path, canRun }: { path: string; canRun: boolean }) {
           </Button>
         </div>
       )}
+      {run && delta != null && (
+        <div className="border-b px-4 py-2 text-xs text-muted-foreground">
+          {elapsed(run.duration)} ·{" "}
+          {delta === 0 ? "Same duration" : elapsed(Math.abs(delta)) + (delta > 0 ? " longer" : " shorter")} than
+          previous completed run
+        </div>
+      )}
       {!run ? (
         requested ? (
           <QueryFeedback query={specific} />
@@ -221,10 +277,10 @@ function Runs({ path, canRun }: { path: string; canRun: boolean }) {
           <EmptyState message="No runs yet." />
         )
       ) : (
-        <div className="grid min-w-0 md:grid-cols-[17rem_minmax(0,1fr)]">
+        <div className="grid min-w-0 @xl:grid-cols-[12.5rem_minmax(0,1fr)]">
           <section
             aria-label="Runs"
-            className="max-h-64 overflow-auto border-b md:max-h-[36rem] md:border-r md:border-b-0"
+            className="max-h-44 overflow-auto border-b @xl:max-h-[24rem] @xl:border-r @xl:border-b-0"
           >
             {data.runs.map((item) => (
               <button
@@ -237,6 +293,9 @@ function Runs({ path, canRun }: { path: string; canRun: boolean }) {
                 className="grid w-full gap-1 border-b px-4 py-3 text-left text-sm hover:bg-muted/50 aria-pressed:bg-accent"
               >
                 <span>{new Date(item.time).toLocaleString()}</span>
+                <span className="text-xs capitalize text-muted-foreground">
+                  {item.id.startsWith("portal__") ? "Portal" : item.type?.replaceAll("_", " ")}
+                </span>
                 <span className="flex justify-between text-xs text-muted-foreground">
                   <State state={item.state} />
                   {elapsed(item.duration)}
@@ -295,6 +354,7 @@ function Tasks({ path, run, canRun }: { path: string; run: Run; canRun: boolean 
         </span>
       </div>
       <p className="break-all font-mono text-xs text-muted-foreground">{run.id}</p>
+      <TaskGraph base={path.split("/runs/")[0]} tasks={tasks} />
       <QueryFeedback query={query} />
       {!query.error &&
         [...tasks]
@@ -368,60 +428,6 @@ function Logs({ path, task }: { path: string; task: Task }) {
           {query.data.truncated && "\n… Log truncated"}
         </pre>
       )}
-    </div>
-  )
-}
-
-type Review = {
-  head: string
-  uid: string
-  target: string
-  revision: string
-  current: string | null
-  images: string[]
-}
-
-function PipelineRelease({ project, dag, prod }: { project: string; dag: string; prod: boolean }) {
-  const path = "/projects/" + encodeURIComponent(project) + "/pipeline-releases/" +
-    encodeURIComponent(dag) + (prod ? "/rollback" : "/promote")
-  const label = prod ? "Roll back" : "Promote to production"
-  const client = useQueryClient()
-  const review = useMutation({ mutationFn: () => client.fetchQuery({ ...apiQuery<Review>(path), staleTime: 0, retry: false }) })
-  const submit = useMutation({
-    mutationFn: async ({ head, uid, target }: Review): Promise<{commit: string}> => {
-      const response = await postApi(path, {head, uid, target}, "Could not submit the release.")
-      return response.json()
-    },
-  })
-  const data = review.data
-  if (submit.data) return <p role="status" className="text-sm">
-    GitOps {submit.data.commit.slice(0, 8)} submitted. Check Production after sync.
-    {!data?.current && " New pipelines start enabled."}
-  </p>
-  return (
-    <div className="grid min-w-0 justify-items-start gap-2 text-sm">
-      {!data ? (
-        <Button size="sm" variant="outline" disabled={review.isPending} onClick={() => review.mutate()}>
-          {review.isPending ? "Checking…" : label}
-        </Button>
-      ) : (
-        <Card className="grid w-full min-w-0 gap-3 p-4">
-          <strong>{label} · {dag}</strong>
-          <p>Production · {data.current?.slice(0, 8) ?? "First release"} → {data.revision.slice(0, 8)}</p>
-          {data.images.map(image => <code key={image} className="break-all text-xs">{image}</code>)}
-          {!data.current && <p>New pipelines start enabled. Check production access and the schedule before promoting.</p>}
-          <div className="flex gap-2">
-            <Button size="sm" disabled={submit.isPending || submit.isError} onClick={() => submit.mutate(data)}>
-              {submit.isPending ? "Submitting…" : "Confirm " + label.toLowerCase()}
-            </Button>
-            <Button size="sm" variant="ghost" disabled={submit.isPending} onClick={() => {
-              review.reset()
-              submit.reset()
-            }}>Cancel</Button>
-          </div>
-        </Card>
-      )}
-      {(review.error || submit.error) && <p role="alert">{review.error?.message ?? submit.error?.message}</p>}
     </div>
   )
 }

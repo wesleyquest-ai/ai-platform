@@ -26,6 +26,38 @@ export function choices(values: string[]): Option[] {
   return values.map((value) => [value, value])
 }
 
+export function ScopeFilters({
+  environment,
+  project,
+  projects,
+  change,
+}: {
+  environment: string
+  project: string
+  projects?: string[]
+  change: (key: string, value: string) => void
+}) {
+  return (
+    <>
+      <Choice
+        label="Environment"
+        value={environment}
+        onChange={(v) => change("env", v)}
+        options={[["", "All environments"], ...environments]}
+      />
+      {projects && (
+        <Choice
+          searchable
+          label="Project"
+          value={project}
+          onChange={(v) => change("project", v)}
+          options={[["", "All projects"], ...choices([...new Set(projects)].sort())]}
+        />
+      )}
+    </>
+  )
+}
+
 export function Choice(props: Props) {
   const { label, value, options, onChange, disabled, className } = props
   if (props.searchable) return <SearchChoice {...props} />

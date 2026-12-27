@@ -60,7 +60,7 @@ test("summary batches only visible rows", async ({ page }) => {
   const request = page.waitForRequest((req) => req.url().includes("/pipelines/summary?"))
   await page.goto("/pipelines")
   expect(new URL((await request).url()).searchParams.getAll("item")).toHaveLength(8)
-  await expect(page.getByText("100% success · 1 completed")).toHaveCount(8)
+  await expect(page.getByText("100% success")).toHaveCount(8)
   expect(calls["/pipelines/summary"]).toBe(1)
 })
 test("uncertain submissions block repeats and Auto controls running task polling", async ({ page }) => {
@@ -78,6 +78,12 @@ test("uncertain submissions block repeats and Auto controls running task polling
   await page.goto(path)
   const run = page.getByRole("button", { name: "Run", exact: true })
   await run.click()
+  await expect(page.getByText(/Submission unconfirmed/)).toBeVisible()
+  await expect(run).toBeDisabled()
+  // A retry of the unavailable production catalog must preserve the DEV submission guard.
+  const retried=page.waitForResponse(res=>res.url().includes("/alpha/pipelines-prod?"))
+  await page.getByRole("button",{name:"Refresh",exact:true}).click()
+  await retried
   await expect(page.getByText(/Submission unconfirmed/)).toBeVisible()
   await expect(run).toBeDisabled()
   r[runs] = {
@@ -106,19 +112,51 @@ test("administrator enables Airflow for a project with selected images", async (
   const uid = "abc"
   const head = "a".repeat(40)
   r[path] = { dev: { uid, status: "Ready to enable", count: 0 } }
-  await page.route("**/api/v1" + path + "/dev", async route => {
+  await page.route("**/api/v1" + path + "/dev", async (route) => {
     if (route.request().method() === "GET") {
-      return route.fulfill({json: {head, uid, fixed: false, images: {
-        python: {repository:"example/python",private:false}, api:{repository:"example/api",private:true},
-      }}})
+      return route.fulfill({
+        json: {
+          head,
+          uid,
+          fixed: false,
+          images: {
+            python: { repository: "example/python", private: false },
+            api: { repository: "example/api", private: true },
+          },
+        },
+      })
     }
-    expect(route.request().postDataJSON()).toEqual({uid, head, aliases:["python"]})
-    r[path] = { dev: { uid, status:"Enabled", count:0 } }
-    await route.fulfill({json:{commit:"abababab"}})
+    expect(route.request().postDataJSON()).toEqual({ uid, head, aliases: ["python"] })
+    r[path] = { dev: { uid, status: "Enabled", count: 0 } }
+    await route.fulfill({ json: { commit: "abababab" } })
   })
   await page.goto("/projects/alpha/integrations")
-  await page.getByRole("button",{name:"Enable Development"}).click()
-  await expect(page.getByRole("checkbox",{name:/Private/})).not.toBeChecked()
-  await page.getByRole("button",{name:"Confirm Development"}).click()
-  await expect(page.getByText("Enabled",{exact:true})).toBeVisible()
+  await page.getByRole("button", { name: "Enable Development" }).click()
+  await expect(page.getByRole("checkbox", { name: /Private/ })).not.toBeChecked()
+  await page.getByRole("button", { name: "Confirm Development" }).click()
+  await expect(page.getByText("Enabled", { exact: true })).toBeVisible()
+})
+
+test("integration checks and launch URLs select the right Airflow instance", async ({ page }) => {
+  const { responses: r } = await mockPortal(page)
+  r["/auth/session"] = { ...session, user: { ...session.user, admin: true } }
+  r["/integrations"] = {
+    items: [
+      {
+        ...airflow,
+        launch_urls: { dev: "https://dev.example.test", prod: "https://prod.example.test" },
+        connections: ["dev", "prod"].map((environment) => ({ ...airflow.connections[0], environment })),
+      },
+    ],
+  }
+  r["/projects/alpha/integrations/airflow/check"] = { dag: "alpha-prod", paused: false }
+  await page.goto("/integrations")
+  await expect(page.getByRole("link", { name: "Open Airflow PROD" })).toHaveAttribute(
+    "href",
+    "https://prod.example.test",
+  )
+  const check = page.waitForRequest((req) => req.url().includes("/airflow/check?env=prod"))
+  await page.getByRole("button", { name: "Check connection" }).last().click()
+  await check
+  await expect(page.getByText(/alpha-prod · Reachable/)).toBeVisible()
 })

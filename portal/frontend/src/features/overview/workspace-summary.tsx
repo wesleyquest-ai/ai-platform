@@ -80,6 +80,11 @@ export function WorkspaceSummary({
         {actions && (
           <Card className="justify-center gap-3 p-5">
             <h2>Quick actions</h2>
+            {all.filter(w=>w!==selected&&w.item.state==="Running").slice(0,2).map(({id,item})=>
+              <Link key={id+item.id} className="focus-ring flex min-w-0 items-center justify-between gap-2 text-sm hover:underline"
+                to={"/workspaces?"+new URLSearchParams({project:id,workspace:item.id})}>
+                <span className="truncate">{item.name} · {id}</span><span className="text-xs text-muted-foreground">View →</span>
+              </Link>)}
             {all.length > 0 && (
               <div className="flex flex-wrap gap-2 text-sm">
                 {["Running", "Stopped", "Starting"].map((state) => {

@@ -18,18 +18,22 @@ function Enable({ path, label, refresh }: { path: string; label: string; refresh
   const [aliases, select] = useState<string[]>([])
   const review = useMutation({
     mutationFn: () => client.fetchQuery({ ...apiQuery<Review>(path), staleTime: 0, retry: false }),
-    onSuccess: (data) => select(Object.keys(data.images).filter(key => data.fixed || !data.images[key].private)),
+    onSuccess: (data) => select(Object.keys(data.images).filter((key) => data.fixed || !data.images[key].private)),
   })
   const submit = useMutation({
-    mutationFn: async ({ head, uid }: Review): Promise<{commit: string}> => {
-      const response = await postApi(path, {head, uid, aliases}, "Could not enable Airflow.")
+    mutationFn: async ({ head, uid }: Review): Promise<{ commit: string }> => {
+      const response = await postApi(path, { head, uid, aliases }, "Could not enable Airflow.")
       return response.json()
     },
     onSuccess: refresh,
   })
   const data = review.data
   if (submit.data)
-    return <span role="status" className="text-xs">GitOps {submit.data.commit.slice(0, 8)} · Submitted</span>
+    return (
+      <span role="status" className="text-xs">
+        GitOps {submit.data.commit.slice(0, 8)} · Submitted
+      </span>
+    )
   return (
     <div className="grid min-w-0 justify-items-start gap-2">
       {!data ? (
@@ -43,22 +47,39 @@ function Enable({ path, label, refresh }: { path: string; label: string; refresh
             <legend className="mb-2 font-medium">Approved images</legend>
             {Object.entries(data.images).map(([key, image]) => (
               <label key={key} className="flex items-start gap-2">
-                <input type="checkbox" checked={aliases.includes(key)} onChange={(event) =>
-                  select(event.target.checked ? [...aliases, key] : aliases.filter(alias => alias !== key))
-                } />
-                <span className="break-all">{key} · {image.repository}{image.private && " · Private"}</span>
+                <input
+                  type="checkbox"
+                  checked={aliases.includes(key)}
+                  onChange={(event) =>
+                    select(event.target.checked ? [...aliases, key] : aliases.filter((alias) => alias !== key))
+                  }
+                />
+                <span className="break-all">
+                  {key} · {image.repository}
+                  {image.private && " · Private"}
+                </span>
               </label>
             ))}
           </fieldset>
           <div className="flex gap-2">
-            <Button size="sm" disabled={!aliases.length || submit.isPending || submit.isError}
-              onClick={() => submit.mutate(data)}>
+            <Button
+              size="sm"
+              disabled={!aliases.length || submit.isPending || submit.isError}
+              onClick={() => submit.mutate(data)}
+            >
               {submit.isPending ? "Submitting…" : "Confirm " + label}
             </Button>
-            <Button size="sm" variant="ghost" disabled={submit.isPending} onClick={() => {
-              review.reset()
-              submit.reset()
-            }}>Cancel</Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={submit.isPending}
+              onClick={() => {
+                review.reset()
+                submit.reset()
+              }}
+            >
+              Cancel
+            </Button>
           </div>
         </>
       )}
@@ -67,14 +88,15 @@ function Enable({ path, label, refresh }: { path: string; label: string; refresh
   )
 }
 
-export function AirflowAccess({ project }: { project: string }) {
+export function AirflowAccess({ project, check }: { project: string; check: (env: string) => React.ReactNode }) {
   const base = "/projects/" + encodeURIComponent(project)
   const path = base + "/integrations/airflow/access"
   const [pending, setPending] = useState<string>()
   const query = useQuery({
     ...apiQuery<Record<string, Status>>(path),
     retry: false,
-    refetchInterval: q => pending && !["Enabled", "Sync failed"].includes(q.state.data?.[pending]?.status ?? "") ? 5000 : false,
+    refetchInterval: (q) =>
+      pending && !["Enabled", "Sync failed"].includes(q.state.data?.[pending]?.status ?? "") ? 5000 : false,
   })
   if (!query.data || query.error) return <QueryFeedback query={query} />
   return (
@@ -89,8 +111,17 @@ export function AirflowAccess({ project }: { project: string }) {
               </Link>
               <span className="text-xs text-muted-foreground">{state.status}</span>
             </div>
-            {state.status === "Ready to enable" && <Enable path={path + "/" + env} label={label}
-              refresh={() => { setPending(env); void query.refetch() }} />}
+            {state.status === "Enabled" && state.count > 0 && check(env)}
+            {state.status === "Ready to enable" && (
+              <Enable
+                path={path + "/" + env}
+                label={label}
+                refresh={() => {
+                  setPending(env)
+                  void query.refetch()
+                }}
+              />
+            )}
             {state.status === "Not installed" && <p>Install pipeline access for this Airflow environment.</p>}
             {state.status === "Sync failed" && <p>Check onprem-pipeline-access-{env} in Argo CD.</p>}
           </div>

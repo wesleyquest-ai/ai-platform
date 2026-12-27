@@ -147,6 +147,7 @@ export function Overview() {
       <Link className="underline" to="/reports">Plan capacity</Link>
       <Link className="underline" to="/audit">Audit logs</Link>
     </nav>}
+    {live && projects.data && <Shortcuts projects={projects.data}/>}
     {personal && workspace}
     {personal && !eligible.length && managed.length > 0 && <div><ProjectAction projects={managed} action="service" /></div>}
     {items && !personal && <section aria-label="Project summary" className="grid gap-2 sm:grid-cols-3 sm:gap-4">
@@ -173,7 +174,6 @@ export function Overview() {
         <ServiceSummary />
       </section>
     </>}
-    {admin && projects.data && <Shortcuts projects={projects.data}/>}
     {admin && <RecentOperations />}
     {items?.length===0 ? <Card className="gap-2 p-5 shadow-none">
       <CardTitle>{admin?"No projects yet":"No assigned projects"}</CardTitle>

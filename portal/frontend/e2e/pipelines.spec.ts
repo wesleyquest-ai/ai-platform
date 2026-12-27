@@ -1,48 +1,202 @@
 import { expect, test } from "@playwright/test"
-import { mockPortal, alpha } from "./portal-fixture"
+import { mockPortal, alpha, session } from "./portal-fixture"
 
 const base = "/projects/alpha/pipelines"
 const runs = base + "/alpha-check/runs"
-const run = { id:"manual__2026-12-27T01:10:00+00:00", state:"success", time:"2026-12-27T01:10:00Z", duration:15 }
-const task = { id:"write", state:"success", index:-1, attempt:1, duration:7 }
+const run = {
+  id: "manual__2026-12-27T01:10:00+00:00",
+  state: "success",
+  time: "2026-12-27T01:10:00Z",
+  duration: 15,
+}
+const task = { id: "write", state: "success", index: -1, attempt: 1, duration: 7 }
 
-test("developer inspects tasks, reads logs and follows a manual submission", async ({page}) => {
-  const {responses} = await mockPortal(page)
+test("developer inspects tasks, reads logs and follows a manual submission", async ({ page }) => {
+  const { responses } = await mockPortal(page)
   responses["/projects/alpha"] = alpha
-  responses[base] = {dags:["alpha-check"], can_run:true}
-  responses[runs] = {runs:[run], paused:false, more:false}
-  responses[runs + "/" + encodeURIComponent(run.id) + "/tasks"] = {tasks:[task]}
-  responses[runs + "/" + encodeURIComponent(run.id) + "/logs"] = {text:"PROJECT_WRITE_OK"}
+  responses[base] = { dags: ["alpha-check"], can_run: true }
+  responses[runs] = { runs: [run], paused: false, more: false }
+  responses[runs + "/" + encodeURIComponent(run.id) + "/tasks"] = { tasks: [task] }
+  responses[runs + "/" + encodeURIComponent(run.id) + "/logs"] = { text: "PROJECT_WRITE_OK" }
   let submitted = ""
-  await page.route("**/api/v1" + runs, async route => {
+  await page.route("**/api/v1" + runs, async (route) => {
     const id = route.request().postDataJSON().request_id
     submitted = "portal__" + id
-    const next = {...run, id:submitted, state:"queued"}
-    responses[runs] = {runs:[next,run], paused:false, more:false}
-    responses[runs + "/" + submitted + "/tasks"] = {tasks:[{...task,state:"pending",attempt:0}]}
-    await route.fulfill({json:next})
+    const next = { ...run, id: submitted, state: "queued" }
+    responses[runs] = { runs: [next, run], paused: false, more: false }
+    responses[runs + "/" + submitted + "/tasks"] = { tasks: [{ ...task, state: "pending", attempt: 0 }] }
+    await route.fulfill({ json: next })
   })
   await page.goto("/projects/alpha")
-  await page.getByRole("tab",{name:"Pipelines"}).click()
-  await page.getByRole("button",{name:"Logs for write"}).click()
+  await page.getByRole("tab", { name: "Pipelines" }).click()
+  await page.getByRole("button", { name: "Logs for write" }).click()
   await expect(page.getByText("PROJECT_WRITE_OK")).toBeVisible()
-  await page.getByRole("button",{name:"Run",exact:true}).click()
-  await expect(page.getByText("queued",{exact:true})).toBeVisible()
+  await page.getByRole("button", { name: "Run", exact: true }).click()
+  await expect(page.getByText("queued", { exact: true })).toBeVisible()
   await expect(page.getByText(submitted)).toBeVisible()
   await expect(page.getByText("PROJECT_WRITE_OK")).toHaveCount(0)
-  await page.setViewportSize({width:360,height:720})
+  await page.setViewportSize({ width: 360, height: 720 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
 })
 
-test("viewer sees task state without execution or log controls",async ({page}) => {
-  const {responses} = await mockPortal(page)
+test("viewer sees task state without execution or log controls", async ({ page }) => {
+  const { responses } = await mockPortal(page)
   responses["/projects/alpha"] = alpha
-  responses[base] = {dags:["alpha-check"],can_run:false}
-  responses[runs] = {runs:[run],paused:false,more:false}
-  responses[runs + "/" + encodeURIComponent(run.id) + "/tasks"] = {tasks:[task]}
+  responses[base] = { dags: ["alpha-check"], can_run: false }
+  responses[runs] = { runs: [run], paused: false, more: false }
+  responses[runs + "/" + encodeURIComponent(run.id) + "/tasks"] = { tasks: [task] }
   await page.goto(base)
   await expect(page.getByText("1 / 1 succeeded")).toBeVisible()
-  await expect(page.getByRole("button",{name:/^(Run|Logs for write)$/})).toHaveCount(0)
+  await expect(page.getByRole("button", { name: /^(Run|Logs for write)$/ })).toHaveCount(0)
+})
+
+test("DEV and PROD for the same DAG share a row but keep history, graph and privileges separate", async ({
+  page,
+}) => {
+  const { responses: r, calls } = await mockPortal(page)
+  r["/projects/alpha"] = alpha
+  const prod = base + "-prod"
+  const devPath = base + "/train/runs",
+    prodPath = prod + "/train/runs"
+  r[base] = { dags: ["train"], can_run: true }
+  r[prod] = { dags: ["train"], can_run: false }
+  r[devPath] = { runs: [{ ...run, id: "devrun" }], more: false, paused: false }
+  r[prodPath] = {
+    runs: [{ ...run, id: "prodrun", type: "scheduled", duration: 3670 }],
+    more: false,
+    paused: false,
+  }
+  r[prodPath + "/prodrun/tasks"] = { tasks: [task] }
+  r[devPath + "/devrun/tasks"] = { tasks: [task] }
+  r[prod + "/train/graph"] = {
+    nodes: [
+      { id: "prepare", next: ["write"] },
+      { id: "write", next: [] },
+    ],
+  }
+  r["/pipelines/summary"] = { items: [{ paused: false, runs: [run] }] }
+  await page.goto(base)
+  await expect(page.getByRole("row").filter({ hasText: "train" })).toHaveCount(1)
+  await page.getByRole("button", { name: "train prod details" }).click()
+  const panel = page.getByRole("region", { name: "Pipeline details" })
+  await expect(panel.getByText("prodrun")).toBeVisible()
+  await expect(panel.getByText("1h 1m")).toBeVisible()
+  await expect(panel.getByRole("button", { name: /^(Run|Logs for write|Roll back)$/ })).toHaveCount(0)
+  await panel.getByRole("button", { name: "Task flow" }).click()
+  await expect(panel.getByText("prepare")).toBeVisible()
+  expect(calls[devPath]).toBeUndefined()
+  await page.getByRole("button", { name: "alpha train dev" }).click()
+  await expect(panel.getByText("devrun")).toBeVisible()
+  await expect(panel.getByRole("button", { name: "Logs for write" })).toBeVisible()
+  await expect(panel.getByText("prodrun")).toHaveCount(0)
+  await page.getByRole("button", { name: "Close pipeline" }).click()
+  await page.setViewportSize({ width: 360, height: 740 })
+  await page.getByRole("combobox", { name: "Environment" }).click()
+  await page.getByRole("option", { name: "Production" }).click()
+  await expect(page.getByRole("button", { name: "train dev details" })).toHaveCount(0)
+  await page.getByRole("button", { name: "train prod details" }).click()
+  await expect(panel.getByText("prodrun")).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
+})
+
+test("global directory keeps a production-only DAG on production and confirms before POST", async ({ page }) => {
+  const { responses: r, calls } = await mockPortal(page)
+  r["/pipelines"] = { items: [{ project: "alpha", dag: "serve", environment: "prod" }], unavailable: [] }
+  r["/pipelines/summary"] = { items: [{ paused: false, runs: [] }] }
+  r[base + "-prod"] = { dags: ["serve"], can_run: true }
+  const path = base + "-prod/serve/runs"
+  r[path] = { runs: [], paused: false, more: false }
+  let count = 0
+  await page.route("**/api/v1" + path, async (route) => {
+    count++
+    await route.fulfill({ json: run })
+  })
+  await page.goto("/pipelines")
+  await expect(page.getByRole("link", { name: "serve" })).toHaveAttribute("href", base + "?dag=serve&env=prod")
+  await page.getByRole("button", { name: "serve prod details" }).click()
+  await page.getByRole("button", { name: "Run", exact: true }).click()
+  expect(count).toBe(0)
+  await page.getByRole("button", { name: "Confirm production run" }).click()
+  await expect.poll(() => count).toBe(1)
+  expect(calls[base]).toBeUndefined()
+})
+
+test("Overview finds scheduled failures beyond page one and links to grouped status filters", async ({ page }) => {
+  const { responses: r, calls } = await mockPortal(page)
+  const items = Array.from({ length: 10 }, (_, i) => ({
+    project: "alpha",
+    environment: "prod",
+    dag: "daily-" + i,
+    health: {
+      checked: run.time,
+      stale: false,
+      snapshot: { paused: false, runs: [{ ...run, type: "scheduled", state: i === 9 ? "failed" : "success" }] },
+    },
+  }))
+  r["/pipelines"] = {
+    items: [
+      ...items,
+      { ...items[9], environment: "dev" },
+      { ...items[0], dag: "unknown", health: { checked: run.time, stale: true, snapshot: null } },
+    ],
+    unavailable: [],
+  }
+  await page.goto("/")
+  await page.getByRole("link", { name: /Latest run failed/ }).click()
+  await expect(page).toHaveURL(/pipelines\?status=Failed/)
+  await expect(page.getByRole("button", { name: /All pipelines\s*11/ })).toBeVisible()
+  await expect(page.getByRole("button", { name: /Failed\s*1/ })).toHaveAttribute("aria-pressed", "true")
+  await expect(page.getByRole("row").filter({ hasText: "daily-9" })).toHaveCount(1)
+  await expect(page.getByRole("button", { name: "daily-0 prod details" })).toHaveCount(0)
+  await page.getByRole("button", { name: /Unavailable\s*1/ }).click()
+  await expect(page.getByText(/Outdated/)).toBeVisible()
+  expect(calls["/pipelines/summary"]).toBeUndefined()
+})
+
+test("release comparison and verification persist across page reload", async ({ page }) => {
+  const { responses: r } = await mockPortal(page)
+  r["/auth/session"] = { ...session, user: { ...session.user, roles: { alpha: "owner" } } }
+  r["/projects/alpha"] = alpha
+  r[base] = { dags: ["alpha-check"], can_run: true }
+  r[base + "-prod"] = { dags: [], can_run: true }
+  r[runs] = { runs: [], paused: false, more: false, schedule: "@daily", next_run: "2026-12-28T00:00:00Z" }
+  const path = "/projects/alpha/pipeline-releases/alpha-check"
+  r[path] = { items: [] }
+  const row = {
+    id: "op-1",
+    action: "promote",
+    phase: "loading",
+    revision: "abcdef12",
+    git_commit: "456abcde",
+    started_at: run.time,
+  }
+  await page.route("**/api/v1" + path + "/promote", async (route) => {
+    if (route.request().method() === "GET")
+      return route.fulfill({
+        json: {
+          head: "head",
+          uid: "uid",
+          target: "target",
+          revision: row.revision,
+          current: "aaaa1111",
+          images: ["new"],
+          previous_images: ["old"],
+        },
+      })
+    expect(route.request().postDataJSON()).toEqual({ head: "head", uid: "uid", target: "target" })
+    r[path] = { items: [row] }
+    await route.fulfill({ json: { operation: row.id, commit: row.git_commit } })
+  })
+  await page.goto(base + "?dag=alpha-check&env=dev")
+  await expect(page.getByText("@daily")).toBeVisible()
+  await page.getByRole("button", { name: "Promote to production" }).click()
+  await expect(page.getByText("Remove · old")).toBeVisible()
+  await page.getByRole("button", { name: "Confirm promotion" }).click()
+  await expect(page.getByText(/Argo CD synced/)).toBeVisible()
+  r[path] = { items: [{ ...row, phase: "verified" }] }
+  await page.reload()
+  await expect(page.getByText("Verified in Airflow")).toBeVisible()
+  await expect(page.getByRole("link", { name: /Promotion ·/ })).toHaveAttribute("href", "/activity?operation=op-1")
 })
 
 test("Airflow history waits for discovery without submitting a run", async ({ page }) => {

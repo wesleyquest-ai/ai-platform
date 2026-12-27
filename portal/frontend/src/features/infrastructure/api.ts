@@ -14,7 +14,7 @@ export type InfrastructureNode = Allocation & {
   memory_pressure?: boolean | null
   disk_pressure?: boolean | null
 }
-type ServicePod = { name: string; phase: string; ready: boolean | null }
+type ServicePod = { images?:string[]; restarts?:number|null;name: string; phase: string; ready: boolean | null }
 export type NamespaceMetrics = Allocation & {
   namespace: string
   usage: ComputeResources

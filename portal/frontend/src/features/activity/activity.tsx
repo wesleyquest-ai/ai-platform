@@ -3,7 +3,7 @@ import { StatusFilters } from "@/components/common/status-filters"
 import { filterParams } from "@/lib/filter-params"
 import { EmptyState, LoadingState, QueryFeedback } from "@/components/common/feedback"
 import { useDashboardQuery } from "@/lib/dashboard-query"
-import { choices, Choice, SearchField, ClearFilters } from "@/components/common/filters"
+import { environments,choices, Choice, SearchField, ClearFilters } from "@/components/common/filters"
 import { useQuery } from "@tanstack/react-query"
 import { Navigate, useSearchParams } from "react-router"
 import { X } from "lucide-react"
@@ -54,6 +54,7 @@ function History({ admin,scope }: { admin: boolean;scope?:string }) {
     params.set("service", service)
     if (environment) params.set("environment", environment)
   }
+  if(resource==="pipeline"&&environment)params.set("environment",environment)
   if (hours) params.set("hours", hours)
   const query = useDashboardQuery(activityQuery(params.toString()))
   function change(key: string, value: string) {
@@ -122,6 +123,7 @@ function History({ admin,scope }: { admin: boolean;scope?:string }) {
             ["2160", "Last 90 days"],
           ]}
         />
+        {resource==="pipeline"&&<Choice label="Environment" options={[["","All environments"],...environments]} value={environment??""} onChange={value=>change("environment",value)}/>}
         {service && (
           <Button variant="secondary" onClick={() => change("service", "")}>
             {service} {environment?.toUpperCase()}

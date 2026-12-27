@@ -4,7 +4,7 @@ export function operationStatus(op: Operation) {
   return op.kind === "pipeline" && op.phase === "unconfirmed" ? "Unconfirmed" : op.status
 }
 export function operationLabels(op: Operation) {
-  if (op.kind === "pipeline") return { title: "Run pipeline", target: op.service ?? op.project }
+  if (op.kind === "pipeline") return { title: op.action==="promote"?"Promote pipeline":op.action==="rollback"?"Roll back pipeline":"Run pipeline", target:[op.service??op.project,op.environment?.toUpperCase()].filter(Boolean).join(" · ") }
   if (op.kind === "registry") {
     const title =
       op.action === "assign" ? "Assign registry" : op.action === "create" ? "Create registry" : "Update registry"
