@@ -386,7 +386,7 @@ function PipelineRelease({ project, dag, prod }: { project: string; dag: string;
   const data = review.data
   if (submit.data) return <p role="status" className="text-sm">
     GitOps {submit.data.commit.slice(0, 8)} submitted. Check Production after sync.
-    {!data?.current && " New pipelines start paused."}
+    {!data?.current && " New pipelines start enabled."}
   </p>
   return (
     <div className="grid min-w-0 justify-items-start gap-2 text-sm">
@@ -399,7 +399,7 @@ function PipelineRelease({ project, dag, prod }: { project: string; dag: string;
           <strong>{label} · {dag}</strong>
           <p>Production · {data.current?.slice(0, 8) ?? "First release"} → {data.revision.slice(0, 8)}</p>
           {data.images.map(image => <code key={image} className="break-all text-xs">{image}</code>)}
-          {!data.current && <p>Starts paused. An administrator must enable project access before the first run.</p>}
+          {!data.current && <p>New pipelines start enabled. Check production access and the schedule before promoting.</p>}
           <div className="flex gap-2">
             <Button size="sm" disabled={submit.isPending || submit.isError} onClick={() => submit.mutate(data)}>
               {submit.isPending ? "Submitting…" : "Confirm " + label.toLowerCase()}
