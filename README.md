@@ -24,7 +24,7 @@ cd ../my-api
 
 ## 저장소 구성
 
-- `ai-platform`에는 [Foundation](foundation/README.md)과 [Portal](portal/README.md) 소스 및 테스트가 있습니다. DataOps, MLOps, LLMOps는 계획 단계입니다.
+- `ai-platform`에는 [Foundation](foundation/README.md)과 [Portal](portal/README.md) 소스 및 테스트가 있습니다. DataOps, MLOps, LLMOps는 [공용 서비스 설계와 Airflow 로컬 검증](docs/architecture/공용-서비스.md) 단계입니다.
 - `gitops`는 Argo CD가 읽는 별도 배포 저장소입니다. ai-platform 아래에 두더라도 변경 사항은 각 저장소에서 따로 관리합니다.
 
 [문서 전체 보기](docs/README.md) · [플랫폼 설계](docs/설계문서.md) · [이름 규칙](docs/architecture/네이밍-규칙.md) · [Ansible 상세 가이드](docs/operations/K3s-상세-구축.md)

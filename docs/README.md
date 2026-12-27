@@ -14,4 +14,4 @@
 - 기존 단일 서버에서 기본 서비스의 `PASS platform`을 확인했습니다.
 - 신규 서버 설치, 원격 전체 설치, 실제 워커 추가는 별도 장비에서 검증해야 합니다.
 - [Portal 개인 개발환경](architecture/워크스페이스.md)
-- DataOps, MLOps, LLMOps는 향후 개발 대상입니다.
+- [공용 서비스와 파이프라인](architecture/공용-서비스.md) — DataOps·MLOps·LLMOps 설계와 Airflow 로컬 검증 절차입니다. 클러스터 설치 전 단계입니다.
