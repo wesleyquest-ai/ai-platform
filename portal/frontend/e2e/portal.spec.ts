@@ -761,6 +761,7 @@ test("registration can cancel or confirm discarding an unsaved draft", async ({p
   await page.keyboard.press("Escape")
   const confirm=page.getByRole("alertdialog")
   await confirm.getByRole("button",{name:"Cancel"}).click()
+  await expect(confirm).toHaveCount(0)
   await expect(name).toHaveValue("draft-service")
   await page.keyboard.press("Escape")
   await confirm.getByRole("button",{name:"Discard changes"}).click()
