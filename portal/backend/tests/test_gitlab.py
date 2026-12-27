@@ -57,3 +57,28 @@ async def test_gitlab_fast_forward(tmp_path, anyio_backend):
     await c.write(head, {"projects/a.yaml": None, "pool": "updated"}, "delete", "actor")
     _, files = await session("d").read(["projects/a.yaml", "pool"])
     assert files == {"projects/a.yaml": None, "pool": "updated"}
+
+    # Simulate a transient fetch and a lost response after the server accepted the push.
+    from app.integrations import git_confirmation
+
+    e = session("e")
+    git = e.git
+    calls = []
+
+    def interrupted(*args, **kwargs):
+        calls.append(args[0])
+        if args[0] == "fetch" and calls.count("fetch") == 1:
+            raise subprocess.TimeoutExpired("git", 20)
+        output = git(*args, **kwargs)
+        if args[0] == "push":
+            raise subprocess.TimeoutExpired("git", 20)
+        return output
+
+    e.git = interrupted
+    head, _ = await e.read(["pool"])
+    assert calls.count("fetch") == 2
+    with git_confirmation.operation("op"):
+        receipt = await e.write(head, {"pool": "final"}, "update", "actor")
+    assert calls.count("push") == 1
+    assert await session("f").confirm("Portal-Operation: op") == receipt["commit"]
+    assert await session("g").confirm("Portal-Operation: other") is None

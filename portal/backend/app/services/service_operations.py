@@ -10,7 +10,7 @@ from kubernetes import client
 from kubernetes.utils.quantity import parse_quantity
 from psycopg.types.json import Jsonb
 
-from ..integrations import deployments, service_runtime
+from ..integrations import deployments, git_confirmation, gitops, service_runtime
 from ..integrations.kubernetes import _TIMEOUT, _core_api, _pages
 
 logger = logging.getLogger(__name__)
@@ -32,6 +32,7 @@ async def track(ctx, user, project, env, name, action, target, submit):
         raise HTTPException(422, "Invalid service.")
     store = ctx.auth.memberships
     async with store.pool.connection() as conn:
+        await git_confirmation.guard(conn, store.issuer, project, env, name)
         row = await conn.execute(
             """INSERT INTO service_operations
             (issuer,actor,username,project,environment,service,action,target)
@@ -42,10 +43,24 @@ async def track(ctx, user, project, env, name, action, target, submit):
         await record(conn, oid, "access", "Project access and target name checked")
         await record(conn, oid, "commit", "Checking service and GitOps changes")
     try:
-        result = await submit()
+        with git_confirmation.operation(oid):
+            result = await submit()
+    except git_confirmation.Unconfirmed:
+        async with store.pool.connection() as conn:
+            await record(conn, oid, "commit", "GitOps response lost. Checking main without resubmitting.")
+        raise
     except Exception as exc:
         reason = "Could not confirm the request. Check GitOps before retrying."
-        if isinstance(exc, HTTPException):
+        if isinstance(exc, HTTPException) and isinstance(exc.__cause__, client.ApiException):
+            reason = "Kubernetes API unavailable. Check cluster access and service resources."
+        elif isinstance(exc, HTTPException) and str(exc.detail).startswith("Check Argo CD access."):
+            reason = "Argo CD access check failed. No image change submitted."
+        elif (
+            isinstance(exc, HTTPException)
+            and exc.detail == "GitOps unavailable. Check main before retrying."
+        ):
+            reason = "GitOps unavailable. Check main before retrying."
+        elif isinstance(exc, HTTPException):
             reason = (
                 f"Request failed (HTTP {exc.status_code}). Check the service and GitOps before retrying."
             )
@@ -129,9 +144,15 @@ def observe(settings, job):
             if not row or (target.get("uid") and app["metadata"]["uid"] != target["uid"]):
                 return state, "Application identity changed. Review the current service."
             state["Application"] = row["sync"] + " · " + row["health"]
+            for condition in row.get("conditions", []):
+                if condition in ("ComparisonError", "InvalidSpecError", "SyncError"):
+                    state["Argo CD"] = condition
+                    break
             if app["metadata"].get("deletionTimestamp"):
                 state["Application"] = "Deleting"
         if job["action"] == "register" and env == "prod":
+            if "Argo CD" in state:
+                return state, "compare"
             state["Deployment"] = "First deployment requires a separate action"
             return state, True if row and row["managed"] and row["revision"] and not app["metadata"].get(
                 "deletionTimestamp"
@@ -180,7 +201,7 @@ def observe(settings, job):
             and job["action"] != "retry"
         ):
             return state, "Argo CD sync failed. Review deployment events."
-        if row["sync"] != "Synced" or not dep or not matches(dep, target):
+        if "Argo CD" in state or row["sync"] != "Synced" or not dep or not matches(dep, target):
             return state, "compare"
         if row["operation"] in ("Failed", "Error"):
             return state, "compare"
@@ -217,7 +238,8 @@ async def tick(store, settings, first_sync=None):
         rows = await conn.execute(
             """SELECT *,started_at<now()-interval '15 minutes' AS expired
           FROM service_operations WHERE issuer=%s AND failure IS NULL AND phase!='done'
-          AND (phase!='commit' OR started_at<now()-interval '15 minutes')
+          AND (phase!='commit' OR (started_at<now()-interval '2 minutes'
+              AND checked_at<now()-interval '30 seconds'))
           AND checked_at<now()-interval '3 seconds'
           ORDER BY checked_at LIMIT 1 FOR UPDATE SKIP LOCKED""",
             (store.issuer,),
@@ -231,11 +253,36 @@ async def tick(store, settings, first_sync=None):
                 conn,
                 oid,
                 phase,
-                "Verification timed out. Check GitOps and Argo CD before retrying.",
+                {
+                    "commit": "GitOps commit unconfirmed. Inspect main before retrying.",
+                    "compare": "Argo CD comparison timed out. Check sync and target resources.",
+                }.get(phase, "Kubernetes verification timed out. Check rollout and pod events."),
                 failed=True,
             )
             return
         await conn.execute("UPDATE service_operations SET checked_at=clock_timestamp() WHERE id=%s", (oid,))
+        if phase == "commit":
+            try:
+                revision = await gitops.confirmed_revision(settings, oid)
+            except Exception as exc:
+                logger.warning("GitOps confirmation deferred (%s)", type(exc).__name__)
+                return
+            if revision:
+                # Lost runtime metadata and production side effects require operator review.
+                if job["action"] == "configure" or job["target"].get("first"):
+                    await record(
+                        conn,
+                        oid,
+                        phase,
+                        "GitOps commit found. Review service settings and sync in Argo CD.",
+                        revision,
+                        failed=True,
+                    )
+                else:
+                    await record(
+                        conn, oid, "compare", "GitOps commit recovered. Checking Argo CD.", revision
+                    )
+            return
         try:
             if job["action"] == "promote" and job["target"].get("first"):
                 await first_sync(conn, settings, job)
@@ -272,11 +319,21 @@ async def tick(store, settings, first_sync=None):
         except Exception as exc:
             logger.warning("Service check deferred (%s)", type(exc).__name__)
             return
+        if (
+            result == "compare"
+            and resources.get("Argo CD")
+            and resources["Argo CD"] != job["resources"].get("Argo CD")
+        ):
+            await record(
+                conn, oid, phase, f"Argo CD reported {resources['Argo CD']}. Waiting for recovery."
+            )
         if resources != job["resources"]:
             await conn.execute(
                 "UPDATE service_operations SET resources=%s WHERE id=%s", (Jsonb(resources), oid)
             )
         if result == "compare":
+            if phase != "compare":
+                await record(conn, oid, "compare", "Rechecking Argo CD and target resources")
             return
         if result is not True and result != "rollout":
             await record(conn, oid, phase, result, failed=True)

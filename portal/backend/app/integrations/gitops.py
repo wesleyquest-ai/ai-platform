@@ -19,6 +19,7 @@ from .. import storage_config
 from ..catalog import Change, Definition, adapter
 from ..pool import Reserve, ReserveChange
 from ..quota import check_minimum, container_defaults
+from . import git_confirmation
 from .gitlab import GitLab
 from .trace import request
 
@@ -190,43 +191,47 @@ class GitHub:
     def __init__(self, client, repository):
         self.client = client
         self.repository = repository
+        self.commit_url = f"https://github.com/{repository}/commit/"
+        self.retried = False
 
-    async def _tree(self, revision, get):
-        root = (await get(f"git/commits/{revision}"))["tree"]["sha"]
-        tree = await get(f"git/trees/{root}", params={"recursive": "1"})
+    async def get(self, path, **kwargs):
+        # One transient read retry shared by all files and tree comparisons.
+        try:
+            response = (await self.client.get(path, **kwargs)).raise_for_status()
+        except (httpx.TransportError, httpx.HTTPStatusError) as exc:
+            if self.retried or (
+                isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code not in (502, 503, 504)
+            ):
+                raise
+            self.retried = True
+            await asyncio.sleep(0.5)
+            response = (await self.client.get(path, **kwargs)).raise_for_status()
+        return response.json()
+
+    async def confirm(self, marker, parent=None):
+        tip = await self.get("commits/main", params={"per_page": 1})
+        if parent and [p["sha"] for p in tip["parents"]] != [parent]:
+            return None
+        if tip["commit"]["message"].rstrip().endswith("\n\n" + marker):
+            return tip["sha"]
+
+    async def _tree(self, revision):
+        root = (await self.get(f"git/commits/{revision}"))["tree"]["sha"]
+        tree = await self.get(f"git/trees/{root}", params={"recursive": "1"})
         if tree["truncated"]:
             raise conflict()
         return {item["path"]: item for item in tree["tree"]}
 
     async def tree_files(self, revision):
-        async def get(path, **kwargs):
-            return (await self.client.get(path, **kwargs)).raise_for_status().json()
-
-        entries = self.entries if revision == self.head else await self._tree(revision, get)
+        entries = self.entries if revision == self.head else await self._tree(revision)
         return {
             path: (item["mode"], item["sha"]) for path, item in entries.items() if item["type"] != "tree"
         }
 
     async def read(self, paths):
-        # Reuse a single connection and allow only one reconnect per snapshot.
-        retried = False
-
-        async def get(path, **kwargs):
-            nonlocal retried
-            try:
-                response = await self.client.get(path, **kwargs)
-            except httpx.ConnectTimeout:
-                if retried:
-                    raise
-                retried = True
-                logging.getLogger(__name__).warning("GitHub read ConnectTimeout, retrying once")
-                await asyncio.sleep(0.5)
-                response = await self.client.get(path, **kwargs)
-            return response.raise_for_status().json()
-
-        head = (await get("git/ref/heads/main"))["object"]["sha"]
+        head = (await self.get("git/ref/heads/main"))["object"]["sha"]
         self.head = head
-        self.entries = entries = await self._tree(head, get)
+        self.entries = entries = await self._tree(head)
 
         async def read(path):
             item = entries.get(path)
@@ -234,13 +239,15 @@ class GitHub:
                 return None
             if item["mode"] != "100644" or item["size"] > 1_000_000:
                 raise conflict()
-            result = await get("git/blobs/" + item["sha"])
+            result = await self.get("git/blobs/" + item["sha"])
             return base64.b64decode(result["content"]).decode()
 
         files = {path: await read(path) for path in paths}
         return head, files
 
-    async def write(self, head, updates, headline, body):
+    write = git_confirmation.submit
+
+    async def send(self, head, updates, headline, body):
         changes = {
             "additions": [
                 {"path": p, "contents": base64.b64encode(v.encode()).decode()}
@@ -258,17 +265,37 @@ class GitHub:
             },
             "fileChanges": changes,
         }
-        with request("POST", "/graphql") as call:
-            response = await self.client.post(
-                "https://api.github.com/graphql",
-                json={"query": COMMIT, "variables": {"input": payload}},
-            )
-            call["status"] = response.status_code
-        result = response.raise_for_status().json()
-        if result.get("errors"):
-            raise HTTPException(409, "Commit rejected. Check main, branch rules and writer permissions.")
-        committed = result["data"]["createCommitOnBranch"]["commit"]
-        return {"commit": committed["oid"], "url": committed["url"]}
+        try:
+            with request("POST", "/graphql") as call:
+                response = await self.client.post(
+                    "https://api.github.com/graphql",
+                    json={"query": COMMIT, "variables": {"input": payload}},
+                )
+                call["status"] = response.status_code
+            result = response.raise_for_status().json()
+            if result.get("errors"):
+                raise HTTPException(
+                    409, "Commit rejected. Check main, branch rules and writer permissions."
+                )
+            committed = result["data"]["createCommitOnBranch"]["commit"]
+            return {"commit": committed["oid"], "url": committed["url"]}
+        except (httpx.ConnectTimeout, httpx.ConnectError, httpx.PoolTimeout):
+            raise
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code < 500:
+                raise
+            raise git_confirmation.Unconfirmed() from exc
+        except (httpx.TransportError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise git_confirmation.Unconfirmed() from exc
+
+
+async def confirmed_revision(settings, oid):
+    async with writer(
+        settings.gitops_repository,
+        settings.gitops_write_token,
+        settings.gitops_web_url if settings.gitops_provider == "gitlab" else None,
+    ) as remote:
+        return await remote.confirm(git_confirmation.trailer(oid))
 
 
 @asynccontextmanager

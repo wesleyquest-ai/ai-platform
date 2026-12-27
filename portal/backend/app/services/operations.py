@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
 from .. import catalog
-from ..integrations import kubernetes, trace
+from ..integrations import git_confirmation, gitops, kubernetes, trace
 from . import service_operations
 
 
@@ -37,6 +37,7 @@ async def transition(conn, oid, phase, calls, revision=None, failure=None):
 
 async def track(store, change, actor, write):
     async with store.pool.connection() as conn:
+        await git_confirmation.guard(conn, store.issuer, change.id)
         row = await conn.execute(
             """INSERT INTO project_changes(issuer,project,actor,kind,definition)
             VALUES (%s,%s,%s,%s,%s) RETURNING id""",
@@ -44,9 +45,12 @@ async def track(store, change, actor, write):
         )
         oid = (await row.fetchone())["id"]
         await conn.execute("INSERT INTO change_events(operation_id,phase) VALUES (%s,'requested')", (oid,))
-    with trace.capture() as calls:
+    with git_confirmation.operation(oid), trace.capture() as calls:
         try:
             receipt = await write()
+        except git_confirmation.Unconfirmed:
+            # Leave the operation pending for read-only confirmation.
+            raise
         except Exception as exc:
             code = f" (HTTP {exc.status_code})" if isinstance(exc, HTTPException) else ""
             async with store.pool.connection() as conn:
@@ -68,7 +72,8 @@ async def tick(store, settings):
         rows = await conn.execute(
             """SELECT *,started_at < now()-interval '15 minutes' AS expired
             FROM project_changes WHERE issuer=%s AND failure IS NULL
-            AND (phase='sync' OR (phase='commit' AND started_at < now()-interval '15 minutes'))
+            AND (phase='sync' OR (phase='commit' AND started_at < now()-interval '2 minutes'
+              AND updated_at < now()-interval '30 seconds'))
             ORDER BY updated_at LIMIT 1 FOR UPDATE SKIP LOCKED""",
             (store.issuer,),
         )
@@ -82,13 +87,21 @@ async def tick(store, settings):
                 oid,
                 job["phase"],
                 [],
-                failure="Verification timed out. Check GitOps, Argo CD and the live quota.",
+                failure="GitOps commit unconfirmed. Inspect main before retrying."
+                if job["phase"] == "commit"
+                else "Verification timed out. Check Argo CD and the live quota.",
             )
             return
-        target = catalog.Definition.model_validate(job["definition"])
+
         await conn.execute("UPDATE project_changes SET updated_at=now() WHERE id=%s", (oid,))
         with trace.capture() as calls:
             try:
+                if job["phase"] == "commit":
+                    revision = await gitops.confirmed_revision(settings, oid)
+                    if revision:
+                        await transition(conn, oid, "sync", calls, revision)
+                    return
+                target = catalog.Definition.model_validate(job["definition"])
                 if catalog.read(settings.projects_file).get(target.id) != target:
                     return
                 state = await asyncio.to_thread(kubernetes.project_quota_status, target, settings)

@@ -4,16 +4,24 @@ import asyncio
 import base64
 import os
 import subprocess
+import time
 
 from fastapi import HTTPException
 from pydantic import SecretStr
 
+from . import git_confirmation
 from .trace import request
+
+
+class TransientFetchError(ValueError):
+    pass
 
 
 class GitLab:
     def __init__(self, url: str, token: SecretStr, directory: str):
         self.url = url
+        self.commit_url = url + "/-/commit/"
+        self.retried = False
         self.directory = directory
         credentials = base64.b64encode(("oauth2:" + token.get_secret_value()).encode()).decode()
         self.env = {
@@ -47,9 +55,52 @@ class GitLab:
         if result.returncode:
             if args[0] == "push" and b"[rejected]" in result.stdout:
                 raise HTTPException(409, "GitLab main changed. Refresh before retrying.")
+            if args[0] == "push" and (
+                b"[remote rejected]" in result.stdout
+                or b"authentication failed" in result.stderr.lower()
+                or b"error: 403" in result.stderr.lower()
+            ):
+                raise HTTPException(409, "GitLab rejected the push. Check branch and writer permissions.")
+            if args[0] == "fetch" and any(
+                marker in result.stderr.lower()
+                for marker in (
+                    b"timed out",
+                    b"could not resolve host",
+                    b"failed to connect",
+                    b"connection reset",
+                    b"error: 502",
+                    b"error: 503",
+                    b"error: 504",
+                    b"early eof",
+                )
+            ):
+                raise TransientFetchError("GitLab fetch interrupted")
             # Git stderr can include credentials. Never forward it to the UI or logs.
             raise ValueError("GitLab command failed")
         return result.stdout.decode()
+
+    def fetch(self, ref):
+        args = ("fetch", "--no-tags", "--depth=1", self.url + ".git", ref)
+        try:
+            self.git(*args)
+        except (subprocess.TimeoutExpired, TransientFetchError):
+            if self.retried:
+                raise
+            self.retried = True
+            time.sleep(0.5)
+            self.git(*args)
+
+    async def confirm(self, marker, parent=None):
+        def inspect():
+            self.git("init", "--bare", "--quiet")
+            self.fetch("refs/heads/main")
+            tip = self.git("rev-parse", "FETCH_HEAD").strip()
+            if parent and tip != self.pending:
+                return None
+            if self.git("show", "-s", "--format=%B", tip).rstrip().endswith("\n\n" + marker):
+                return tip
+
+        return await asyncio.to_thread(inspect)
 
     async def read(self, paths):
         with request("GIT", "/gitlab/read") as call:
@@ -62,7 +113,7 @@ class GitLab:
 
     def _read(self, paths):
         self.git("init", "--bare", "--quiet")
-        self.git("fetch", "--no-tags", "--depth=1", self.url + ".git", "refs/heads/main")
+        self.fetch("refs/heads/main")
         self.head = head = self.git("rev-parse", "FETCH_HEAD").strip()
         files = dict.fromkeys(paths)
         for line in self.git("ls-tree", "-l", head, "--", *paths).splitlines():
@@ -78,7 +129,7 @@ class GitLab:
 
     def _tree_files(self, revision):
         if revision != self.head:
-            self.git("fetch", "--no-tags", "--depth=1", self.url + ".git", revision)
+            self.fetch(revision)
         entries = {}
         for line in self.git("ls-tree", "-rz", revision).split("\0"):
             if line:
@@ -87,7 +138,9 @@ class GitLab:
                 entries[path] = (mode, oid)
         return entries
 
-    async def write(self, head, updates, headline, body):
+    write = git_confirmation.submit
+
+    async def send(self, head, updates, headline, body):
         with request("GIT", "/gitlab/write") as call:
             try:
                 result = await asyncio.to_thread(self._write, head, updates, headline, body)
@@ -108,5 +161,9 @@ class GitLab:
                 self.git("update-index", "--add", "--cacheinfo", "100644", oid, path)
         tree = self.git("write-tree").strip()
         commit = self.git("commit-tree", tree, "-p", head, "-m", headline, "-m", body).strip()
-        self.git("push", "--porcelain", self.url + ".git", commit + ":refs/heads/main")
+        self.pending = commit
+        try:
+            self.git("push", "--porcelain", self.url + ".git", commit + ":refs/heads/main")
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            raise git_confirmation.Unconfirmed() from exc
         return {"commit": commit, "url": self.url + "/-/commit/" + commit}

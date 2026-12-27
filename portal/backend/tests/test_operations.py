@@ -146,3 +146,47 @@ def test_operations_api(tmp_path, monkeypatch):
         login(False)
         for path in (api, url, url + "/events"):
             assert client.get(path).status_code == 403
+
+
+@pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="dedicated PostgreSQL")
+def test_pending_project_commit(monkeypatch):
+    import asyncio
+
+    from app.db import Memberships
+    from app.integrations import git_confirmation
+
+    store = Memberships(os.environ["TEST_DATABASE_URL"], str(uuid4()))
+    change = SimpleNamespace(
+        id="project-a", action="create", project=SimpleNamespace(model_dump=lambda: {})
+    )
+    submit = AsyncMock(side_effect=git_confirmation.Unconfirmed())
+    check = AsyncMock(side_effect=[None, "c" * 40])
+    monkeypatch.setattr(gitops, "confirmed_revision", check)
+
+    async def exercise():
+        await store.open()
+        try:
+            with pytest.raises(git_confirmation.Unconfirmed):
+                await operations.track(store, change, "user", submit)
+            with pytest.raises(HTTPException) as error:
+                await operations.track(store, change, "user", submit)
+            assert error.value.status_code == 409
+            for phase in ("commit", "sync"):
+                async with store.pool.connection() as conn:
+                    await conn.execute(
+                        """UPDATE project_changes SET started_at=now()-interval '3 minutes',
+                     updated_at=now()-interval '1 minute' WHERE issuer=%s""",
+                        (store.issuer,),
+                    )
+                await operations.tick(store, None)
+                async with store.pool.connection() as conn:
+                    row = await (
+                        await conn.execute("SELECT * FROM project_changes WHERE issuer=%s", (store.issuer,))
+                    ).fetchone()
+                assert row["phase"] == phase and not row["failure"]
+            assert row["revision"] == "c" * 40
+            submit.assert_awaited_once()
+        finally:
+            await store.pool.close()
+
+    asyncio.run(exercise())

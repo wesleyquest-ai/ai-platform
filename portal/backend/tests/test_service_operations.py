@@ -53,6 +53,9 @@ def test_live_checks(monkeypatch):
     monkeypatch.setattr(ops.deployments, "service", lambda *_: row)
     job["action"] = "register"
     assert result() is True
+    row["conditions"] = ["ComparisonError"]
+    assert result() == "compare"
+    row["conditions"] = []
     job.update(action="configure", target=dict(uid="123", cpu=150, memory=192, replicas=1))
     amounts = {"cpu": "150m", "memory": "192Mi"}
     container = NS(name="app", image="repo@sha256:d", resources=NS(requests=amounts, limits=amounts))
@@ -141,3 +144,60 @@ def test_history(tmp_path, monkeypatch):
         login(False)
         assert client.get(path).status_code == 404
         assert client.get(url).json()["items"] == []
+
+
+@pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="dedicated PostgreSQL")
+@pytest.mark.parametrize("first", [True, False])
+def test_recover_pending_commit_without_resubmission(monkeypatch, first):
+    from asyncio import run
+
+    from fastapi import HTTPException
+
+    from app.db import Memberships
+
+    store = Memberships(os.environ["TEST_DATABASE_URL"], str(uuid4()))
+    ctx = NS(auth=NS(memberships=store))
+    submit = AsyncMock(side_effect=ops.git_confirmation.Unconfirmed())
+    check = AsyncMock(return_value="b" * 40)
+    monkeypatch.setattr(ops.gitops, "confirmed_revision", check)
+    sync = AsyncMock()
+
+    async def exercise():
+        await store.open()
+        try:
+            args = (
+                ctx,
+                NS(id="user", name="user"),
+                "project-a",
+                "prod" if first else "dev",
+                "api",
+                "promote" if first else "deploy",
+                {"first": first},
+                submit,
+            )
+            with pytest.raises(ops.git_confirmation.Unconfirmed):
+                await ops.track(*args)
+            with pytest.raises(HTTPException) as duplicate:
+                await ops.track(*args)
+            assert duplicate.value.status_code == 409
+            async with store.pool.connection() as conn:
+                await conn.execute(
+                    """UPDATE service_operations SET started_at=now()-interval '3 minutes',
+                checked_at=now()-interval '1 minute' WHERE issuer=%s""",
+                    (store.issuer,),
+                )
+            await ops.tick(store, None, sync)
+            async with store.pool.connection() as conn:
+                job = await (
+                    await conn.execute("SELECT * FROM service_operations WHERE issuer=%s", (store.issuer,))
+                ).fetchone()
+            check.assert_awaited_once_with(None, job["id"])
+            assert job["revision"] == "b" * 40
+            assert bool(job["failure"]) == first
+            assert job["phase"] == ("commit" if first else "compare")
+            sync.assert_not_awaited()
+            submit.assert_awaited_once()
+        finally:
+            await store.pool.close()
+
+    run(exercise())

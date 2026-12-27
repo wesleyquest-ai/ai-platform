@@ -493,3 +493,61 @@ def test_production_render_and_protection(existing):
         catalog.Change(action="purge", id=key, previous=updated, confirmation=key).validate_against(
             {key: updated}
         )
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("scenario", ["confirmed", "other", "wrong-parent", "denied"])
+async def test_write_response_lost_never_replays(scenario):
+    calls = []
+
+    def handle(req):
+        calls.append(req.method)
+        if req.method == "POST":
+            body = json.loads(req.content)["variables"]["input"]["message"]["body"]
+            assert body.endswith("\n\nPortal-Operation: abc")
+            if scenario == "denied":
+                return httpx.Response(403)
+            raise httpx.ReadTimeout("sensitive")
+        assert req.url.path.endswith("/commits/main")
+        return httpx.Response(
+            200,
+            json={
+                "sha": "new",
+                "parents": [{"sha": "wrong" if scenario == "wrong-parent" else "head"}],
+                "commit": {
+                    "message": "add\n\nPortal-Operation: " + ("other" if scenario == "other" else "abc")
+                },
+            },
+        )
+
+    async with httpx.AsyncClient(
+        base_url="https://example.test/", transport=httpx.MockTransport(handle)
+    ) as client:
+        with gitops.git_confirmation.operation("abc"):
+            write = gitops.GitHub(client, "example/gitops").write("head", {"file": "data"}, "add", "actor")
+            if scenario == "confirmed":
+                assert (await write)["commit"] == "new"
+            elif scenario == "denied":
+                with pytest.raises(httpx.HTTPStatusError):
+                    await write
+            else:
+                with pytest.raises(gitops.git_confirmation.Unconfirmed):
+                    await write
+    assert calls == (["POST"] if scenario == "denied" else ["POST", "GET"])
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("code,attempts", [(503, 2), (403, 1)])
+async def test_read_retry_budget(code, attempts):
+    calls = []
+
+    def respond(req):
+        calls.append(req.method)
+        return httpx.Response(code)
+
+    async with httpx.AsyncClient(
+        base_url="https://example.test/", transport=httpx.MockTransport(respond)
+    ) as client:
+        with pytest.raises(httpx.HTTPStatusError):
+            await gitops.GitHub(client, "example/gitops").read([])
+    assert calls == ["GET"] * attempts
