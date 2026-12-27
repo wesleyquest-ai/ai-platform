@@ -56,7 +56,7 @@ export function LiveProjectDetail({ data, updated }: {
     return <Navigate replace to={{pathname:base+"/"+dest,search:next.toString()}}/>
   }
   return <>
-    <PageHeading title={data.name ?? data.id} description={data.name ? data.id + " · Project environments and resources" : "Project environments and resources"}
+    <PageHeading title={data.name ?? data.id} description={data.name && data.name !== data.id ? data.id : undefined}
       demo={false}
       action={<><Favorite id={data.id} info={info}/><Refresh updated={updated} /></>} />
     <Tabs value={tab} className="min-w-0 gap-4"

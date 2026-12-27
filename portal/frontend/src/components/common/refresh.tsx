@@ -5,7 +5,7 @@ import { RefreshCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { AutoRefresh, dashboardQueries } from "@/lib/dashboard-query"
 
-function Updated({ time }: { time: number }) {
+export function RelativeTime({ time, prefix = "" }: { time: number; prefix?: string }) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 10_000)
@@ -13,10 +13,11 @@ function Updated({ time }: { time: number }) {
   }, [])
   const seconds = Math.max(0, Math.floor((now - time) / 1000))
   const age = seconds < 10 ? "just now" : seconds < 60 ? seconds + "s ago" :
-    seconds < 3600 ? Math.floor(seconds / 60) + "m ago" : Math.floor(seconds / 3600) + "h ago"
+    seconds < 3600 ? Math.floor(seconds / 60) + "m ago" : seconds < 86400 ? Math.floor(seconds / 3600) + "h ago" : Math.floor(seconds / 86400) + "d ago"
   const date = new Date(time)
+  if (!Number.isFinite(date.getTime())) return <>—</>
   return <time className="text-xs text-muted-foreground" dateTime={date.toISOString()} title={date.toLocaleString()}>
-    Updated {age}
+    {prefix}{age}
   </time>
 }
 
@@ -28,7 +29,7 @@ export function Refresh({ updated }: { updated?: number }) {
     void client.refetchQueries(dashboardQueries, { cancelRefetch: false })
   }
   return <div className="flex flex-wrap items-center gap-3">
-    {!!updated && <Updated time={updated} />}
+    {!!updated && <RelativeTime time={updated} prefix="Updated " />}
     <label className="flex cursor-pointer items-center gap-2 text-sm">
       <input type="checkbox" aria-label="Auto-refresh" checked={auto} onChange={event => setAuto(event.target.checked)}
         className="peer sr-only" />

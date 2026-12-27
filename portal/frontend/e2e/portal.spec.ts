@@ -375,6 +375,8 @@ test("theme text, control borders and resource bars keep sufficient contrast", a
         ...["success", "info", "processing", "warning", "destructive"].map(key => pair(key, key + "-subtle")),
         ...["success", "info", "processing", "warning", "destructive"].map(key => pair(key, "card", 3)),
         ...["cpu", "memory", "storage", "gpu", "pods"].map(key => pair("resource-" + key, "muted", 3)),
+        ...["platform", "projects", "system", "other"].map(key => pair("group-" + key, "card", 3)),
+        pair("allocation-overhead", "card", 3),
       ]
     })
     for (const { fg, bg, minimum, ratio } of ratios) {
@@ -477,11 +479,17 @@ test("registration uses the active repository, keeps the chosen tag and resets a
   responses[dev+"/versions"]={items:[{digest,tags:["latest","v1"]}],next:null}
   responses[prod+"/repositories"]={scope:"private.example.org/team/",items:["private.example.org/team/api"],available:true,next:null}
   responses[prod+"/versions"]={items:[{digest,tags:["stable"]}],next:null}
+  await page.setViewportSize({width:360,height:780})
   await page.goto("/projects/alpha/deployments?create=service")
   await expect(page.getByText(repo,{exact:true})).toBeVisible()
   await page.getByRole("button",{name:/^v1/}).click()
   await expect(page.getByText("Selected tag · v1")).toBeVisible()
   await expect(page.getByLabel("New image digest")).toHaveValue(digest)
+  const git = page.getByLabel(/Git repository/)
+  await expect(git).toBeHidden()
+  await page.getByText("Git repository, variables & secrets",{exact:true}).click()
+  await expect(git).toBeVisible()
+  expect(await page.getByRole("dialog").evaluate(el=>el.scrollWidth <= el.clientWidth)).toBeTruthy()
   await page.getByRole("combobox",{name:"Environment",exact:true}).last().click()
   await page.getByRole("option",{name:"Production"}).click()
   await expect(page.getByLabel("New image digest")).toHaveCount(0)
@@ -506,4 +514,110 @@ test("registration accepts a relative path when catalog access is denied", async
   await page.getByLabel("New image digest").fill("sha256:"+"a".repeat(64))
   await page.getByLabel("Repository path").fill("nested/other")
   await expect(page.getByLabel("New image digest")).toHaveValue("")
+})
+
+test("infrastructure separates resource and group colors and clears resolved warnings", async ({ page }) => {
+  const { responses } = await mockPortal(page)
+  responses["/auth/session"] = { ...session, user: { ...session.user, admin: true } }
+  responses["/admin/operations"] = { items: [] }
+  const compute = (cpu: number, memory: number) => ({ cpu_cores: cpu, memory_bytes: memory * 2 ** 30 })
+  const cluster = {
+    status: "live", metrics_available: true, evaluated_at: new Date().toISOString(),
+    capacity: compute(10, 20), allocatable: compute(10, 20), usage: compute(4, 8), requests: compute(8.5, 20),
+    nodes: [{ name: "node-1", ready: true, disk_pressure: true }], pending_pods: 2,
+    usage_groups: ["platform", "projects", "system", "other"].map(name => ({
+      name, usage: compute(1, 2), namespaces: [],
+    })),
+  }
+  responses["/infrastructure"] = cluster
+  await page.goto("/infrastructure")
+  const panel = page.getByRole("tabpanel")
+  const pending = panel.locator("dl > div").filter({ hasText: "Pending pods" })
+  const pressure = panel.getByRole("link", { name: /pressure needs attention/ })
+  await expect(pressure).toHaveAttribute("href", "/infrastructure/nodes")
+  await expect(pending.locator("svg")).toBeVisible()
+  const progress = panel.getByRole("progressbar", { name: /Requests/ })
+  await expect(progress).toHaveCount(2)
+  const stacks = panel.locator(".stacked-bar")
+  await expect(stacks).toHaveCount(2)
+  for (const theme of ["light", "dark"]) {
+    if (theme === "dark") await page.getByLabel("Switch to dark mode").click()
+    const resources = await progress.evaluateAll(bars => bars.map(bar => getComputedStyle(bar).color))
+    await expect(progress.first()).toHaveCSS("height", "8px")
+    const segments = stacks.first().getByRole("link")
+    const colors = await segments.evaluateAll(links => links.map(link => getComputedStyle(link).backgroundColor))
+    expect(new Set([...resources, ...colors]).size).toBe(6)
+    expect(await stacks.last().getByRole("link").evaluateAll(links =>
+      links.map(link => getComputedStyle(link).backgroundColor))).toEqual(colors)
+    expect(await segments.nth(1).evaluate(el => getComputedStyle(el, "::before").width)).toBe("2px")
+    await expect(panel.getByText("85%", { exact: true })).toHaveClass(/text-warning/)
+    await expect(panel.getByText("100%", { exact: true })).toHaveClass(/text-destructive/)
+  }
+  cluster.nodes[0].disk_pressure = false
+  cluster.pending_pods = 0
+  await refresh(page).click()
+  await expect(pending.locator("dd")).toHaveText("0")
+  await expect(pressure).toHaveCount(0)
+  await expect(pending.locator("svg")).toHaveCount(0)
+  await page.setViewportSize({ width: 360, height: 780 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
+  await stacks.first().getByRole("link", { name: /Projects/ }).click()
+  await expect(page).toHaveURL(/infrastructure\/namespaces\?group=projects/)
+})
+
+test("deployment triage opens production and requests previous logs for the affected pod", async ({page}) => {
+  const { responses } = await mockPortal(page)
+  responses["/auth/session"] = { ...session, user: { ...session.user, roles: { alpha: "owner" } } }
+  const dev = { ...deployment, managed: true, production_configured: true }
+  const prod = {
+    ...dev, application: "alpha-api-prod", environment: "prod", health: "Degraded", ready: 1, desired: 2,
+    rollout: { updated: 2, available: 1, issues: [], events: [], replicas: [], pods: [
+      { name: "pod-a", is_ready: true }, { name: "pod-b", is_ready: false, reason: "CrashLoopBackOff", restarts: 3 },
+    ] },
+  }
+  responses["/deployments"] = [{...deployment, service: "other", application: "other-dev"}, dev, prod]
+  responses["/projects/alpha/pods/pod-b/logs"] = { containers: ["app"], container: "app", text: "Crash report" }
+  await page.goto("/deployments")
+  const row = page.getByRole("row").nth(1)
+  await expect(row).toContainText("Degraded · 1/2 ready")
+  await expect(row.getByText("Promote")).toHaveCount(0)
+  await row.getByRole("button", { name: "Inspect" }).click()
+  await expect(page).toHaveURL(/release=alpha-api-prod/)
+  const dialog = page.getByRole("dialog")
+  const request = page.waitForRequest(req => req.url().includes("/pods/pod-b/logs?"))
+  await dialog.getByRole("button", { name: "Previous logs" }).click()
+  const params = new URL((await request).url()).searchParams
+  expect(params.get("previous")).toBe("true")
+  expect(params.get("environment")).toBe("prod")
+  await expect(dialog.getByText("Crash report")).toBeVisible()
+  await dialog.getByRole("button", { name: "More" }).click()
+  await page.getByRole("menuitem", { name: "Details" }).click()
+  await expect(dialog.getByText("alpha-api-prod", { exact: true })).toBeVisible()
+})
+
+test("deployment filters distinguish hidden environments and preserve read-only access on mobile", async ({page}) => {
+  const { responses } = await mockPortal(page)
+  responses["/auth/session"] = { ...session, user: { ...session.user, roles: { alpha: "viewer" } } }
+  responses["/deployments"] = [deployment, { ...deployment, environment: "prod", application: "api-prod", operation: "Failed" },
+    { ...deployment, service: "worker", application: "worker-dev", ready: 0 }]
+  await page.setViewportSize({width:320,height:740})
+  await page.goto("/deployments")
+  await page.getByRole("button", { name: /Needs attention/ }).click()
+  await expect(page.getByText("Filtered out")).toHaveCount(1)
+  await expect(page.getByText("Not deployed")).toHaveCount(1)
+  await expect(page.getByText("Last sync failed")).toBeVisible()
+  await expect(page.getByText("2 services · 2 deployments")).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
+  await page.getByRole("button", {name:"api", exact:true}).click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog.getByRole("tab", { name:"Overview" })).toBeVisible()
+  await expect(dialog.getByRole("tab", { name:/Settings|Deploy|Logs/ })).toHaveCount(0)
+  await dialog.getByRole("button", {name:"View events"}).click()
+  await expect(dialog.getByText("No recent events available.")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(page).toHaveURL(/status=attention$/)
+  await page.getByRole("button",{name:"Clear filters"}).click()
+  await expect(page.getByText("2 services · 3 deployments")).toBeVisible()
+  await page.getByRole("button", {name:"Activity",exact:true}).click()
+  await expect(page.getByText("No service operations yet.")).toBeVisible()
 })

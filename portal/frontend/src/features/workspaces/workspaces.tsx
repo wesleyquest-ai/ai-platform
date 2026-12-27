@@ -41,7 +41,7 @@ export function Workspaces() {
   if (!projects.data) return <QueryFeedback query={projects} />
   if (!projects.data.demo) return <><QueryFeedback query={projects} /><PersonalWorkspaces /></>
   return <>
-    <PageHeading title="Workspaces" description="Browse development environments and their current status." />
+    <PageHeading title="Workspaces" />
     <QueryFeedback query={query} />
     {query.data && <DataTable data={query.data.items} columns={columns} noun="workspaces" />}
   </>
@@ -69,7 +69,7 @@ function PersonalWorkspaces() {
   }).filter(([,inv])=>!filtered || !inv || inv.items.length)
   const count = visible.reduce((n,[,inv])=>n+(inv?.items.length??0),0)
   return <>
-    <PageHeading title="Workspaces" description="Your personal development environments" demo={false} action={<Refresh updated={query.dataUpdatedAt} />}/>
+    <PageHeading title="Workspaces" demo={false} action={<Refresh updated={query.dataUpdatedAt} />}/>
     <QueryFeedback query={query} />
     {!query.data.enabled ? <p>Workspaces are disabled.</p> : !entries.length ?
       <p>Workspace access requires the developer or owner role.</p> : <>

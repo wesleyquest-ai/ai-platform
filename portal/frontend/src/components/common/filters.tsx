@@ -152,10 +152,12 @@ export function SearchField({
   value,
   onChange,
   maxLength,
+  placeholder,
 }: {
   label: string
   value: string
   onChange: (s: string) => void
+  placeholder?: string
   maxLength?: number
 }) {
   const input = useRef<HTMLInputElement>(null)
@@ -169,7 +171,7 @@ export function SearchField({
         ref={input}
         type="search"
         className="bg-card px-9 [&::-webkit-search-cancel-button]:hidden"
-        placeholder={label}
+        placeholder={placeholder ?? label}
         aria-label={label}
         value={value}
         maxLength={maxLength}

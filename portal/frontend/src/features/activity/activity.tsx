@@ -59,7 +59,6 @@ function History() {
     <>
       <PageHeading
         title="Activity"
-        description="Project changes and cluster verification"
         demo={false}
         action={
           <Refresh updated={query.dataUpdatedAt} />

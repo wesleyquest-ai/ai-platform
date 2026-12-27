@@ -1,3 +1,5 @@
+import { usageTone } from "@/components/common/resource-meter"
+import { cn } from "@/lib/utils"
 import { percentage } from "@/lib/format-compute"
 
 export function UsageRing({ percent, color }: { percent: number | null; color: string }) {
@@ -22,7 +24,7 @@ export function UsageRing({ percent, color }: { percent: number | null; color: s
           />
         )}
       </svg>
-      <span className="text-sm font-semibold">{percent === null ? "—" : percentage(percent)}</span>
+      <span className={cn("text-sm font-semibold", usageTone(percent))}>{percent === null ? "—" : percentage(percent)}</span>
     </div>
   )
 }

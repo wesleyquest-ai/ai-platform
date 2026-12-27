@@ -11,7 +11,7 @@ export function StackedBar({
 }) {
   if (total <= 0 || segments.some((s) => s.value < 0)) return null
   return (
-    <div className="flex h-4 overflow-hidden rounded-md bg-muted">
+    <div className="stacked-bar flex h-4 overflow-hidden rounded-md bg-muted">
       {segments
         .filter((s) => s.value > 0)
         .map(({ label, value, backgroundColor, path }) => {
@@ -24,7 +24,7 @@ export function StackedBar({
               style={style}
               title={title}
               aria-label={title}
-              className="focus-visible:outline-2 focus-visible:-outline-offset-2 hover:opacity-75"
+              className="focus-visible:outline-2 focus-visible:outline-card focus-visible:-outline-offset-2 hover:opacity-75"
             />
           ) : (
             <span key={label} style={style} title={title} aria-hidden />

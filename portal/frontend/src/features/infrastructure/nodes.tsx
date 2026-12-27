@@ -48,9 +48,9 @@ export function Nodes({ nodes }: { nodes: InfrastructureNode[] }) {
           <ChevronDown className="size-4 -rotate-90 group-open:rotate-0" />
           <span className="text-sm font-semibold [overflow-wrap:anywhere]">{node.name}</span>
           <StatusBadge status={node.ready === null ? "Unknown" : node.ready ? "Ready" : "Not Ready"} />
-          {node.memory_pressure && <span className="text-xs text-destructive">Memory pressure</span>}
-          {node.disk_pressure && <span className="text-xs text-destructive">Disk pressure</span>}
-          {node.cordoned === true && <span className="text-xs text-muted-foreground">Cordoned</span>}
+          {node.memory_pressure && <span className="rounded-sm bg-destructive-subtle px-2 py-1 text-xs font-medium text-destructive">Memory pressure</span>}
+          {node.disk_pressure && <span className="rounded-sm bg-destructive-subtle px-2 py-1 text-xs font-medium text-destructive">Disk pressure</span>}
+          {node.cordoned === true && <span className="rounded-sm bg-warning-subtle px-2 py-1 text-xs font-medium text-warning">Cordoned</span>}
         </div>
         {metrics.map(metric => <div key={metric.key} className="space-y-1">
           <Utilization metric={metric} usage={node.requests ?? missing} limit={node.allocatable} />

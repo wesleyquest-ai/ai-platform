@@ -9,7 +9,9 @@ import { PageHeading } from "@/components/common/page-heading"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Refresh } from "@/components/common/refresh"
 import { Card, CardContent, CardDescription, CardTitle } from "@/components/ui/card"
-import { Namespaces, groupLabels } from "./namespaces"
+import { Namespaces } from "./namespaces"
+import { usageGroups } from "./usage-groups"
+import { TriangleAlert } from "lucide-react"
 import { Nodes } from "./nodes"
 import {
   infrastructureQuery, type ComputeResources, type InfrastructureSnapshot, type UsageGroup,
@@ -25,8 +27,6 @@ function ComputeValue({ value, format }: { value: number | null; format: (amount
   return <span className="tabular-nums">{format(value)}</span>
 }
 
-const groupColors = {platform:"var(--primary)",projects:"var(--resource-cpu)",system:"var(--resource-memory)",other:"var(--muted-foreground)"}
-
 function Distribution({ groups, total }: { groups: UsageGroup[]; total: ComputeResources }) {
   return <Card className="min-w-0 gap-3 overflow-hidden py-5 shadow-none">
     <div className="px-5">
@@ -36,7 +36,7 @@ function Distribution({ groups, total }: { groups: UsageGroup[]; total: ComputeR
     <div className="grid gap-4 px-5 py-2 @2xl/main:grid-cols-2">
       {metrics.map(({key,title,format})=>{
         const amount=total[key]
-        const segments=groups.map(({name,usage})=>({label:groupLabels[name],value:usage[key]??0,backgroundColor:groupColors[name],path:"/infrastructure/namespaces?group="+name}))
+        const segments=groups.map(({name,usage})=>({...usageGroups[name],value:usage[key]??0,path:"/infrastructure/namespaces?group="+name}))
         return <div key={key} className="space-y-2 text-sm">
           <div className="flex justify-between font-medium">{title}<span>{amount===null?"No data":format(amount)}</span></div>
           {amount!==null && amount>0 && <StackedBar segments={segments} total={amount} format={format}/>}
@@ -49,8 +49,8 @@ function Distribution({ groups, total }: { groups: UsageGroup[]; total: ComputeR
     <div className="divide-y border-t">
       {groups.map(({ name, usage }) => <Link key={name} to={"/infrastructure/namespaces?group=" + name}
         className="focus-ring grid items-center gap-3 px-5 py-4 hover:bg-muted/40 @2xl/main:grid-cols-3 @2xl/main:gap-8">
-        <span className="flex items-center gap-2 text-sm font-medium"><span className="size-2.5 rounded-sm" style={{backgroundColor:groupColors[name]}}/>{groupLabels[name]} <span aria-hidden>→</span></span>
-        {metrics.map(metric => <UsageShare key={metric.key} metric={metric} name={groupLabels[name]} usage={usage} total={total} />)}
+        <span className="flex items-center gap-2 text-sm font-medium"><span aria-hidden className="size-3 shrink-0 rounded-sm" style={{backgroundColor:usageGroups[name].backgroundColor}}/>{usageGroups[name].label} <span aria-hidden>→</span></span>
+        {metrics.map(metric => <UsageShare key={metric.key} metric={metric} name={usageGroups[name].label} usage={usage} total={total} />)}
       </Link>)}
     </div>
   </Card>
@@ -98,10 +98,10 @@ function ClusterMetrics({ data }: { data: InfrastructureSnapshot }) {
   }, [tab])
   const unhealthy=data.nodes.filter(n=>n.ready===false || n.memory_pressure || n.disk_pressure)
   const counts = [
-    ["Ready nodes", data.nodes.length ? `${data.nodes.filter(node => node.ready).length} / ${data.nodes.length}` : null],
+    ["Ready nodes", data.nodes.length ? `${data.nodes.filter(node => node.ready).length} / ${data.nodes.length}` : null, unhealthy.length > 0],
     ["Namespaces", data.namespace_count],
     ["Running pods", data.running_pods],
-    ["Pending pods", data.pending_pods],
+    ["Pending pods", data.pending_pods, (data.pending_pods ?? 0) > 0],
   ] as const
   return <Tabs value={tab} onValueChange={value => navigate(value === "overview" ? "/infrastructure" : "/infrastructure/" + value)} className="min-w-0 gap-4">
     <TabsList ref={tabs} variant="line" aria-label="Infrastructure views" className="max-w-full flex-nowrap justify-start overflow-x-auto [&_button]:flex-none group-data-[orientation=horizontal]/tabs:h-auto [&_button]:h-9">
@@ -113,12 +113,14 @@ function ClusterMetrics({ data }: { data: InfrastructureSnapshot }) {
     </TabsList>
     <TabsContent value="overview" className="grid min-w-0 gap-4">
       <dl className="grid grid-cols-2 gap-3 @2xl/main:grid-cols-4">
-        {counts.map(([label, count]) => <div key={label} className="rounded-xl border bg-card p-4">
+        {counts.map(([label, count, warning]) => <div key={label} className="rounded-xl border bg-card p-4">
           <dt className="text-sm text-muted-foreground">{label}</dt>
-          <dd className="mt-2 text-2xl font-semibold tabular-nums">{count ?? "No data"}</dd>
+          <dd className="mt-2 flex items-center gap-2 text-2xl font-semibold tabular-nums">
+            {warning ? <span className="inline-flex items-center gap-2 text-warning">{count}<TriangleAlert aria-hidden className="size-4" /></span> : count ?? "No data"}</dd>
         </div>)}
       </dl>
-      {unhealthy.length>0 && <Link className="rounded-lg border border-warning/40 p-3 text-sm hover:underline" to="/infrastructure/nodes">
+      {unhealthy.length>0 && <Link className="flex items-center gap-2 rounded-lg border border-warning/40 bg-warning-subtle p-3 text-sm font-medium text-warning hover:underline [overflow-wrap:anywhere]" to="/infrastructure/nodes">
+        <TriangleAlert aria-hidden className="size-4 shrink-0" />
         Node readiness or resource pressure needs attention · {unhealthy.map(n=>n.name).join(", ")}
       </Link>}
       <Summary data={data} />
@@ -137,7 +139,7 @@ export function Infrastructure() {
   })
   const data = query.data
   return <>
-    <PageHeading title="Infrastructure" description="Cluster capacity and usage across the platform" demo={false}
+    <PageHeading title="Infrastructure" demo={false}
       action={data?.status !== "disabled" && <Refresh updated={query.dataUpdatedAt} />} />
     <QueryFeedback query={query} />
     {data?.status === "disabled" && <Card className="shadow-none"><CardContent>

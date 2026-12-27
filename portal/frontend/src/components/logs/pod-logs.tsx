@@ -34,9 +34,9 @@ export function PodLogs({ project, pod, production = false }: Props) {
   )
 }
 
-export function LogView({ project, pod, production }: Props) {
+export function LogView({ project, pod, production, previous = false }: Props & { previous?: boolean }) {
   const [container, setContainer] = useState("")
-  const [source, setSource] = useState("current")
+  const [source, setSource] = useState(previous ? "previous" : "current")
   const [live, setLive] = useState(true)
   const [search, setSearch] = useState("")
   const params = new URLSearchParams({

@@ -22,14 +22,14 @@ export function DevelopmentDelivery({row}:{row:Release}) {
   const plan=query.data
   const rule=plan?.rule
   return <section className="space-y-3 rounded-lg border p-4">
-    <h3 className="font-semibold">Automatic development deployment · {plan?(rule?"On":"Off"):"—"}</h3>
+    <h3 className="font-semibold">Auto deploy · {plan?(rule?"On":"Off"):"—"}</h3>
     {rule?<div className="space-y-1">
       <p className="break-all font-mono text-xs">{rule.repository}:{rule.tag}</p>
       <p role="status">{rule.status} · {new Date(rule.checked_at).toLocaleString()}</p>
       <p className="text-xs text-muted-foreground">Last observed digest · {rule.observed.slice(7,19)}</p>
     </div>:plan && <label className="block">CI image tag
       <Input value={tag} onChange={e=>setTag(e.target.value)} maxLength={128} disabled={save.isPending}/></label>}
-    <p className="text-xs text-muted-foreground">Only follow a tag published by trusted CI. The current tag is the baseline. A new digest can recover a synced, degraded development service. Checks run about once a minute. Rollback turns this off. Production still requires Promote.</p>
+    <p className="text-xs text-muted-foreground">Use a trusted CI tag. New digests deploy to DEV only. Rollback disables auto deploy.</p>
     {(query.error || save.error) && <p role="alert" className="text-destructive">{(query.error||save.error)?.message}</p>}
     {plan && <Button type="button" variant="outline" disabled={save.isPending || (!rule && !/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/.test(tag.trim()))}
       onClick={()=>save.mutate(plan)}>{save.isPending?"Saving…":rule?"Disable auto deploy":"Verify tag and enable"}</Button>}

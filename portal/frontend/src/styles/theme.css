@@ -16,8 +16,8 @@
   --success-subtle: #e7f8ec;
   --info: #1d4ed8;
   --info-subtle: #eaf2ff;
-  --processing: #4338ca;
-  --processing-subtle: #eeedff;
+  --processing: #6d28b4;
+  --processing-subtle: #f3edff;
   --warning: #92400e;
   --warning-subtle: #fff5db;
   --destructive: #b42339;
@@ -28,11 +28,17 @@
   --environment-prod: #6b3c9f;
   --environment-prod-subtle: #f8f5ff;
 
-  --resource-cpu: #31353b;
-  --resource-memory: #798594;
-  --resource-storage: #44756f;
-  --resource-gpu: #976133;
-  --resource-pods: #5e5f93;
+  --resource-cpu: #2463cd;
+  --resource-memory: #007e72;
+  --resource-storage: #c45d12;
+  --resource-gpu: #7c3aed;
+  --resource-pods: #087da2;
+
+  --allocation-overhead: #704d97;
+  --group-platform: #4856bc;
+  --group-projects: #9243bb;
+  --group-system: #b16808;
+  --group-other: #627185;
 
   --sidebar: #fafafa;
   --sidebar-foreground: var(--foreground);
@@ -85,10 +91,17 @@
   --environment-prod: #d8b4fe;
   --environment-prod-subtle: #252135;
 
-  --resource-cpu: #dbe0e9;
-  --resource-memory: #899ab2;
-  --resource-storage: #82bbb1;
-  --resource-gpu: #dfad75;
-  --resource-pods: #b2ace5;
+  --resource-cpu: #78b3ff;
+  --resource-memory: #4bd4bb;
+  --resource-storage: #ffab65;
+  --resource-gpu: #bf9aff;
+  --resource-pods: #56d5fc;
+
+  --allocation-overhead: #c7a3ec;
+  --group-platform: #9aabff;
+  --group-projects: #dba1fa;
+  --group-system: #f0b552;
+  --group-other: #9aa8bb;
+
   --sidebar: #191c21;
 }

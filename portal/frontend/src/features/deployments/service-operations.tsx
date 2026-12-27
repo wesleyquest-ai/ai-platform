@@ -1,4 +1,7 @@
 import { runningRefreshMs, useDashboardQuery } from "@/lib/dashboard-query"
+import { History } from "lucide-react"
+import { RelativeTime } from "@/components/common/refresh"
+import { Sheet, SheetContent, SheetTitle, SheetTrigger, SheetDescription } from "@/components/ui/sheet"
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
 import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
@@ -32,6 +35,7 @@ export function useServiceProgress() {
 
 export function ServiceOperations({ project }: { project?: string }) {
   const [params, setParams] = useSearchParams()
+  const [open, setOpen] = useState(false)
   const [page, setPage] = useState(1)
   const query = useDashboardQuery({
     ...apiQuery<{ items: Operation[]; more: boolean }>(
@@ -45,21 +49,18 @@ export function ServiceOperations({ project }: { project?: string }) {
   return (
     <>
       <OperationSheet service />
-      <details
-        onToggle={(event) => {
-          if (event.currentTarget.open) void query.refetch()
-        }}
-        className="rounded-lg border bg-card px-4 py-3 text-sm"
-      >
-        <summary className="cursor-pointer font-medium">
-          Service activity
-          {rows[0] && (
-            <span className="ml-3 inline-flex flex-wrap items-center gap-2 text-xs font-normal">
-              {rows[0].action} · {rows[0].service} · {rows[0].environment}{" "}
-              <StatusBadge status={rows[0].status} />
-            </span>
-          )}
-        </summary>
+      <Sheet open={open} onOpenChange={value => {
+        setOpen(value)
+        if (value) void query.refetch()
+      }}>
+        <SheetTrigger asChild>
+          <Button variant="outline"><History />Activity
+            {rows.some(o => o.status === "Running") && <StatusBadge status="Running" />}
+          </Button>
+        </SheetTrigger>
+        <SheetContent className="w-full overflow-y-auto p-5 sm:max-w-lg">
+          <SheetTitle>Service activity</SheetTitle>
+          <SheetDescription>{project ?? "All projects"}</SheetDescription>
         <div className="mt-3 space-y-1">
           <QueryFeedback query={query} />
           {query.data && !rows.length && <EmptyState message="No service operations yet." />}
@@ -73,6 +74,7 @@ export function ServiceOperations({ project }: { project?: string }) {
                   next.delete("release")
                   next.delete("create")
                   next.set("operation", o.id)
+                  setOpen(false)
                   setParams(next)
                 }}
               >
@@ -81,9 +83,7 @@ export function ServiceOperations({ project }: { project?: string }) {
                 <span className="break-all">
                   {o.service} · {o.project}-{o.environment}
                 </span>
-                <time className="ml-auto text-xs text-muted-foreground">
-                  {new Date(o.started_at).toLocaleString()}
-                </time>
+                <span className="ml-auto"><RelativeTime time={Date.parse(o.started_at)} /></span>
               </button>
             ))
           )}
@@ -103,7 +103,8 @@ export function ServiceOperations({ project }: { project?: string }) {
             </Button>
           </div>
         </div>
-      </details>
+        </SheetContent>
+      </Sheet>
     </>
   )
 }

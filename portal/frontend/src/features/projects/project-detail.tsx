@@ -1,3 +1,4 @@
+import { QuotaMeter } from "@/components/common/resource-meter"
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { Navigate, useLocation, useParams } from "react-router"
@@ -18,8 +19,10 @@ function QuotaCard({ title, usage }: { title: string; usage: Quota }) {
         <div><dt className="text-muted-foreground">Quota</dt><dd className="mt-1 font-semibold">{usage.quota} {usage.unit}</dd></div>
         <div><dt className="text-muted-foreground">Actual usage</dt><dd className="mt-1 font-semibold">{usage.actual} {usage.unit}</dd></div>
       </dl>
-      <progress className="capacity-progress mt-4" aria-label={`${title} requested against quota`}
-        value={usage.requested} max={usage.quota} />
+      <div className="mt-4">
+        <QuotaMeter resource={title.toLowerCase()} label={`${title} requested against quota`}
+          used={usage.requested} hard={usage.quota} />
+      </div>
     </CardContent>
   </Card>
 }

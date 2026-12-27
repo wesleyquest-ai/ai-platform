@@ -105,14 +105,17 @@ function Editor({row,plan,path,refresh}:{row:Release;plan:Plan;path:string;refre
       {prod&&<label className="flex items-center justify-between gap-2">HTTP readiness path<Input className="w-40" required maxLength={128} value={readiness} onChange={e=>setReadiness(e.target.value)}/></label>}
       {prod&&plan.readiness_path===null&&<p>Saving enables rolling updates with one extra pod. Confirm that the readiness path returns HTTP 200.</p>}
       <p className="text-muted-foreground">Total · {draft.replicas*draft.cpu/1000} cores · {draft.replicas*draft.memory/1024} GiB</p>
-      <RuntimeFields rows={rows} change={setRows}/>
+      <details className="space-y-3 rounded-lg border p-3" open={!!rows.length}>
+        <summary className="cursor-pointer font-medium">Variables &amp; secrets · {rows.length}</summary>
+        <RuntimeFields rows={rows} change={setRows}/>
+      </details>
       <Button disabled={!!invalid(rows)||!changed || row.sync!=="Synced" || (row.health!=="Healthy"&& !((probeChange||runtimeChanged)&&row.health==="Degraded"))}>Review settings</Button>
     </form>
-    <div className="space-y-3 border-t pt-4">
-      <h3 className="font-semibold">Danger zone</h3>
+    <details className="space-y-3 border-t pt-4">
+      <summary className="cursor-pointer font-medium text-destructive">Delete service</summary>
       <p>Remove {row.service} from {row.namespace}.</p>
       {!plan.prune && <p>Ask an administrator to check onprem-services sync and pruning.</p>}
       <Button variant="destructive" disabled={!plan.prune} onClick={()=>setAction("delete")}>Delete service</Button>
-    </div>
+    </details>
   </div>
 }

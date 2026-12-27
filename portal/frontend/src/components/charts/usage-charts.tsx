@@ -52,7 +52,7 @@ export function UsageCharts({ points, range }: { points: UsagePoint[]; range: st
           <h3 className="mb-3 flex items-center gap-2 text-sm font-medium">
             <span
               aria-hidden
-              className="size-2 rounded-full"
+              className="size-3 rounded-sm"
               style={{ backgroundColor: `var(--resource-${key})` }}
             />
             {title}
@@ -68,8 +68,8 @@ export function UsageCharts({ points, range }: { points: UsagePoint[]; range: st
               <AreaChart data={points} margin={{ right: 16, top: 6 }}>
                 <defs>
                   <linearGradient id={uid + key} x1="0" x2="0" y1="0" y2="1">
-                    <stop offset="0%" stopColor={`var(--resource-${key})`} stopOpacity={0.28} />
-                    <stop offset="100%" stopColor={`var(--resource-${key})`} stopOpacity={0.02} />
+                    <stop offset="0%" stopColor={`var(--resource-${key})`} stopOpacity={0.36} />
+                    <stop offset="100%" stopColor={`var(--resource-${key})`} stopOpacity={0.05} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="4 4" />
@@ -81,18 +81,21 @@ export function UsageCharts({ points, range }: { points: UsagePoint[]; range: st
                     range === "7d" ? points.filter((_, i) => i % 24 === 0).map((p) => p.time) : undefined
                   }
                   minTickGap={20}
-                  fontSize={11}
+                  tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
                   tickFormatter={(t) => clock.format(new Date(t * 1000))}
                 />
                 <YAxis
                   width={80}
                   tickLine={false}
                   axisLine={false}
-                  fontSize={11}
+                  tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
                   tickFormatter={(v) => format(v).replace(" ", "\u00a0")}
                 />
                 <Tooltip
-                  contentStyle={{ background: "var(--card)", borderRadius: 10, fontSize: 12 }}
+                  contentStyle={{ background: "var(--card)", border: "1px solid var(--input)", borderRadius: 8, fontSize: 13 }}
+                  itemStyle={{ color: "var(--foreground)", fontWeight: 600 }}
+                  labelStyle={{ color: "var(--muted-foreground)" }}
+                  cursor={{ stroke: "var(--muted-foreground)", strokeDasharray: "3 3" }}
                   labelFormatter={(t) => new Date(Number(t) * 1000).toLocaleString()}
                   formatter={(v) => format(Number(v))}
                 />
@@ -102,15 +105,15 @@ export function UsageCharts({ points, range }: { points: UsagePoint[]; range: st
                   dataKey={key}
                   name={title}
                   stroke={`var(--resource-${key})`}
-                  strokeWidth={2}
+                  strokeWidth={2.75}
                   dot={({ cx, cy, index, payload }) =>
                     payload[key] == null ? (
                       <g key={index} />
                     ) : (
-                      <circle key={index} cx={cx} cy={cy} r={1.2} fill={`var(--resource-${key})`} />
+                      <circle key={index} cx={cx} cy={cy} r={1.6} fill={`var(--resource-${key})`} />
                     )
                   }
-                  activeDot={{ r: 4 }}
+                  activeDot={{ r: 5, stroke: "var(--card)", strokeWidth: 2 }}
                   isAnimationActive={false}
                   connectNulls={false}
                 />

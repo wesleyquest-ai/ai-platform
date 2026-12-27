@@ -82,7 +82,7 @@ export function Registries() {
     setMessage("")
   }
   return <div className="grid min-w-0 gap-5">
-    <PageHeading title="Registries" demo={false} description="Manage read-only access to service images. Assign registries in project Settings."
+    <PageHeading title="Registries" demo={false} description="Assign registries in project Settings."
       action={<Button onClick={()=>open("")} disabled={!config || !!edit}>New registry</Button>}/>
     {query.error && <p role="alert">{query.error.message}</p>}
     {message && <p role="status" className={hint}>{message}</p>}

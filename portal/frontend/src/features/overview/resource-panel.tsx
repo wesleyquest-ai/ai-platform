@@ -32,8 +32,8 @@ export function ResourceTrend() {
       {resources.data && (!chartData?.length ? <EmptyState message="No resource history available." /> : <>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-3 text-xs font-medium text-muted-foreground">
-            <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-[var(--resource-cpu)]" />CPU</span>
-            <span className="flex items-center gap-1.5"><span className="size-2 rounded-full bg-[var(--resource-memory)]" />Memory</span>
+            <span className="flex items-center gap-1.5"><span className="h-1 w-5 rounded-full bg-resource-cpu" />CPU</span>
+            <span className="flex items-center gap-1.5"><span className="w-5 border-t-[3px] border-dashed border-resource-memory" />Memory</span>
             <span>UTC</span>
           </div>
           <ToggleGroup type="single" value={range} onValueChange={value => { if (value) setRange(value) }}
@@ -50,7 +50,7 @@ export function ResourceTrend() {
                 <stop offset="100%" stopColor="var(--color-cpu)" stopOpacity={0.04} />
               </linearGradient>
               <linearGradient id="fill-memory" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="var(--color-memory)" stopOpacity={0.16} />
+                <stop offset="0%" stopColor="var(--color-memory)" stopOpacity={0.26} />
                 <stop offset="100%" stopColor="var(--color-memory)" stopOpacity={0.03} />
               </linearGradient>
             </defs>
@@ -58,11 +58,11 @@ export function ResourceTrend() {
             <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={10} minTickGap={24} tick={tick} />
             <YAxis width={44} tickLine={false} axisLine={false} tickMargin={4} tick={tick}
               domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tickFormatter={value => `${value}%`} />
-            <ChartTooltip content={<ChartTooltipContent />} />
+            <ChartTooltip content={<ChartTooltipContent className="border-input text-sm" />} />
             <Area dataKey="memory" type="monotone" stroke="var(--color-memory)" fill="url(#fill-memory)"
-              strokeWidth={2} isAnimationActive={false} />
+              strokeDasharray="6 3" strokeWidth={2.75} isAnimationActive={false} />
             <Area dataKey="cpu" type="monotone" stroke="var(--color-cpu)" fill="url(#fill-cpu)"
-              strokeWidth={2.5} isAnimationActive={false} />
+              strokeWidth={2.75} isAnimationActive={false} />
           </AreaChart>
         </ChartContainer>
       </>)}

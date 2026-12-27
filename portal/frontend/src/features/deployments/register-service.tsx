@@ -107,18 +107,22 @@ function Registration({known,project,production,env,close}:Props & {close:()=>vo
           select={(repo,browse)=>{setSelection({repo,browse});setImage({digest:""})}}/>
         {repository && <ImagePicker key={target+":"+repository+":"+selection.browse} project={project} env={target} repository={repository}
           autoBrowse={catalog.exact || selection.browse} value={image} select={setImage}/>}
-        <label className="block">Git repository · optional<Input type="url" pattern="https://.+" value={source}
-          onChange={e=>setSource(e.target.value)} placeholder="https://git.example.org/team/app"/></label>
+        <h3 className="font-semibold">Resources and replicas</h3>
         <div className="grid grid-cols-2 gap-3">
           {resources.map(([k,label,min,max])=><label key={k}>{label}
             <Input type="number" {...bounds(k,min,max)} required key={k==="replicas"?target:k} defaultValue={Number(settings[k])/scale(k)}
               onChange={e=>setSettings({...settings,[k]:String(toApi(k,e.target))})}/>
           </label>)}
         </div>
-        <RuntimeFields rows={rows} change={setRows}/>
         <ServiceExposure value={exposure} onChange={setExposure}/>
-        {prod?<label className="block">HTTP readiness path<Input maxLength={128} required value={readiness} onChange={e=>setReadiness(e.target.value)}/></label>:<p>Register once here, then use Promote to deploy the tested image to production.</p>}
-        <p className="text-xs text-muted-foreground">CPU and memory requests equal limits. The image must run as UID 10001 with a read-only root filesystem. External routes support HTTP and WebSockets.</p>
+        {prod && <label className="block">HTTP readiness path<Input maxLength={128} required value={readiness} onChange={e=>setReadiness(e.target.value)}/></label>}
+        <details className="space-y-3 rounded-lg border p-3" open={!!source || rows.length > 0}>
+          <summary className="cursor-pointer font-medium">Git repository, variables &amp; secrets</summary>
+        <label className="block">Git repository · optional<Input type="url" pattern="https://.+" value={source}
+          onChange={e=>setSource(e.target.value)} placeholder="https://git.example.org/team/app"/></label>
+          <RuntimeFields rows={rows} change={setRows}/>
+        </details>
+        <p className="text-xs text-muted-foreground">Requests equal limits. Use an image that runs as UID 10001 with a read-only root filesystem.</p>
         <div className="sticky bottom-0 bg-background py-2"><Button type="submit" disabled={!repository || catalog.query.isPending || !!invalid(rows)||!/^sha256:[0-9a-f]{64}$/.test(image.digest) || app.length>63}>Review registration</Button></div>
       </form>}
     </SheetContent>

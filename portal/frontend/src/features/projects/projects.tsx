@@ -169,7 +169,7 @@ export function Projects() {
   const projects = query.data
   const operator = projects?.demo === false && session.data?.user?.admin
   return <>
-    <PageHeading title="Projects" description={projects?.demo ? "Browse projects and workloads." : "Projects and environment health"}
+    <PageHeading title="Projects"
       demo={projects?.demo ?? false}
       action={<>
         {operator && <Button onClick={() => navigate("/projects/new")}>

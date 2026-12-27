@@ -10,13 +10,13 @@ type Traffic = {requests:number;errors:number;end:number}
 type Props = { row:Release & {traffic?:Traffic|null}; pods:string[] }
 type Readings = Record<string,{cpu:number|null;memory:number|null}>
 
-export function ServiceLogs({row,pods}:Props) {
-  const [selected,setSelected] = useState("")
+export function ServiceLogs({row,pods,initialPod,previous}:Props & {initialPod?:string;previous?:boolean}) {
+  const [selected,setSelected] = useState(initialPod ?? "")
   const pod = pods.includes(selected)?selected:pods[0]
   if(!pod) return <p>No running service pods reported.</p>
   return <>
     <Choice label="Service pod" className="w-full" value={pod} onChange={setSelected} options={choices(pods)}/>
-    <LogView key={pod} project={row.project} production={row.environment==="prod"} pod={pod}/>
+    <LogView previous={previous && pod === initialPod} key={pod} project={row.project} production={row.environment==="prod"} pod={pod}/>
   </>
 }
 

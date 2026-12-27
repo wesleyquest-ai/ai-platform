@@ -2,9 +2,11 @@ import { EmptyState, QueryFeedback } from "@/components/common/feedback"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { Link } from "react-router"
 import { Card } from "@/components/ui/card"
-import { StatusBadge } from "@/components/common/status-badge"
+import { RelativeTime } from "@/components/common/refresh"
+import { EnvironmentBadge } from "@/components/common/environment-badge"
+import { ReleaseStatus } from "./release-status"
 import type { UseQueryResult } from "@tanstack/react-query"
-import { attention, deploymentQuery, failed, refreshInterval, type Release } from "./api"
+import { attention, deploymentQuery, refreshInterval, type Release } from "./api"
 
 export function RecentDeployments({project}:{project?:string}) {
   const query = useDashboardQuery({...deploymentQuery(project),refetchInterval: refreshInterval})
@@ -25,8 +27,11 @@ export function DeploymentSummary({ query, project }: { query: UseQueryResult<Re
     {query.data && !items.length && <EmptyState message="No deployments yet." />}
     {items.map(r=><Link key={r.application} className="flex flex-wrap items-center gap-2 border-t pt-3 hover:underline"
       to={base+"?env="+r.environment+"&release="+r.application}>
-      <strong className="break-all">{r.service}</strong><span>{!project && r.project+" · "}{r.environment}</span>
-      <StatusBadge status={r.health}/>{failed(r) && <span className="text-destructive">Last sync · {r.operation}</span>}<time className="ml-auto text-xs text-muted-foreground">{new Date(r.history[0].deployed!).toLocaleString()}</time>
+      <strong className="break-all">{r.service}</strong>
+      {!project && <span className="break-all text-muted-foreground">{r.project}</span>}
+      <EnvironmentBadge environment={r.environment} />
+      <ReleaseStatus row={r} />
+      <span className="ml-auto"><RelativeTime time={Date.parse(r.history[0].deployed!)} /></span>
     </Link>)}
   </Card>
 }

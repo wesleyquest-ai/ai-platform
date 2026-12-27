@@ -8,10 +8,7 @@ import { useSearchParams } from "react-router"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import type { ComputeResources, UsageGroup } from "./api"
 import { metrics, UsageShare } from "./utilization"
-
-export const groupLabels: Record<UsageGroup["name"], string> = {
-  platform: "Platform services", projects: "Projects", system: "System", other: "Other",
-}
+import { usageGroups } from "./usage-groups"
 
 type Namespace = UsageGroup["namespaces"][number] & { name: UsageGroup["name"] }
 
@@ -26,7 +23,9 @@ function NamespaceRow({ row, total }: { row: Namespace; total: ComputeResources 
           <ChevronRight aria-hidden className={`size-4 shrink-0 text-muted-foreground transition-transform ${expanded ? "rotate-90" : ""}`} />
           <span className="min-w-0 font-medium whitespace-normal [overflow-wrap:anywhere]">
             {row.namespace}
-            <span className="block text-xs font-normal text-muted-foreground">{groupLabels[row.name]}</span>
+            <span className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground">
+              <span aria-hidden className="size-2.5 shrink-0 rounded-sm" style={{backgroundColor: usageGroups[row.name].backgroundColor}} />
+              {usageGroups[row.name].label}</span>
           </span>
         </button>
       </TableCell>
@@ -81,7 +80,7 @@ export function Namespaces({ groups, total }: { total: ComputeResources; groups:
     <div className="flex flex-wrap gap-2 px-5">
       <SearchField label="Search namespaces" value={search} onChange={setSearch}/>
       <Choice label="Namespace group" value={group} onChange={setGroup}
-        options={[["all","All groups"],...groups.map(g=>[g.name,groupLabels[g.name]] as const)]}/>
+        options={[["all","All groups"],...groups.map(g=>[g.name,usageGroups[g.name].label] as const)]}/>
       {(search || group!=="all" || order!=="-cpu_cores") && <ClearFilters clear={()=>reset({})}/>}
     </div>
     <Table aria-label="Namespace usage" className="table-fixed max-sm:block">

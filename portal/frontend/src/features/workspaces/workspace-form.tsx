@@ -1,3 +1,4 @@
+import { resourceColor } from "@/components/common/resource-meter"
 import { useEffect, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Check, TriangleAlert } from "lucide-react"
@@ -96,7 +97,10 @@ export function WorkspaceForm({ project, images, busy, submit }: {
   const disabled = busy || !!issues.length || !images.includes(image) || query.isPending
   function field([key, label, min, max]: typeof fields[number]) {
     return <label key={key} className="block space-y-1">
-      <span>{label}</span>
+      <span className="flex items-center gap-1.5">
+        <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: resourceColor(key === "home" ? "storage" : key) }} />
+        {label}
+      </span>
       <Input name={key} type="number" required {...bounds(key, min, max)}
         defaultValue={draft[key] / scale(key)}
         onChange={e => setDraft({ ...draft, [key]: toApi(key, e.target) })} />

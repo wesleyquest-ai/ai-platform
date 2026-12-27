@@ -136,7 +136,7 @@ export function Overview() {
     <WorkspaceSummary key={user.id} userId={user.id} eligible={eligible} managed={managed} />
 
   return <>
-    <PageHeading title="Overview" description={personal ? "Welcome back" + (user?.name ? ", " + user.name : "") : "Project health and resource usage"} demo={!!projects.data?.demo}
+    <PageHeading title="Overview" description={personal ? "Welcome back" + (user?.name ? ", " + user.name : "") : undefined} demo={!!projects.data?.demo}
       action={<Refresh updated={projects.dataUpdatedAt} />} />
     {showSummary && <OverviewAttention projects={items ?? []} problemCount={attention}
       deployments={deployments.data} readings={personal ? data?.projects : undefined} />}

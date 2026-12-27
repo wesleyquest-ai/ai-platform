@@ -17,7 +17,7 @@ function BudgetBreakdown({ row }: { row: Budget[number] }) {
   const color = resourceColor(row.field)
   const total=row.physical??row.capacity
   const segments = [
-    ...(row.physical==null?[]:[{label:"Node reservations & overhead",value:total-row.capacity,backgroundColor:"var(--primary)"}]),
+    ...(row.physical==null?[]:[{label:"Node reservations & overhead",value:total-row.capacity,backgroundColor:"var(--allocation-overhead)"}]),
     { label: "Platform reserve", value: row.capacity - row.pool, backgroundColor: "var(--muted-foreground)" },
     { label: "Assigned requests", value: row.assigned, backgroundColor: color },
     { label: "Available", value: Math.max(0, row.available), backgroundColor: `color-mix(in srgb, ${color} 24%, var(--card))` },
