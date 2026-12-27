@@ -1,13 +1,46 @@
 """Streaming transport shared by the two isolated host routers."""
 
 import asyncio
+import re
 
 import aiohttp
 from fastapi import HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
+
+ACTIVITY_JS = """
+(() => {
+  let next = 0;
+  function notify(event) {
+    if (!event.isTrusted || document.hidden || Date.now() < next) return;
+    next = Date.now() + 60000;
+    fetch("/_portal/activity", {method:"POST", mode:"same-origin"}).catch(() => {});
+  }
+  for (const event of ["keydown", "pointerdown", "wheel", "touchstart"]) {
+    window.addEventListener(event, notify, {capture:true, passive:true});
+  }
+})();
+"""
 
 
-async def forward_http(request, address, headers, extra_headers=frozenset()):
+def activity_script():
+    return Response(ACTIVITY_JS, media_type="text/javascript", headers={"Cache-Control": "no-store"})
+
+
+async def editor_html(content):
+    # Only touch the IDE shell. Keep the original CSP and stream all remaining bytes.
+    try:
+        head = await content.readexactly(16384)
+    except asyncio.IncompleteReadError as exc:
+        head = exc.partial
+    # The workbench embeds a potentially large configuration before </head>.
+    # Reuse its script nonce when required by the existing CSP.
+    match = re.search(rb'<script\s+nonce="([a-zA-Z0-9_+/=-]+)"', head, re.IGNORECASE)
+    nonce = b' nonce="' + match[1] + b'"' if match else b""
+    script = b'<script defer src="/_portal/activity.js"' + nonce + b"></script>"
+    return re.sub(rb"<head\s*>", lambda m: m[0] + script, head, count=1, flags=re.IGNORECASE)
+
+
+async def forward_http(request, address, headers, extra_headers=frozenset(), *, editor_shell=False):
     session = aiohttp.ClientSession(auto_decompress=False, timeout=aiohttp.ClientTimeout(total=120))
     try:
         resp = await session.request(
@@ -23,6 +56,13 @@ async def forward_http(request, address, headers, extra_headers=frozenset()):
 
     async def stream():
         try:
+            if (
+                editor_shell
+                and resp.status == 200
+                and resp.content_type == "text/html"
+                and resp.headers.get("Content-Encoding", "identity") == "identity"
+            ):
+                yield await editor_html(resp.content)
             async for part in resp.content.iter_chunked(65536):
                 yield part
         finally:

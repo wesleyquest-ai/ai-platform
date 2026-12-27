@@ -4,7 +4,7 @@ import logging
 from urllib.parse import parse_qs
 from uuid import UUID
 
-from fastapi import APIRouter, FastAPI, HTTPException, Query, Request, WebSocket
+from fastapi import APIRouter, FastAPI, HTTPException, Query, Request, Response, WebSocket
 from fastapi.responses import RedirectResponse
 from pydantic import TypeAdapter
 from starlette.concurrency import run_in_threadpool
@@ -14,7 +14,7 @@ from ..auth import SESSION_TTL, RedisStore
 from ..catalog import ProjectId
 from ..integrations.workspaces import HOME_PATH, identity
 from ..project_renderer import development_namespace
-from .forward import forward_http, forward_socket
+from .forward import activity_script, forward_http, forward_socket
 from .workspaces import ROLES, connect
 
 logger = logging.getLogger(__name__)
@@ -131,6 +131,17 @@ def install(app: FastAPI, api: APIRouter, ctx):
     def same_origin(conn):
         return conn.headers.get("origin") == "https://" + conn.url.hostname
 
+    editor.get("/_portal/activity.js")(activity_script)
+
+    @editor.post("/_portal/activity")
+    async def activity(request: Request):
+        if not same_origin(request):
+            raise HTTPException(403)
+        grant = await sessions.get(request.cookies.get(COOKIE, ""))
+        if await denial_reason(request, grant) or not await auth.activity(grant["session"]):
+            raise HTTPException(403)
+        return Response(status_code=204)
+
     @editor.api_route("/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"])
     async def proxy(request: Request):
         if (request.method not in ("GET", "HEAD") or "origin" in request.headers) and not same_origin(
@@ -144,7 +155,12 @@ def install(app: FastAPI, api: APIRouter, ctx):
         headers.update(
             {"Host": request.url.hostname, "X-Forwarded-Proto": "https", "Accept-Encoding": "identity"}
         )
-        return await forward_http(request, target(request, grant), headers)
+        return await forward_http(
+            request,
+            target(request, grant),
+            headers,
+            editor_shell=request.method == "GET" and request.url.path == "/",
+        )
 
     @editor.websocket("/{path:path}")
     async def socket(ws: WebSocket):

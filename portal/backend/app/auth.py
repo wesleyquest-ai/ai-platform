@@ -1,11 +1,13 @@
+import asyncio
 import logging
 import re
 from collections import OrderedDict
 from collections.abc import Mapping
 from hashlib import sha256
+from json import JSONDecodeError
 from pathlib import Path
 from secrets import token_urlsafe
-from time import monotonic
+from time import monotonic, time
 from typing import Generic, Literal, TypeVar
 from urllib.parse import urlencode, urlsplit
 
@@ -16,7 +18,16 @@ from authlib.oidc.core import UserInfo
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from joserfc.errors import JoseError
-from pydantic import BaseModel, HttpUrl, RedisDsn, SecretStr, TypeAdapter, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    HttpUrl,
+    RedisDsn,
+    SecretStr,
+    TypeAdapter,
+    ValidationError,
+    model_validator,
+)
 from redis.asyncio import Redis
 
 from . import catalog, db
@@ -24,7 +35,9 @@ from . import catalog, db
 logger = logging.getLogger(__name__)
 AUTH_PATH = "/api/v1/auth"
 CALLBACK_PATH = f"{AUTH_PATH}/callback"
-SESSION_TTL = 1800
+SESSION_TTL = 12 * 3600
+IDLE_TTL = 2 * 3600
+REFRESH_INTERVAL = 240
 LOGIN_TTL = 300
 AUTH_HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 OIDC_ERRORS = (OAuthError, JoseError, httpx.HTTPError, ValueError, RuntimeError)
@@ -62,6 +75,13 @@ class ExpiringStore(Generic[T]):
             self.entries.pop(key)
         return value if expires > monotonic() else None
 
+    async def replace(self, key: str, value: T, ttl: int) -> bool:
+        if await self.get(key) is None:
+            return False
+        self.entries[key] = (monotonic() + ttl, value)
+        self.entries.move_to_end(key)
+        return True
+
 
 class RedisStore(Generic[T]):
     def __init__(self, client: Redis, prefix: str, ttl: int, schema: TypeAdapter[T]):
@@ -81,6 +101,10 @@ class RedisStore(Generic[T]):
         key = self.prefix + key
         raw = await (self.client.getdel(key) if consume else self.client.get(key))
         return self.schema.validate_json(raw) if raw is not None else None
+
+    async def replace(self, key: str, value: T, ttl: int) -> bool:
+        # XX prevents a concurrent logout or expiry from being undone.
+        return bool(await self.client.set(self.prefix + key, self.schema.dump_json(value), xx=True, ex=ttl))
 
 
 class OIDCSettings(BaseModel):
@@ -150,6 +174,15 @@ class Principal(BaseModel):
         return self.admin or project in self.projects
 
 
+class LoginSession(Principal):
+    # Keep the principal fields readable during a rolling update. Legacy sessions
+    # have no refresh token and expire on their original Redis TTL.
+    refresh: str | None = Field(default=None, repr=False)
+    deadline: int = 0
+    refreshed: int = 0
+    active: int = 0
+
+
 class SessionStatus(BaseModel):
     status: Literal["disabled", "signed_out", "authenticated"]
     user: Principal | None = None
@@ -165,7 +198,8 @@ class Authentication:
         self.secure = False
         self.client_id = settings.oidc_client_id
         self.redis: Redis | None = None
-        self.sessions: ExpiringStore[Principal] | RedisStore[Principal] = ExpiringStore(SESSION_TTL, 2048)
+        self.sessions = ExpiringStore[Principal](IDLE_TTL, 2048)
+        self.local_refresh = asyncio.Lock()
         self.logins: ExpiringStore[dict] | RedisStore[dict] = ExpiringStore(LOGIN_TTL, 512)
         if settings.oidc_issuer and settings.origin and settings.oidc_client_secret:
             self.origin = str(settings.origin).rstrip("/")
@@ -187,12 +221,67 @@ class Authentication:
                 )
                 scope = sha256(f"{self.origin} {self.issuer} {self.client_id}".encode()).hexdigest()
                 self.sessions = RedisStore(
-                    self.redis, f"portal:{scope}:session:", SESSION_TTL, TypeAdapter(Principal)
+                    self.redis, f"portal:{scope}:session:", IDLE_TTL, TypeAdapter(LoginSession)
                 )
                 self.logins = RedisStore(self.redis, f"portal:{scope}:login:", LOGIN_TTL, TypeAdapter(dict))
         prefix = "__Host-" if self.secure else ""
         self.session_cookie = f"{prefix}portal_session"
         self.login_cookie = f"{prefix}portal_login"
+
+    async def activity(self, key: str) -> bool:
+        current = await self.sessions.get(key)
+        if not isinstance(current, LoginSession) or not current.refresh:
+            return current is not None
+        if int(time()) - current.active < 30:
+            return True
+        if isinstance(self.sessions, RedisStore):
+            # One writer across replicas. The lease expires without additional Redis ACLs.
+            if not await self.redis.set(self.sessions.prefix + "renew:" + key, "1", nx=True, ex=30):
+                return True
+            return await self._renew(key)
+        async with self.local_refresh:
+            return await self._renew(key)
+
+    async def _renew(self, key: str) -> bool:
+        session = await self.sessions.get(key)
+        if not session or not session.refresh:
+            return False
+        now = int(time())
+        changes = {"active": now}
+        if now - session.refreshed >= REFRESH_INTERVAL:
+            try:
+                async with asyncio.timeout(15):
+                    metadata = await self.client.load_server_metadata()
+                    if metadata.get("issuer") != self.issuer:
+                        raise ValueError("Unexpected issuer")
+                    token = await self.client.fetch_access_token(
+                        grant_type="refresh_token", refresh_token=session.refresh
+                    )
+                    claims = await self.client.parse_id_token(
+                        token,
+                        nonce=None,
+                        claims_options={"iss": {"essential": True, "value": self.issuer}},
+                        leeway=30,
+                    )
+                    if not isinstance(claims, UserInfo) or claims.get("sub") != session.id:
+                        raise ValueError("Invalid refreshed identity")
+                    changes.update(Principal.from_claims(claims).model_dump())
+                    refresh = token.get("refresh_token", session.refresh)
+                    if not isinstance(refresh, str) or not refresh:
+                        raise ValueError("Invalid refresh token")
+                    changes.update(refresh=refresh, refreshed=now)
+            except (TimeoutError, *OIDC_ERRORS) as exc:
+                if (isinstance(exc, (ValueError, JoseError)) and not isinstance(exc, JSONDecodeError)) or (
+                    isinstance(exc, OAuthError) and exc.error == "invalid_grant"
+                ):
+                    await self.sessions.get(key, consume=True)
+                    return False
+                logger.warning("OIDC renewal unavailable (%s)", type(exc).__name__)
+                raise HTTPException(
+                    503, "Session renewal temporarily unavailable.", headers=AUTH_HEADERS
+                ) from None
+        ttl = min(session.deadline, now + IDLE_TTL) - int(time())
+        return ttl > 0 and await self.sessions.replace(key, session.model_copy(update=changes), ttl)
 
     async def user(self, request: Request) -> Principal | None:
         user = await self.sessions.get(request.cookies.get(self.session_cookie, ""))
@@ -203,7 +292,7 @@ class Authentication:
         if roles and self.projects_file:
             active = catalog.read(self.projects_file)
             roles = {k: v for k, v in roles.items() if k in active}
-        return user.model_copy(update={"projects": sorted(roles), "roles": roles})
+        return Principal(id=user.id, name=user.name, admin=user.admin, projects=sorted(roles), roles=roles)
 
     async def require_user(self, request: Request) -> Principal | None:
         user = await self.user(request)
@@ -227,6 +316,14 @@ class Authentication:
                 return SessionStatus(status="disabled")
             user = await self.user(request)
             return SessionStatus(status="authenticated" if user else "signed_out", user=user)
+
+        @router.post("/activity", include_in_schema=False)
+        async def activity(request: Request):
+            if not self.client or request.headers.get("origin") != self.origin:
+                raise HTTPException(403, headers=AUTH_HEADERS)
+            if not await self.activity(request.cookies.get(self.session_cookie, "")):
+                raise HTTPException(401, "Sign in to continue.", headers=AUTH_HEADERS)
+            return Response(status_code=204, headers=AUTH_HEADERS)
 
         @router.get("/login", include_in_schema=False)
         async def login(request: Request) -> Response:
@@ -277,7 +374,17 @@ class Authentication:
                 claims = token.get("userinfo")
                 if not isinstance(claims, UserInfo):
                     raise ValueError("The provider did not return a verified ID token.")
-                principal = Principal.from_claims(claims)
+                refresh = token.get("refresh_token")
+                if not isinstance(refresh, str) or not refresh:
+                    raise ValueError("Missing OIDC refresh token")
+                now = int(time())
+                principal = LoginSession(
+                    **Principal.from_claims(claims).model_dump(),
+                    refresh=refresh,
+                    active=now,
+                    refreshed=now,
+                    deadline=now + SESSION_TTL,
+                )
                 if self.memberships:
                     username = claims.get("preferred_username")
                     if not isinstance(username, str) or not username.strip():

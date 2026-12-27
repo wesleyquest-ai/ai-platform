@@ -9,7 +9,7 @@ from urllib.parse import parse_qs
 
 import aiohttp
 from fastapi import FastAPI, HTTPException, Request, WebSocket
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from kubernetes import client
 from pydantic import TypeAdapter
 from redis.exceptions import RedisError
@@ -18,7 +18,7 @@ from starlette.routing import Host
 from ..auth import AUTH_HEADERS, AUTH_PATH, SESSION_TTL, RedisStore
 from ..integrations import deployments as d
 from ..integrations.kubernetes import _core_api, _pages
-from .forward import forward_http, forward_socket
+from .forward import activity_script, forward_http, forward_socket
 
 COOKIE = "__Host-service"
 HEADERS = {
@@ -244,6 +244,26 @@ def install(app, public, ctx):
             return False
         return await permitted(await sessions.get(conn.cookies.get(COOKIE, "")), name, route)
 
+    @gateway.api_route("/_portal/activity.js", methods=["GET"])
+    async def script(request: Request):
+        route = await lookup(request.path_params["service"])
+        if route["mode"] != "authenticated":
+            return await proxy(request)
+        return activity_script()
+
+    @gateway.post("/_portal/activity")
+    async def activity(request: Request):
+        name = request.path_params["service"]
+        route = await lookup(name)
+        if route["mode"] != "authenticated":
+            return await proxy(request)
+        if request.headers.get("origin") != "https://" + request.url.hostname:
+            raise HTTPException(403)
+        grant = await sessions.get(request.cookies.get(COOKIE, ""))
+        if not await permitted(grant, name, route) or not await auth.activity(grant["session"]):
+            raise HTTPException(403)
+        return Response(status_code=204)
+
     @gateway.api_route("/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
     async def proxy(request: Request):
         name = request.path_params["service"]
@@ -258,6 +278,10 @@ def install(app, public, ctx):
                     auth.origin + "/api/v1/service-login/" + name, 303, headers=AUTH_HEADERS
                 )
             raise HTTPException(401, "Sign in through Portal.")
+        if route["mode"] == "authenticated" and request.headers.get("sec-fetch-user") == "?1":
+            grant = await sessions.get(request.cookies.get(COOKIE, ""))
+            if not grant or not await auth.activity(grant["session"]):
+                raise HTTPException(401, "Sign in through Portal.")
         try:
             response = await forward_http(request, address(request, route), headers(request), RESPONSES)
         except (aiohttp.ClientError, TimeoutError) as exc:

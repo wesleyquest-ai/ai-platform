@@ -7,6 +7,7 @@ import { ErrorState, LoadingState, RefreshWarning } from "@/components/common/fe
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { sessionQuery } from "@/features/auth/api"
 import { SignIn } from "@/features/auth/sign-in"
+import { useSessionActivity } from "@/features/auth/use-session-activity"
 import { AppSidebar } from "./app-sidebar"
 import { SiteHeader } from "./site-header"
 
@@ -18,6 +19,7 @@ export function AppLayout() {
     refetchOnWindowFocus: "always",
     refetchInterval: query => query.state.data?.status === "authenticated" ? 30_000 : false,
   })
+  useSessionActivity(session.data?.status === "authenticated")
   if (session.isPending) return <main className="mx-auto max-w-sm p-4"><LoadingState /></main>
   if (session.isError && (!session.data || !isTemporaryFailure(session.error))) return <main className="mx-auto max-w-md p-4">
     <ErrorState error={session.error} retry={() => void session.refetch()} />

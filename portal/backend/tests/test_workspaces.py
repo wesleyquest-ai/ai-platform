@@ -186,22 +186,26 @@ def test_editor_proxy(portal, monkeypatch, caplog):
         ).status_code
         == 303
     )
+    assert client.post(origin + "/_portal/activity", headers={"Origin": ORIGIN}).status_code == 403
+    assert client.post(origin + "/_portal/activity", headers={"Origin": origin}).status_code == 204
+    assert "isTrusted" in client.get(origin + "/_portal/activity.js").text
     seen = []
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             seen.append(self.headers)
             self.send_response(200)
+            self.send_header("Content-Type", "text/html")
             self.send_header("Set-Cookie", "foreign=1")
             self.end_headers()
-            self.wfile.write(b"editor")
+            self.wfile.write(b'<html><head><script nonce="example"></script></head></html>')
 
     with HTTPServer(("127.0.0.1", 0), Handler) as server:
         thread = threading.Thread(target=server.handle_request, daemon=True)
         thread.start()
         monkeypatch.setattr(editor, "target", lambda *_: f"127.0.0.1:{server.server_port}/")
         response = client.get(origin + "/", headers={"Authorization": "Bearer private"})
-        assert response.content == b"editor"
+        assert b'<script defer src="/_portal/activity.js" nonce="example"></script>' in response.content
         assert "set-cookie" not in response.headers
         assert "Cookie" not in seen[0] and "Authorization" not in seen[0]
         thread.join(timeout=2)

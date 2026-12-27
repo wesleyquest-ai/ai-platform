@@ -53,6 +53,7 @@ def gateway(monkeypatch):
     public = APIRouter()
     auth = NS(
         redis=None,
+        activity=AsyncMock(return_value=True),
         origin=ORIGIN,
         client=True,
         session_cookie="session",
@@ -99,7 +100,13 @@ def test_authorized_host_and_revocation(gateway):
     assert forward.await_args.args[1] == "demo.project-lab-dev.svc:8000/hello?q=1"
     assert "cookie" not in forward.await_args.args[2]
     assert client.post(URL, headers={"origin": ORIGIN}).status_code == 401
+    auth.activity.assert_not_awaited()
+    assert client.post(URL + "/_portal/activity", headers={"origin": ORIGIN}).status_code == 403
+    assert client.post(URL + "/_portal/activity", headers={"origin": URL}).status_code == 204
+    auth.activity.assert_awaited_once()
     auth.memberships.roles.return_value = {}
+    assert client.post(URL + "/_portal/activity", headers={"origin": URL}).status_code == 403
+    auth.activity.assert_awaited_once()
     assert client.get(URL).status_code == 401
     auth.memberships.roles.return_value = {PROJECT: "viewer"}
     routes[APP]["uid"] = "replacement"
