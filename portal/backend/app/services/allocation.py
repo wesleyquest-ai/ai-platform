@@ -36,7 +36,7 @@ async def read_capacity(settings: Settings) -> InfrastructureSnapshot:
         raise HTTPException(503, "Cannot verify Kubernetes nodes. Check list nodes permission.") from exc
 
 
-async def workspace_fit(settings: Settings, cpu: int, memory: int) -> bool | None:
+async def workspace_fit(settings: Settings, cpu: int, memory: int, gpu: int = 0) -> bool | None:
     """Estimate one pod's fit without exposing cluster inventory to a project member."""
     if not settings.infrastructure_enabled or not settings.prometheus_url:
         return None
@@ -48,7 +48,9 @@ async def workspace_fit(settings: Settings, cpu: int, memory: int) -> bool | Non
 
     unknown = not capacity.nodes
     for node in capacity.nodes:
-        if node.ready is False or node.cordoned is True:
+        if node.ready is False or node.cordoned is True or node.blocked:
+            continue
+        if node.architecture != settings.workspace_architecture or node.allocatable.gpu < gpu:
             continue
         used = requests.get(node.name)
         total = node.allocatable
@@ -66,6 +68,7 @@ async def workspace_fit(settings: Settings, cpu: int, memory: int) -> bool | Non
         if (
             round((total.cpu_cores - used.cpu_cores) * 1000, 6) >= cpu
             and total.memory_bytes - used.memory_bytes >= memory * 2**20
+            and (not gpu or total.gpu - used.gpu >= gpu)
         ):
             return True
     return None if unknown else False

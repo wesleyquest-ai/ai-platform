@@ -67,12 +67,13 @@ def _group_name(namespace: str, projects: Set[str], platform: Set[str]) -> Usage
     return "other"
 
 
-def _allocation_query(kind: str) -> str:
+def _allocation_query(kind: str, *, gpu=False) -> str:
+    resources = "cpu|memory|nvidia_com_gpu" if gpu else "cpu|memory"
     # Sum only scheduled, non-terminal regular containers. Deduplicate HA scrapes first.
     return (
         "sum by (node,namespace,resource) ("
         f"max by (node,namespace,pod,uid,container,resource) (kube_pod_container_resource_{kind}"
-        '{node!="",resource=~"cpu|memory"}) '
+        f'{{node!="",resource=~"{resources}"}}) '
         'and on (namespace,pod,uid) (kube_pod_status_phase{phase=~"Running|Pending|Unknown"} == 1))'
     )
 
@@ -126,6 +127,8 @@ def _allocations(values: dict, axis: int) -> dict[str, ComputeResources]:
         row = totals.setdefault((node, namespace)[axis], ComputeResources())
         if resource == "cpu":
             row.cpu_cores = (row.cpu_cores or 0) + value
+        elif resource == "nvidia_com_gpu":
+            row.gpu += value
         elif resource == "memory":
             row.memory_bytes = (row.memory_bytes or 0) + value
     return totals
@@ -133,7 +136,7 @@ def _allocations(values: dict, axis: int) -> dict[str, ComputeResources]:
 
 async def scheduled_requests(url: HttpUrl) -> dict[str, ComputeResources]:
     """Read only the request series needed for the workspace preview."""
-    expression, labels = DETAIL_QUERIES["requests"]
+    expression, labels = _allocation_query("requests", gpu=True), DETAIL_QUERIES["requests"][1]
     async with httpx.AsyncClient(base_url=str(url).rstrip("/") + "/", timeout=5.0) as client:
         samples = await query_vector(client, expression, datetime.now(UTC).timestamp())
     return _allocations(_index(samples, *labels), 0)

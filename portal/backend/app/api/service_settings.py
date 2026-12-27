@@ -79,9 +79,13 @@ def inspect_live(settings, app, uid, project, env, name):
         return prune, current_quota(api, ns)
 
 
-def environment(text):
+def pod_spec(text):
     patch = yaml.safe_load(yaml.safe_load(text)["patches"][0]["patch"])
-    return patch["spec"]["template"]["spec"]["containers"][0].get("env", [])
+    return patch["spec"]["template"]["spec"]
+
+
+def environment(text):
+    return pod_spec(text)["containers"][0].get("env", [])
 
 
 def original(files, project, env, name, path, url):
@@ -115,6 +119,7 @@ def original(files, project, env, name, path, url):
             url,
             workspace_access=SERVICE_ACCESS in labels,
             rolling="strategy" in patch["spec"],
+            spread="topologySpreadConstraints" in patch["spec"]["template"]["spec"],
             entries=entries,
         )
         if any(files.get(key) != value for key, value in expected.items()):
@@ -186,9 +191,12 @@ async def manage(ctx, user, project, env, name, edit=None):
             prune, quota = await asyncio.to_thread(inspect_live, s, app, uid, project, env, name)
             previous = environment(files[path])
             runtime, refs = service_runtime.describe(name, previous)
+            spread = "topologySpreadConstraints" in pod_spec(files[path])
             standard = (
                 files[path]
-                == manifests(project, env, original_spec, s.gitops_web_url, entries=previous)[path]
+                == manifests(
+                    project, env, original_spec, s.gitops_web_url, entries=previous, spread=spread
+                )[path]
             )
             if not edit:
                 return dict(
@@ -252,7 +260,13 @@ async def manage(ctx, user, project, env, name, edit=None):
                 capacity(quota, new, original_spec, surge=env == "prod")
                 updates = {
                     path: manifests(
-                        project, env, new, s.gitops_web_url, workspace_access=standard, entries=entries
+                        project,
+                        env,
+                        new,
+                        s.gitops_web_url,
+                        workspace_access=standard,
+                        entries=entries,
+                        spread=spread,
                     )[path]
                 }
                 await registry.verify(s, ns, new.repository, None, new.digest)

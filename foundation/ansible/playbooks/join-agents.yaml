@@ -8,3 +8,20 @@
   tasks:
     - name: Check worker and register it if new
       ansible.builtin.import_tasks: installation/node.yaml
+
+# Register the full inventory before testing exports that depend on the node list.
+- name: Check pending workers before admitting workloads
+  hosts: k3s_agents
+  serial: 1
+  any_errors_fatal: true
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Check project policies, cluster DNS and workspace storage
+      ansible.builtin.script:
+        cmd: "installation/check-worker.py {{ foundation_node | quote }}"
+        executable: /usr/bin/python3
+      delegate_to: "{{ foundation_server }}"
+      when: not ansible_check_mode
+      register: worker_check
+      changed_when: "'Admitted worker' in worker_check.stdout"

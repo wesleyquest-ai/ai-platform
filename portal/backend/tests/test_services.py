@@ -138,6 +138,11 @@ def test_service_render(tmp_path, env):
         assert deployment["template"]["metadata"]["labels"].get(label) == ("http" if env == "dev" else None)
         assert label not in deployment["selector"]["matchLabels"]
         assert objs["Service"]["spec"]["selector"] == deployment["selector"]["matchLabels"]
+        (spread,) = deployment["template"]["spec"]["topologySpreadConstraints"]
+        assert spread["topologyKey"] == "kubernetes.io/hostname"
+        assert spread["whenUnsatisfiable"] == "ScheduleAnyway"
+        assert spread["maxSkew"] == 1
+        assert spread["labelSelector"] == deployment["selector"]
         c = deployment["template"]["spec"]["containers"][0]
         if env == "prod":
             assert deployment["strategy"]["rollingUpdate"] == {"maxUnavailable": 0, "maxSurge": 1}

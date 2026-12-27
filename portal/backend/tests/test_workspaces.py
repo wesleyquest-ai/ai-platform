@@ -33,6 +33,7 @@ def test_manifest():
     assert w.valid_home(home.metadata)
     service, deploy = w.workloads(home, options, IMAGE)
     pod = deploy["spec"]["template"]["spec"]
+    assert pod["nodeSelector"] == {"kubernetes.io/arch": "amd64"}
     assert "imagePullSecrets" not in pod
     _, private = w.workloads(home, options, IMAGE, "workspace-pull")
     private_spec = private["spec"]["template"]["spec"]
@@ -519,7 +520,9 @@ def test_capacity_is_scoped_and_advisory(portal, monkeypatch):
     fit = AsyncMock(return_value=None)
     monkeypatch.setattr(workspaces, "workspace_fit", fit)
     path = BASE + "/capacity?cpu=500&memory=1024"
-    assert client.get(path).json() == {"fits": None}
+    assert client.get(path + "&gpu=17").status_code == 422
+    assert client.get(path + "&gpu=2").json() == {"fits": None}
+    assert fit.await_args.args[-1] == 2
     assert client.get(BASE + "/capacity?cpu=1&memory=100").status_code == 422
     auth.memberships.roles.return_value = {PROJECT: "viewer"}
     assert client.get(path).status_code == 403
@@ -534,15 +537,33 @@ def test_fit_never_combines_nodes(monkeypatch):
         return ComputeResources(cpu_cores=cpu, memory_bytes=mib * 2**20)
 
     nodes = [
-        InfrastructureNode(name="a", ready=True, cordoned=False, allocatable=resources(4, 2048)),
-        InfrastructureNode(name="b", ready=True, cordoned=False, allocatable=resources(2, 8192)),
+        InfrastructureNode(
+            architecture="amd64", name="a", ready=True, cordoned=False, allocatable=resources(4, 2048)
+        ),
+        InfrastructureNode(
+            architecture="amd64", name="b", ready=True, cordoned=False, allocatable=resources(2, 8192)
+        ),
     ]
     used = {"a": resources(1, 1024), "b": resources(1, 4096)}
-    settings = SimpleNamespace(infrastructure_enabled=True, prometheus_url="url")
+    settings = SimpleNamespace(
+        infrastructure_enabled=True, prometheus_url="url", workspace_architecture="amd64"
+    )
     monkeypatch.setattr(allocation, "read_capacity", AsyncMock(return_value=SimpleNamespace(nodes=nodes)))
     monkeypatch.setattr(allocation.infrastructure, "scheduled_requests", AsyncMock(return_value=used))
     assert run(allocation.workspace_fit, settings, 2000, 4096) is False
     assert run(allocation.workspace_fit, settings, 1000, 4096) is True
+    nodes[0].allocatable.gpu = 2
+    assert run(allocation.workspace_fit, settings, 1000, 4096, 1) is False
+    nodes[1].allocatable.gpu = 1
+    assert run(allocation.workspace_fit, settings, 1000, 4096, 1) is True
+    used["b"].gpu = 1
+    assert run(allocation.workspace_fit, settings, 1000, 4096, 1) is False
+    nodes[1].blocked = True
+    assert run(allocation.workspace_fit, settings, 1000, 4096) is False
+    nodes[1].blocked = False
+    nodes[1].architecture = "arm64"
+    assert run(allocation.workspace_fit, settings, 1000, 4096) is False
+    nodes[1].architecture = "amd64"
     nodes[1].cordoned = True
     assert run(allocation.workspace_fit, settings, 1000, 4096) is False
     nodes[1].cordoned = False

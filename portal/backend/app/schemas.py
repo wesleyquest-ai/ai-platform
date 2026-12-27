@@ -175,6 +175,7 @@ class ProjectUsage(BaseModel):
 
 
 class ComputeResources(BaseModel):
+    gpu: float = Field(default=0, exclude=True)
     cpu_cores: float | None = None
     memory_bytes: float | None = None
 
@@ -185,6 +186,8 @@ class WorkloadAllocation(BaseModel):
 
 
 class InfrastructureNode(WorkloadAllocation):
+    architecture: str | None = Field(default=None, exclude=True)
+    blocked: bool = Field(default=False, exclude=True)
     namespace_requests: dict[str, ComputeResources] = Field(default_factory=dict)
     capacity: ComputeResources = ComputeResources()
     usage: ComputeResources = ComputeResources()

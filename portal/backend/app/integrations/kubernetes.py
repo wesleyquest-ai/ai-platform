@@ -315,7 +315,9 @@ def _node_resources(values: dict | None) -> ComputeResources:
             raise ValueError("Invalid node resource quantity")
         return float(value)
 
-    return ComputeResources(cpu_cores=quantity("cpu"), memory_bytes=quantity("memory"))
+    return ComputeResources(
+        cpu_cores=quantity("cpu"), memory_bytes=quantity("memory"), gpu=quantity("nvidia.com/gpu") or 0
+    )
 
 
 def list_nodes(mode: KubernetesMode, kubeconfig: str | None) -> list[InfrastructureNode]:
@@ -327,6 +329,11 @@ def list_nodes(mode: KubernetesMode, kubeconfig: str | None) -> list[Infrastruct
             nodes.append(
                 InfrastructureNode(
                     name=node.metadata.name,
+                    architecture=(node.metadata.labels or {}).get("kubernetes.io/arch"),
+                    blocked=any(
+                        t.effect in ("NoSchedule", "NoExecute")
+                        for t in (node.spec.taints or [] if node.spec else [])
+                    ),
                     ready=ready == "True" if ready is not None else None,
                     cordoned=bool(
                         node.metadata.deletion_timestamp or (node.spec and node.spec.unschedulable)

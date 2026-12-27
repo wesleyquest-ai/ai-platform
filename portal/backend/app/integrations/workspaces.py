@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from urllib3.exceptions import HTTPError
 
 from ..project_renderer import development_namespace
-from .kubernetes import _TIMEOUT, _pod
+from .kubernetes import _TIMEOUT, _pages, _pod
 
 APP = "app.kubernetes.io/name"
 INSTANCE = "app.kubernetes.io/instance"
@@ -147,7 +147,7 @@ def claim_manifest(owner, options):
     }
 
 
-def workloads(home, options, image, pull_secret=None):
+def workloads(home, options, image, pull_secret=None, architecture="amd64"):
     meta = home.metadata
     labels = {APP: NAME, INSTANCE: meta.name, OWNER: meta.labels[OWNER]}
     metadata = {
@@ -172,6 +172,7 @@ def workloads(home, options, image, pull_secret=None):
         ("shared", "shared-storage", "/shared"),
     ]
     pod = {
+        "nodeSelector": {"kubernetes.io/arch": architecture},
         "automountServiceAccountToken": False,
         "enableServiceLinks": False,
         "securityContext": {
@@ -271,7 +272,8 @@ def placements(core, namespace, selector):
 
 
 class Workspaces:
-    def __init__(self, api, project, owner, images, pull_secret=None, egress=None):
+    def __init__(self, api, project, owner, images, pull_secret=None, egress=None, architecture="amd64"):
+        self.architecture = architecture
         self.core = api
         self.apps = client.AppsV1Api(api.api_client)
         self.ns = development_namespace(project)
@@ -421,6 +423,14 @@ class Workspaces:
         self.ensure_pull_secret()
         home = self.existing_home(options)
         if home is None:
+            # Only reject impossible GPU requests, not temporarily busy GPUs.
+            if options.gpu and not any(
+                (n.metadata.labels or {}).get("kubernetes.io/arch") == self.architecture
+                and n.status
+                and int((n.status.allocatable or {}).get("nvidia.com/gpu", 0)) >= options.gpu
+                for n in _pages(self.core.list_node)
+            ):
+                raise HTTPException(422, "No compatible node advertises this many NVIDIA GPUs.")
             home = self.core.create_namespaced_persistent_volume_claim(
                 self.ns, claim_manifest(self.owner, options), _request_timeout=_TIMEOUT
             )
@@ -445,7 +455,9 @@ class Workspaces:
         options = Options.model_validate_json(home.metadata.annotations[SPEC])
         if options.image not in self.images:
             raise HTTPException(409, "Image no longer approved.")
-        service, deploy = workloads(home, options, self.images[options.image], self.pull_secret)
+        service, deploy = workloads(
+            home, options, self.images[options.image], self.pull_secret, self.architecture
+        )
         live = owned(optional(self.core.read_namespaced_service, name, self.ns), home)
         if not live:
             self.core.create_namespaced_service(self.ns, service, _request_timeout=_TIMEOUT)

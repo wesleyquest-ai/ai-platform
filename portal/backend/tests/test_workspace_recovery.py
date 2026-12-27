@@ -135,3 +135,18 @@ def test_two_replicas_serialize_workspace_creation(monkeypatch):
             await db.pool.close()
 
     run(exercise)
+
+
+def test_impossible_gpu_request_does_not_create_home():
+    ws, homes = workspace()
+    node = NS(
+        metadata=NS(labels={"kubernetes.io/arch": "amd64"}), status=NS(allocatable={"nvidia.com/gpu": "1"})
+    )
+    ws.core.list_node.return_value = NS(items=[node, node], metadata=NS(_continue=None))
+    options = w.Options(**(OPTS | {"gpu": 2}))
+    with pytest.raises(HTTPException, match="NVIDIA GPUs"):
+        ws.create(options)
+    assert not homes
+    node.status.allocatable["nvidia.com/gpu"] = "2"
+    ws.create(options)
+    assert len(homes) == 1

@@ -25,7 +25,13 @@ def connect(ctx, project, owner):
     try:
         with _core_api(s.kubernetes_mode, s.kubeconfig) as api:
             yield Workspaces(
-                api, project, owner, s.workspace_images, s.workspace_pull_secret, s.workspace_egress
+                api,
+                project,
+                owner,
+                s.workspace_images,
+                s.workspace_pull_secret,
+                s.workspace_egress,
+                s.workspace_architecture,
             )
     except ApiException as exc:
         if exc.status in (409, 422):
@@ -61,8 +67,9 @@ def router(ctx: Context):
         owner: Owner,
         cpu: Annotated[int, Query(ge=100, le=128000)],
         memory: Annotated[int, Query(ge=256, le=1048576)],
+        gpu: Annotated[int, Query(ge=0, le=16)] = 0,
     ):
-        return {"fits": await workspace_fit(ctx.settings, cpu, memory)}
+        return {"fits": await workspace_fit(ctx.settings, cpu, memory, gpu)}
 
     @api.post("", status_code=201)
     async def create(project_id: ProjectId, owner: Owner, options: Options):

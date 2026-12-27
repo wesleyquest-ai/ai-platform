@@ -32,7 +32,7 @@
                 exit 1
               fi
             done
-            if [ "$INSTALL_K3S_EXEC" = agent ]; then
+            if [ -n "${K3S_TOKEN_FILE:-}" ]; then
               umask 077
               mkdir -p /etc/rancher/k3s
               cat > "$K3S_TOKEN_FILE"
@@ -52,7 +52,7 @@
           K3S_TOKEN_FILE: /etc/rancher/k3s/agent-token
         install_env:
           INSTALL_K3S_VERSION: "{{ foundation_k3s_version }}"
-          INSTALL_K3S_EXEC: "{{ 'agent' if foundation_agent else 'server' }}"
+          INSTALL_K3S_EXEC: "{{ 'agent --node-taint=platform.ai-platform.io/pending=true:NoSchedule' if foundation_agent else 'server' }}"
           K3S_NODE_NAME: "{{ foundation_node }}"
           INSTALL_K3S_BIN_DIR: /usr/local/bin
           INSTALL_K3S_SYMLINK: skip

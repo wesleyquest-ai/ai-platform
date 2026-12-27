@@ -103,7 +103,7 @@ def check_cluster(settings, ns, app, spec):
         return bool(scope)
 
 
-def manifests(project, env, spec, repo, *, workspace_access=True, rolling=True, entries=None):
+def manifests(project, env, spec, repo, *, workspace_access=True, rolling=True, entries=None, spread=True):
     namespace = f"{project}-{env}"
     environment = "production" if env == "prod" else "development"
     docs = registration(project, [spec.name], repo + ".git", environment)
@@ -163,6 +163,15 @@ def manifests(project, env, spec, repo, *, workspace_access=True, rolling=True, 
         "metadata": meta,
         "spec": {"template": {"spec": {"containers": [{"name": "app", "resources": resources}]}}},
     }
+    if spread:
+        patch["spec"]["template"]["spec"]["topologySpreadConstraints"] = [
+            {
+                "maxSkew": 1,
+                "topologyKey": "kubernetes.io/hostname",
+                "whenUnsatisfiable": "ScheduleAnyway",
+                "labelSelector": {"matchLabels": {"app.kubernetes.io/name": spec.name}},
+            }
+        ]
     if entries:
         patch["spec"]["template"]["spec"]["containers"][0]["env"] = entries
     if env == "dev" and workspace_access:

@@ -22,14 +22,14 @@ const fields = [
   ["home", "Home (GiB)", 1, 4096],
 ] as const
 
-function Placement({ project, cpu, memory }: { project: string; cpu: number; memory: number }) {
-  const path = `/projects/${encodeURIComponent(project)}/workspaces/capacity?cpu=${cpu}&memory=${memory}`
+function Placement({ project, cpu, memory, gpu }: { project: string; cpu: number; memory: number; gpu: number }) {
+  const path = `/projects/${encodeURIComponent(project)}/workspaces/capacity?cpu=${cpu}&memory=${memory}&gpu=${gpu}`
   const [debouncedPath, setDebouncedPath] = useState(path)
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedPath(path), 450)
     return () => clearTimeout(timer)
   }, [path])
-  const valid = cpu >= 100 && cpu <= 128000 && memory >= 256 && memory <= 1048576
+  const valid = cpu >= 100 && cpu <= 128000 && memory >= 256 && memory <= 1048576 && Number.isInteger(gpu) && gpu >= 0 && gpu <= 16
   const query = useQuery({
     ...apiQuery<{ fits: boolean | null }>(debouncedPath),
     enabled: valid && debouncedPath === path,
@@ -40,11 +40,11 @@ function Placement({ project, cpu, memory }: { project: string; cpu: number; mem
   const fits = query.isError ? null : query.data.fits
   return <div className="space-y-1">
     {fits == null ? <p>Node capacity unavailable. Placement will be checked at startup.</p>
-      : fits ? <p className="flex items-center gap-1"><Check className="size-4" />CPU and memory appear to fit on one node.</p>
+      : fits ? <p className="flex items-center gap-1"><Check className="size-4" />{gpu ? "CPU, memory and GPU" : "CPU and memory"} appear to fit on one node.</p>
       : <p className="flex items-start gap-1 font-medium text-warning">
         <TriangleAlert className="size-4 shrink-0" />No single node currently has enough room. Choose a smaller size or expect a wait.
       </p>}
-    <p className="text-xs text-muted-foreground">Estimate only. GPU availability, storage and scheduling rules can affect startup.</p>
+    <p className="text-xs text-muted-foreground">Estimate only. Storage and scheduling rules can affect startup.</p>
   </div>
 }
 
@@ -163,7 +163,7 @@ export function WorkspaceForm({ project, images, busy, submit }: {
         <>{query.isPending ? <p>Checking project quota…</p> : cpu == null || memory == null
           ? <p>Quota data is incomplete. Kubernetes checks requests on submission.</p>
           : <p className="flex items-center gap-1"><Check className="size-4" />Within known project quotas</p>}
-          <Placement project={project} cpu={draft.cpu} memory={draft.memory} />
+          <Placement project={project} cpu={draft.cpu} memory={draft.memory} gpu={draft.gpu} />
         </>}
     </div>
     <div className="flex flex-wrap items-center justify-between gap-3">

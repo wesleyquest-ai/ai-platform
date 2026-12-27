@@ -41,6 +41,8 @@ def test_development_access_compatibility():
 
 
 def test_files():
+    legacy = services.manifests(KEY, "prod", SPEC, URL, spread=False)
+    assert settings.original(legacy, KEY, "prod", "sample", PATH, URL) == SPEC
     assert settings.original(PROD, KEY, "prod", "sample", PATH, URL) == SPEC
     for key in PROD:
         with pytest.raises(HTTPException):
