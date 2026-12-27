@@ -1,3 +1,5 @@
+import { UserGrants, GroupAccess, useGroupAccess } from "./access"
+import { ChevronDown, ChevronRight } from "lucide-react"
 import { useState } from "react"
 import { Link } from "react-router"
 import { ConfirmAction } from "@/components/common/confirm-action"
@@ -7,13 +9,13 @@ import { Input } from "@/components/ui/input"
 import { Pagination } from "@/components/common/pagination"
 import { Button } from "@/components/ui/button"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { apiQuery, postApi } from "@/lib/api"
+import { postApi } from "@/lib/api"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { projectsQuery } from "../projects/api"
 import { Heading, panel, row, useAdminFilters, useSearchTerm } from "./common"
 
-type Group = { project: string; name: string; subjects: string[]; role: string; revision?: string }
-type Account = { id: string; username: string; roles: Record<string, string> }
+import { MemberPicker } from "./member-picker"
+import { directoryQuery, type Group } from "./directory-query"
 const blank: Group = { project: "", name: "", role: "viewer", subjects: [] }
 
 export function Directory() {
@@ -22,8 +24,17 @@ export function Directory() {
   const project = params.get("project") ?? ""
   const role = groups && params.get("role") === "owner" ? "" : (params.get("role") ?? "")
   const term = useSearchTerm(q)
+  const [expanded, expand] = useState<string>()
+  const unassigned = !groups && role === "unassigned"
   const query = useDashboardQuery(
-    directoryQuery(groups ? "" : term, groups ? 1 : page, groups ? "" : project, groups ? "" : role, groups),
+    directoryQuery(
+      groups ? "" : term,
+      groups ? 1 : page,
+      groups || unassigned ? "" : project,
+      groups || unassigned ? "" : role,
+      groups,
+      unassigned,
+    ),
   )
   const visible =
     query.data?.groups.filter(
@@ -35,6 +46,9 @@ export function Directory() {
   const projects = useDashboardQuery({ ...projectsQuery, staleTime: 30000, refetchInterval: false })
   const [draft, set] = useState<Group>()
   const [review, confirm] = useState<Group & { remove: boolean }>()
+  const focused = draft ?? (groups ? visible.find((g) => g.name === expanded) : undefined)
+  const impact = useGroupAccess(focused?.name, focused?.revision)
+  const retained = impact.data?.members.filter((m) => m.remaining).length ?? 0
   const client = useQueryClient()
   const change = useMutation({
     mutationFn: (group: Group & { remove: boolean }) =>
@@ -69,7 +83,10 @@ export function Directory() {
               key={label}
               variant={groups === !!i ? "outline" : "ghost"}
               aria-pressed={groups === !!i}
-              onClick={() => update("view", i ? "groups" : "")}
+              onClick={() => {
+                expand(undefined)
+                reset(i ? { view: "groups" } : {})
+              }}
             >
               {label}
             </Button>
@@ -96,6 +113,7 @@ export function Directory() {
           <Choice
             searchable
             label="Filter project"
+            disabled={unassigned}
             value={project}
             onChange={(v) => update("project", v)}
             options={[["", "All projects"], ...choices(projects.data?.items.map((p) => p.id) ?? [])]}
@@ -103,9 +121,18 @@ export function Directory() {
           <Choice
             label="Filter role"
             value={role}
-            onChange={(v) => update("role", v)}
+            onChange={(v) => {
+              if (v === "unassigned") {
+                const next = new URLSearchParams(params)
+                next.delete("project")
+                next.delete("page")
+                next.set("role", v)
+                reset(Object.fromEntries(next))
+              } else update("role", v)
+            }}
             options={[
               ["", "All roles"],
+              ...(!groups ? [["unassigned", "No project access"] as const] : []),
               ...choices(groups ? ["developer", "viewer"] : ["owner", "developer", "viewer"]),
             ]}
           />
@@ -136,7 +163,14 @@ export function Directory() {
                 {visible.map((g) => (
                   <div className={row + " border-t py-3"} key={g.name}>
                     <div className="min-w-0 flex-1">
-                      <strong>{g.name}</strong>
+                      <button
+                        className="focus-ring flex items-center gap-1 font-semibold hover:underline"
+                        aria-expanded={expanded === g.name}
+                        onClick={() => expand(expanded === g.name ? undefined : g.name)}
+                      >
+                        {expanded === g.name ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                        {g.name}
+                      </button>
                       <p className="text-muted-foreground">
                         {g.project} · {g.subjects.length} {g.subjects.length === 1 ? "member" : "members"}
                       </p>
@@ -153,6 +187,7 @@ export function Directory() {
                     >
                       Edit
                     </Button>
+                    {expanded === g.name && <GroupAccess query={impact} revision={g.revision} />}
                   </div>
                 ))}
               </>
@@ -166,7 +201,14 @@ export function Directory() {
                     key={u.id}
                   >
                     <div>
-                      <strong>{u.username}</strong>
+                      <button
+                        className="focus-ring flex items-center gap-1 font-semibold hover:underline"
+                        aria-expanded={expanded === u.id}
+                        onClick={() => expand(expanded === u.id ? undefined : u.id)}
+                      >
+                        {expanded === u.id ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                        {u.username}
+                      </button>
                       <div className="text-xs text-muted-foreground">
                         {Object.keys(u.roles).length}{" "}
                         {Object.keys(u.roles).length === 1 ? "project" : "projects"}
@@ -193,6 +235,7 @@ export function Directory() {
                         Audit logs
                       </Link>
                     </div>
+                    {expanded === u.id && <UserGrants id={u.id} />}
                   </div>
                 ))}
                 {!query.data.users.length && <EmptyState message="No matching users." />}
@@ -237,6 +280,7 @@ export function Directory() {
                     onChange={(role) => set({ ...draft, role })}
                   />
                 </div>
+                {draft.revision && <GroupAccess query={impact} revision={draft.revision} />}
                 <fieldset className="max-h-56 space-y-1 overflow-auto">
                   <legend>Members · {draft.subjects.length}</legend>
                   <MemberPicker draft={draft} set={set} />
@@ -258,7 +302,9 @@ export function Directory() {
                     <Button
                       type="button"
                       variant="destructive"
-                      disabled={change.isPending}
+                      disabled={
+                        change.isPending || !!impact.error || impact.data?.revision !== draft.revision
+                      }
                       onClick={() => confirm({ ...draft, remove: true })}
                     >
                       Delete group
@@ -278,9 +324,9 @@ export function Directory() {
           description={[
             review.name,
             review.project,
-            original && original.role !== review.role ? original.role + " → " + review.role : review.role,
+            original && original.role !== review.role ? original.role + " to " + review.role : review.role,
             review.remove
-              ? "Revoke group access for " + (original?.subjects.length ?? 0) + " members"
+              ? (original?.subjects.length ?? 0) - retained + " lose access, " + retained + " retain access"
               : added + " added, " + removed + " removed",
           ].join(" · ")}
           cancel={() => confirm(undefined)}
@@ -290,67 +336,6 @@ export function Directory() {
           }}
         />
       )}
-    </>
-  )
-}
-
-function directoryQuery(q: string, page: number, project = "", role = "", groups = false) {
-  const key = "/admin/directory"
-  return apiQuery<{ users: Account[]; groups: Group[]; more: boolean }>(
-    key +
-      "?" +
-      new URLSearchParams({
-        q,
-        include_groups: String(groups),
-        page: String(page),
-        ...(project ? { project } : {}),
-        ...(role ? { role } : {}),
-      }),
-    [key, q, page, project, role, groups],
-  )
-}
-
-function MemberPicker({ draft, set }: { draft: Group; set: (g: Group) => void }) {
-  const [q, search] = useState("")
-  const [page, go] = useState(1)
-  const query = useDashboardQuery(directoryQuery(useSearchTerm(q), page))
-  const label = "Find members"
-  return (
-    <>
-      <Input
-        aria-label={label}
-        placeholder={label}
-        maxLength={100}
-        value={q}
-        onChange={(event) => {
-          search(event.target.value)
-          go(1)
-        }}
-      />
-      {(page > 1 || query.data?.more) && (
-        <div className={row}>
-          <Pagination page={page} more={query.data?.more} go={go} />
-        </div>
-      )}
-      <QueryFeedback query={query} />
-      {query.data?.users.map((u) => (
-        <label key={u.id} className={row}>
-          <input
-            type="checkbox"
-            checked={draft.subjects.includes(u.id)}
-            onChange={(e) =>
-              set({
-                ...draft,
-                subjects: e.target.checked
-                  ? [...draft.subjects, u.id]
-                  : draft.subjects.filter((id) => id !== u.id),
-              })
-            }
-          />
-          {u.username}
-        </label>
-      ))}
-      {query.data?.users.length === 0 && <EmptyState message="No matching users." />}
     </>
   )
 }

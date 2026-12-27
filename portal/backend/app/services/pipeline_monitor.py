@@ -1,12 +1,13 @@
 """Shared observations for active views and durable release verification."""
 
 import asyncio
+import hashlib
 import logging
 
 from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
-from ..integrations import airflow, deployments
+from ..integrations import airflow, deployments, git_confirmation, gitops
 
 logger = logging.getLogger(__name__)
 
@@ -216,22 +217,51 @@ async def record(db, oid, phase, commit=None, failure=None):
         )
 
 
+async def publish(db, oid, writer, head, updates, title, body):
+    try:
+        with git_confirmation.operation(oid):
+            result = await writer.write(head, updates, title, body)
+    except git_confirmation.Unconfirmed:
+        # Keep the reservation while another replica checks the operation trailer.
+        await record(db, oid, "checking")
+        raise
+    except Exception:
+        await record(db, oid, "unconfirmed", failure="Submission uncertain. Check GitOps before retrying.")
+        raise
+    await record(db, oid, "syncing", commit=result["commit"])
+    return {**result, "operation": oid}
+
+
+def deletion_revision(row, sync):
+    return next(
+        (
+            app.get("revision")
+            for app in sync
+            if app["name"] == "onprem-airflow-" + row["environment"]
+            and app["sync"] == "Synced"
+            and app["health"] == "Healthy"
+            and app.get("operation") == "Succeeded"
+        ),
+        None,
+    )
+
+
+async def verify_removal(ctx, row, apps):
+    revision = deletion_revision(row, apps)
+    if not revision:
+        return "syncing"
+    cfg, _ = await asyncio.to_thread(binding, ctx, row, row["environment"])
+    if row["dag"] in cfg["dags"]:
+        return "syncing"
+    if revision == row["git_commit"] or await gitops.includes_revision(
+        ctx.settings, row["git_commit"], revision
+    ):
+        return "verified"
+    return "syncing"
+
+
 def verify(ctx, row, sync):
     cfg, _ = binding(ctx, row, row.get("environment", "prod"))
-    if row.get("action") == "delete":
-        return (
-            "verified"
-            if row["dag"] not in cfg["dags"]
-            and any(
-                a["name"] == "onprem-airflow-" + row["environment"]
-                and a.get("revision") == row["git_commit"]
-                and a["sync"] == "Synced"
-                and a["health"] == "Healthy"
-                and a.get("operation") == "Succeeded"
-                for a in sync
-            )
-            else "syncing"
-        )
     if row["dag"] in cfg["dags"]:
         with airflow.session(cfg, row["dag"]) as client:
             info = client.request()
@@ -244,6 +274,25 @@ def verify(ctx, row, sync):
     if any(app["sync"] == "Synced" and app["revision"] == row["git_commit"] for app in sync):
         return "loading"
     return "syncing"
+
+
+def verify_schedule(ctx, row):
+    cfg, _ = binding(ctx, row, row["environment"])
+    with airflow.session(cfg, row["dag"]) as client:
+        info = client.request()
+    if (
+        info["is_paused"] is (row["action"] == "pause")
+        and not info.get("is_stale")
+        and not info.get("has_import_errors")
+        and schedule_target(row["dag"], row["action"], info) == row["target"]
+    ):
+        return "verified"
+    return "checking"
+
+
+def schedule_target(dag, action, info):
+    stamp = info.get("description") or ""
+    return hashlib.sha256((dag + "|" + action + "|" + stamp).encode()).hexdigest()
 
 
 async def reconcile(ctx):
@@ -262,25 +311,34 @@ async def reconcile(ctx):
     if not rows:
         return
     try:
-        sync = await asyncio.to_thread(deployments.platform_sync, ctx.settings)
+        sync = (
+            await asyncio.to_thread(deployments.platform_sync, ctx.settings)
+            if any(row["git_commit"] for row in rows)
+            else {}
+        )
     except Exception as exc:
         logger.warning("Argo CD status unavailable (%s)", type(exc).__name__)
         sync = {}
 
     async def check(row):
-        if not row["git_commit"]:
-            system = "Airflow" if row["action"] in ("pause", "resume") else "GitOps"
-            await record(
-                db,
-                row["id"],
-                "unconfirmed",
-                failure=f"Submission uncertain. Check {system} before retrying.",
-            )
-            return
+        phase = "checking"
         try:
-            phase = await asyncio.to_thread(verify, ctx, row, sync.get("airflow-" + row["environment"], []))
-        except HTTPException:
-            phase = "checking"
+            if not row["git_commit"]:
+                if row["action"] in ("pause", "resume"):
+                    phase = await asyncio.to_thread(verify_schedule, ctx, row)
+                else:
+                    revision = await gitops.confirmed_revision(ctx.settings, row["id"])
+                    if revision:
+                        await record(db, row["id"], "syncing", commit=revision)
+                        return
+            else:
+                apps = sync.get("airflow-" + row["environment"], [])
+                if row["action"] != "delete":
+                    phase = await asyncio.to_thread(verify, ctx, row, apps)
+                else:
+                    phase = await verify_removal(ctx, row, apps)
+        except Exception as exc:
+            logger.warning("Pipeline verification pending (%s)", type(exc).__name__)
         if phase != "verified" and row["expired"]:
             await record(
                 db,

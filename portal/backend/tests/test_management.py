@@ -37,6 +37,9 @@ def test_management():
         await db.login("test", "User")
         await db.login("admin", "Operator")
         assert (await client.get("/admin/directory")).status_code == 403
+        assert (await client.get("/admin/directory/access?subject=test")).status_code == 403
+        assert (await client.get("/admin/groups/team/access")).status_code == 403
+        assert (await client.get("/admin/audit?export=true")).status_code == 403
         user.admin = True
         user.id = "admin"
         for i in range(51):
@@ -53,6 +56,30 @@ def test_management():
         assert not (await client.get("/admin/directory?include_groups=false")).json()["groups"]
         assert not (await client.get("/admin/audit?actor=unrelated")).json()["items"]
         saved = (await client.get("/admin/directory")).json()["groups"][0]
+        profile = (await client.get("/admin/directory/access?subject=test")).json()
+        assert profile["last_login_at"] and profile["projects"] == [
+            dict(
+                project=PROJECT, role="developer", direct=None, groups=[dict(name="team", role="developer")]
+            )
+        ]
+        impact = (await client.get("/admin/groups/team/access")).json()
+        assert impact["members"] == [dict(subject="test", username="User", remaining=None)]
+        async with db.pool.connection() as conn:
+            await conn.execute(
+                "INSERT INTO project_members(issuer,subject,project,role) VALUES(%s,'test',%s,'viewer')",
+                (db.issuer, PROJECT),
+            )
+        profile = (await client.get("/admin/directory/access?subject=test")).json()
+        assert (
+            profile["projects"][0]["direct"] == "viewer" and profile["projects"][0]["role"] == "developer"
+        )
+        impact = (await client.get("/admin/groups/team/access")).json()
+        assert impact["members"][0]["remaining"] == "viewer"
+        assert not (await client.get("/admin/directory?unassigned=true&q=User")).json()["users"]
+        async with db.pool.connection() as conn:
+            await conn.execute(
+                "DELETE FROM project_members WHERE issuer=%s AND subject='test'", (db.issuer,)
+            )
         selection = await client.get(f"/admin/directory?project={PROJECT}&role=developer")
         assert [u["id"] for u in selection.json()["users"]] == ["test"]
         assert not (await client.get(f"/admin/directory?project={PROJECT}&role=owner&q=test")).json()[
@@ -70,6 +97,13 @@ def test_management():
             assert logs[0]["changes"] == {"operation": str(oid), "environment": env, "state": "verified"}
             result = (await client.get("/activity?operation=" + str(oid))).json()["items"][0]
             assert result["environment"] == env and result["action"] == action
+        filtered = "/admin/audit?category=pipeline&project=" + PROJECT + "&env=dev"
+        result = (await client.get(filtered)).json()
+        assert [i["action"] for i in result["items"]] == ["pause"]
+        assert (await client.get("/admin/audit?event=" + result["items"][0]["id"])).json() == result
+        csv = await client.get(filtered + "&export=true&page=2")
+        assert csv.headers["content-type"].startswith("text/csv")
+        assert "pause" in csv.text and "resume" not in csv.text
         assert (await db.members(PROJECT, 0))[0].indirect_only
         await registries.persist(db, 0, {}, user.id, "create", "private")
         assert (await client.get("/activity?resource=registry")).json()["items"][0]["service"] == "private"
@@ -107,3 +141,28 @@ def test_management():
             await db.pool.close()
 
     asyncio.run(run())
+
+
+def test_audit_export_escapes_spreadsheet_formulas():
+    import csv
+    from datetime import UTC, datetime
+
+    from app.api.management_reports import audit_csv
+
+    response = audit_csv(
+        [
+            dict(
+                id="1",
+                actor="a",
+                username=" =formula",
+                project="p",
+                category="group",
+                target="@name",
+                action="change",
+                occurred_at=datetime.now(UTC),
+                changes={},
+            )
+        ]
+    )
+    result = next(csv.DictReader(response.body.decode("utf-8-sig").splitlines()))
+    assert result["username"] == "' =formula" and result["target"] == "'@name"

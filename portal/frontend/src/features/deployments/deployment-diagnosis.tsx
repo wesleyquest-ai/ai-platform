@@ -3,7 +3,7 @@ import { sessionQuery } from "../auth/api"
 import { Link } from "react-router"
 import { Terminal } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { PodIssue, storageIssue } from "@/components/common/pod-issue"
+import { canReadContainerLogs, PodIssue, storageIssue } from "@/components/common/pod-issue"
 import { attention, failed, type DeploymentDetailData as Detail } from "./api"
 import { ReleaseStatus } from "./release-status"
 
@@ -42,13 +42,6 @@ export function DeploymentDiagnosis({
       ? "The live service differs from GitOps. Check sync events."
       : "Review recent events and pod readiness."
   const storage = storageIssue(issue?.reason)
-  const noContainer = [
-    "Unschedulable",
-    "ImagePullBackOff",
-    "ErrImagePull",
-    "InvalidImageName",
-    "CreateContainerConfigError",
-  ].includes(issue?.reason ?? "")
   const resources = "/projects/" + row.project + "/resources?env=" + row.environment
   return (
     <section
@@ -93,7 +86,7 @@ export function DeploymentDiagnosis({
             Memory usage
           </Button>
         )}
-        {viewLogs && !storage && !noContainer && (
+        {viewLogs && canReadContainerLogs(issue?.reason) && (
           <Button size="sm" variant="outline" onClick={viewLogs}>
             <Terminal />
             {previous ? "Previous logs" : "View logs"}

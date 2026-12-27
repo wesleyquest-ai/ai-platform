@@ -90,6 +90,14 @@ class GitLab:
             time.sleep(0.5)
             self.git(*args)
 
+    async def contains(self, base, revision):
+        def check():
+            self.git("init", "--bare", "--quiet")
+            self.git("fetch", "--no-tags", "--depth=64", self.url + ".git", revision)
+            return base in self.git("rev-list", "--max-count=64", "FETCH_HEAD").splitlines()
+
+        return await asyncio.to_thread(check)
+
     async def confirm(self, marker, parent=None):
         def inspect():
             self.git("init", "--bare", "--quiet")

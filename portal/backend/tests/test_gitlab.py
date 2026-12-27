@@ -45,6 +45,8 @@ async def test_gitlab_fast_forward(tmp_path, anyio_backend):
     assert files == {"projects/a.yaml": None}
     await b.read(["pool"])
     receipt = await a.write(head, {"projects/a.yaml": "hello\n", "pool": "data"}, "add", "actor")
+    assert await session("ahead").contains(first, receipt["commit"])
+    assert not await session("behind").contains(receipt["commit"], first)
     assert receipt["url"].endswith("/-/commit/" + receipt["commit"])
     with pytest.raises(HTTPException) as stale:
         await b.write(head, {"pool": "stale"}, "stale", "actor")

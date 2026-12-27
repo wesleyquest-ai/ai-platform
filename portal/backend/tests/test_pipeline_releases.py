@@ -166,16 +166,23 @@ def test_remove_development_requires_matching_paused_idle_version(monkeypatch):
 
 
 def test_removal_waits_for_matching_environment_sync(monkeypatch):
+    from asyncio import run
+    from unittest.mock import AsyncMock
+
     from app.services import pipeline_monitor as monitor
 
     monkeypatch.setattr(monitor, "binding", lambda *_: ({"dags": []}, None))
+    monkeypatch.setattr(monitor.gitops, "includes_revision", AsyncMock(return_value=False))
     row = {"action": "delete", "dag": DAG, "environment": "dev", "git_commit": "new"}
     app = dict(
         sync="Synced", health="Healthy", operation="Succeeded", revision="old", name="onprem-airflow-dev"
     )
-    assert monitor.verify(None, row, [app]) == "syncing"
-    assert monitor.verify(None, row, [dict(app, revision="new", name="onprem-airflow-prod")]) == "syncing"
-    assert monitor.verify(None, row, [dict(app, revision="new")]) == "verified"
+    assert run(monitor.verify_removal(Mock(), row, [app])) == "syncing"
+    assert (
+        run(monitor.verify_removal(Mock(), row, [dict(app, revision="new", name="onprem-airflow-prod")]))
+        == "syncing"
+    )
+    assert run(monitor.verify_removal(Mock(), row, [dict(app, revision="new")])) == "verified"
 
 
 def test_prod_delete_review_prevents_stale_or_cross_environment_write(monkeypatch):

@@ -1,51 +1,46 @@
 import { ChevronRight } from "lucide-react"
-import { Link } from "react-router"
+import { useMutation } from "@tanstack/react-query"
+import { Button } from "@/components/ui/button"
+import { CopyButton } from "@/components/operations/copy-button"
+import { AuditChanges, type AuditEvent } from "./audit-changes"
+import { pipelineTitles } from "@/components/operations/labels"
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
-import { Choice, SearchField, ClearFilters } from "@/components/common/filters"
+import { Choice, SearchField, ClearFilters, environments } from "@/components/common/filters"
 import { Pagination } from "@/components/common/pagination"
-import { apiQuery } from "@/lib/api"
+import { apiQuery, downloadCsv } from "@/lib/api"
 import { dashboardRefreshMs, useDashboardQuery } from "@/lib/dashboard-query"
 import { Heading, panel, row, useAdminFilters, useSearchTerm } from "./common"
 
-type Event = {
-  id: string
-  actor: string
-  username: string
-  category: string
-  action: string
-  target: string
-  project: string | null
-  occurred_at: string
-  changes: Record<string, unknown>
-}
 const categories = ["group", "membership", "project", "workspace", "pipeline", "deployment", "registry"]
-function Value({ value }: { value: unknown }) {
-  if (value == null) return <>—</>
-  if (Array.isArray(value)) return <span>{value.map(String).join(", ") || "None"}</span>
-  if (typeof value === "object" && !Object.keys(value).length) return <>—</>
-  if (typeof value === "object")
-    return (
-      <dl className="space-y-1">
-        {Object.entries(value).map(([key, v]) => (
-          <div key={key}>
-            <dt className="text-xs text-muted-foreground">{key === "subjects" ? "Member IDs" : key}</dt>
-            <dd>
-              <Value value={v} />
-            </dd>
-          </div>
-        ))}
-      </dl>
-    )
-  return <>{String(value)}</>
-}
 export function Audit() {
   const { params, q, update, page, go, reset } = useAdminFilters()
   const days = params.get("days") ?? ""
   const actor = params.get("actor") ?? ""
   const category = params.get("category") ?? ""
-  const filters = new URLSearchParams({ q: useSearchTerm(q), page: String(page), days, category, actor })
+  const project = params.get("project") ?? ""
+  const env = params.get("env") ?? ""
+  const eventId = params.get("event") ?? ""
+  const term = useSearchTerm(q)
+  const projectTerm = useSearchTerm(project)
+  const filters = new URLSearchParams({
+    q: term,
+    page: String(page),
+    days,
+    category,
+    actor,
+    project: projectTerm,
+    env,
+    event: eventId,
+  })
+  const download = useMutation({
+    mutationFn: () => downloadCsv("/admin/audit?" + filters + "&export=true"),
+    retry: false,
+  })
+  const pending = term !== q.trim() || projectTerm !== project.trim()
   const query = useDashboardQuery({
-    ...apiQuery<{ items: Event[]; more: boolean }>("/admin/audit?" + filters),
+    ...apiQuery<{ items: AuditEvent[]; more: boolean; users?: Record<string, string> }>(
+      "/admin/audit?" + filters,
+    ),
     refetchInterval: page === 1 ? dashboardRefreshMs : false,
   })
   return (
@@ -80,28 +75,68 @@ export function Audit() {
           ]}
           onChange={(v) => update("days", v)}
         />
+        <SearchField
+          label="Filter project ID"
+          placeholder="Exact project ID"
+          value={project}
+          maxLength={100}
+          onChange={(v) => update("project", v)}
+        />
+        <Choice
+          label="Environment"
+          value={env}
+          options={[["", "All environments"], ...environments]}
+          onChange={(v) => update("env", v)}
+        />
+        <Button
+          variant="outline"
+          disabled={pending || download.isPending || !query.data?.items.length}
+          onClick={() => download.mutate()}
+        >
+          {download.isPending ? "Exporting…" : "Export CSV"}
+        </Button>
         {actor && (
           <span className="max-w-full break-all rounded-lg bg-muted px-3 py-2 text-sm">
             Actor · {query.data?.items[0]?.username ?? actor}
           </span>
         )}
-        {(q || days || category || actor) && <ClearFilters clear={() => reset()} />}
+        {(q || days || category || actor || project || env || eventId) && (
+          <ClearFilters clear={() => reset()} />
+        )}
       </div>
+      {download.error && (
+        <p role="alert" className="text-destructive">
+          {download.error.message}
+        </p>
+      )}
       <QueryFeedback query={query} />
       {query.data && (
         <section className={panel}>
           {!query.data.items.length && <EmptyState message="No matching events." />}
           <div className="divide-y">
             {query.data.items.map((event) => (
-              <details key={event.id} className="group">
+              <details key={event.id} open={eventId === event.id || undefined} className="group">
                 <summary className="cursor-pointer list-none rounded-md px-2 py-3 hover:bg-muted/50 group-open:bg-muted/50">
                   <span className="grid items-center gap-2 @3xl/main:grid-cols-[1fr_1.3fr_1fr_auto]">
-                    <strong className="capitalize">
-                      {event.category} · {event.action}
+                    <strong
+                      className={
+                        "capitalize " +
+                        (event.action === "delete"
+                          ? "text-destructive"
+                          : event.action === "create"
+                            ? "text-success"
+                            : "")
+                      }
+                    >
+                      {event.category === "pipeline"
+                        ? (pipelineTitles[event.action] ?? event.action)
+                        : event.category + " · " + event.action}
                     </strong>
                     <span className="min-w-0">
-                      {event.target}
-                      {event.category === "pipeline" && typeof event.changes.environment === "string" && (
+                      {event.category === "membership"
+                        ? (query.data?.users?.[event.target] ?? event.target)
+                        : event.target}
+                      {typeof event.changes.environment === "string" && (
                         <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs uppercase">
                           {event.changes.environment}
                         </span>
@@ -118,26 +153,14 @@ export function Audit() {
                   </span>
                 </summary>
                 <div className="space-y-3 p-3">
-                  <p className="text-xs text-muted-foreground">Actor · {event.actor}</p>
-                  <dl className="grid gap-3 @xl/main:grid-cols-2">
-                    {Object.entries(event.changes).map(([key, value]) => (
-                      <div key={key} className="min-w-0 rounded-lg border p-3">
-                        <dt className="mb-1 font-medium capitalize">{key}</dt>
-                        <dd>
-                          {key === "operation" && typeof value === "string" ? (
-                            <Link
-                              className="text-primary underline"
-                              to={"/activity?operation=" + encodeURIComponent(value)}
-                            >
-                              View activity · {value}
-                            </Link>
-                          ) : (
-                            <Value value={value} />
-                          )}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
+                  <div className={row}>
+                    <p className="mr-auto text-xs text-muted-foreground">Actor · {event.actor}</p>
+                    <CopyButton
+                      text={window.location.origin + "/audit?event=" + encodeURIComponent(event.id)}
+                      label="Copy event link"
+                    />
+                  </div>
+                  <AuditChanges event={event} users={query.data?.users ?? {}} />
                 </div>
               </details>
             ))}

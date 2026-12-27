@@ -1,7 +1,6 @@
 """Environment-scoped changes. Never delete Airflow history or execute DAG source."""
 
 import asyncio
-import hashlib
 import json
 from typing import Literal
 
@@ -119,7 +118,7 @@ def inspect(cfg, dag, action, expected=None, apply=False):
         )
         stamp = info.get("description") or ""
         if action != "delete":
-            stamp = hashlib.sha256((dag + "|" + action + "|" + stamp).encode()).hexdigest()
+            stamp = pipeline_monitor.schedule_target(dag, action, info)
         require(expected is None or stamp == expected, "Pipeline version changed. Review again.")
         if action == "delete":
             require(info["is_paused"], "Pause this pipeline before removing it.")
@@ -168,9 +167,7 @@ def register(api, ctx, access):
             try:
                 await asyncio.to_thread(inspect, cfg, dag, action, review["target"], True)
             except Exception:
-                await pipeline_monitor.record(
-                    db, oid, "unconfirmed", failure="Check Airflow before retrying."
-                )
+                await pipeline_monitor.record(db, oid, "checking")
                 raise
             await pipeline_monitor.record(db, oid, "verified")
             return {"operation": oid}
@@ -200,20 +197,15 @@ def register(api, ctx, access):
             except Exception:
                 await pipeline_monitor.record(db, oid, "failed", failure="Removal preconditions changed.")
                 raise
-            try:
-                result = await writer.write(
-                    head,
-                    updates,
-                    f"remove {dag} from {env}",
-                    f"Portal actor: {user.id}\nSource: {revision}",
-                )
-            except Exception:
-                await pipeline_monitor.record(
-                    db, oid, "unconfirmed", failure="Check GitOps before retrying."
-                )
-                raise
-            await pipeline_monitor.record(db, oid, "syncing", commit=result["commit"])
-            return {**result, "operation": oid}
+            return await pipeline_monitor.publish(
+                db,
+                oid,
+                writer,
+                head,
+                updates,
+                f"remove {dag} from {env}",
+                f"Portal actor: {user.id}\nSource: {revision}",
+            )
 
     @api.get(path)
     async def review_control(project: ProjectId, env: Environment, dag: str, action: Action, user: Viewer):

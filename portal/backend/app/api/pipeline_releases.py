@@ -227,20 +227,15 @@ def release_router(ctx):
                 return review
             db = ctx.auth.memberships
             oid = await pipeline_monitor.reserve(db, user, project, dag, action, review)
-            try:
-                result = await writer.write(
-                    head,
-                    updates,
-                    f"{action} {dag} to production",
-                    f"Portal actor: {user.id}\nSource: {review['revision']}",
-                )
-            except Exception:
-                await pipeline_monitor.record(
-                    db, oid, "unconfirmed", failure="Submission uncertain. Check GitOps before retrying."
-                )
-                raise
-            await pipeline_monitor.record(db, oid, "syncing", commit=result["commit"])
-            return {**result, "operation": oid}
+            return await pipeline_monitor.publish(
+                db,
+                oid,
+                writer,
+                head,
+                updates,
+                f"{action} {dag} to production",
+                f"Portal actor: {user.id}\nSource: {review['revision']}",
+            )
 
     @api.get("/projects/{project}/pipeline-releases/{dag}")
     async def history(project: ProjectId, dag: str, user: Viewer):

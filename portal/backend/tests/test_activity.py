@@ -286,3 +286,56 @@ def test_pipeline_shared_status_and_release_history(monkeypatch):
             await db.pool.close()
 
     run(exercise)
+
+
+@pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="dedicated PostgreSQL")
+def test_two_workers_recover_controls_without_replaying(monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from app.services import pipeline_monitor as monitor
+
+    ctx, user = context()
+    db = ctx.auth.memberships = Memberships(os.environ["TEST_DATABASE_URL"], str(uuid4()))
+    dag = PROJECT + "-train"
+    app = dict(
+        name="onprem-airflow-dev", sync="Synced", health="Healthy", operation="Succeeded", revision="b" * 40
+    )
+    monkeypatch.setattr(monitor.deployments, "platform_sync", lambda *_: {"airflow-dev": [app]})
+    monkeypatch.setattr(monitor, "binding", lambda *args: ({"dags": []}, None))
+    includes = AsyncMock(return_value=True)
+    monkeypatch.setattr(monitor.gitops, "includes_revision", includes)
+    recovered = AsyncMock(return_value="a" * 40)
+    monkeypatch.setattr(monitor.gitops, "confirmed_revision", recovered)
+
+    async def exercise():
+        await db.open()
+
+        async def observe(oid):
+            async with db.pool.connection() as conn:
+                await conn.execute("UPDATE pipeline_releases SET check_after=now() WHERE id=%s", (oid,))
+            await asyncio.gather(monitor.reconcile(ctx), monitor.reconcile(ctx))
+            async with db.pool.connection() as conn:
+                return await (
+                    await conn.execute("SELECT phase FROM pipeline_releases WHERE id=%s", (oid,))
+                ).fetchone()
+
+        try:
+            review = dict(uid="dev-uid", target="t", revision="r")
+            oid = await monitor.reserve(db, user, PROJECT, dag, "delete", review, "dev")
+            assert (await observe(oid))["phase"] == "syncing"
+            recovered.assert_awaited_once_with(ctx.settings, oid)
+            assert (await observe(oid))["phase"] == "verified"
+            includes.assert_awaited_once_with(ctx.settings, "a" * 40, "b" * 40)
+            info = {"is_paused": True, "description": "stable"}
+            api = Mock()
+            api.request.return_value = info
+            monkeypatch.setattr(monitor.airflow, "session", lambda *_: nullcontext(api))
+            review.update(target=monitor.schedule_target(dag, "pause", info))
+            oid = await monitor.reserve(db, user, PROJECT, dag, "pause", review, "dev")
+            assert (await observe(oid))["phase"] == "verified"
+            api.request.assert_called_once_with()
+        finally:
+            await db.pool.close()
+
+    asyncio.run(exercise())

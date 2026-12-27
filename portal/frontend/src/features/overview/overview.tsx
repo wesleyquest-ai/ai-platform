@@ -26,7 +26,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { metrics, Utilization } from "../infrastructure/utilization"
 import { projectsQuery } from "@/features/projects/api"
-import { ProjectTable } from "@/features/projects/projects"
+import { ProjectTable,type ProjectUsage } from "@/features/projects/projects"
 import { activitiesQuery, overviewUsageQuery, servicesQuery } from "./api"
 import { ResourceTrend } from "./resource-panel"
 
@@ -34,7 +34,7 @@ const activityTime = new Intl.DateTimeFormat("en", {
   month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC", hour12: false,
 })
 
-function OverviewProjects({ query }: { query: ReturnType<typeof useProjects> }) {
+function OverviewProjects({ query, usage }: { usage?:ProjectUsage; query: ReturnType<typeof useProjects> }) {
   const projectCount = query.data?.items.length
 
   return <Card className="min-w-0 gap-0 overflow-hidden py-0 shadow-none">
@@ -52,7 +52,7 @@ function OverviewProjects({ query }: { query: ReturnType<typeof useProjects> }) 
       </CardAction>
     </CardHeader>
     <QueryFeedback query={query} />
-    {query.data && <ProjectTable projects={query.data} preview />}
+    {query.data && <ProjectTable projects={query.data} usage={usage} preview />}
   </Card>
 }
 
@@ -191,7 +191,7 @@ export function Overview() {
     </Card> : personal && projects.data ? <>
       <QueryFeedback query={projects} />
       <MyProjects deployments={deployments.data} projects={projects.data} resources={data?.projects} />
-    </> : <OverviewProjects query={projects} />}
+    </> : <OverviewProjects query={projects} usage={data?.projects} />}
     {personal && hasProjects && <QueryFeedback query={usage} />}
     {personal && hasProjects && data && !!Object.keys(data.projects ?? {}).length && <UsageTimestamp time={data.evaluated_at} />}
     {showSummary && <section className="grid min-w-0 items-start gap-4 @4xl/main:grid-cols-2" aria-label="Recent work">

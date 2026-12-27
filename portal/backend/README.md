@@ -293,3 +293,12 @@ Roll out the updated GitOps validator and all backend replicas before allowing e
 포털의 영구 삭제에서 관리자가 확인한 Namespace UID, PVC UID와 PV 이름을 저장한다. 워크로드 종료와 삭제 보호 해제 후 제어면이 승인된 NFS 홈과 프로젝트 파일을 정리한다. 전체 공유 데이터는 유지한다. 별도 PVC, 소유권 변경, 진행 중인 마운트나 정리 실패가 확인되면 완료로 처리하지 않는다. Namespace만 삭제하면 프로젝트 공유 폴더는 남지만 Delete 정책인 개인 홈은 삭제될 수 있다.
 
 업그레이드 시 GitOps와 설치 도구를 함께 갱신하고 NFS 설치를 재실행한 뒤 포털 백엔드와 프론트엔드를 배포한다. 기존 프로젝트나 운영 파일로 삭제를 시험하지 않는다. 절차와 지원 경로는 GitOps의 `platform/storage/README.md`를 확인한다.
+
+### 관리자 권한 및 감사 로그 조회
+
+DB 마이그레이션 `023_directory.sql`은 사용자 로그인 시각과 그룹 구성원 및 파이프라인 이력 조회 인덱스를 추가한다. 기존 사용자의 마지막 로그인은 다음 포털 로그인까지 알 수 없다.
+
+- `GET /api/v1/admin/directory?unassigned=true`는 활성 프로젝트 역할이 없는 계정을 조회한다.
+- `GET /api/v1/admin/directory/access?subject=...`는 직접·그룹 역할과 유효 역할을 반환한다.
+- `GET /api/v1/admin/groups/{name}/access`는 그룹 버전과 삭제 시 남는 구성원별 프로젝트 역할을 반환한다.
+- `GET /api/v1/admin/audit`는 project, env, event 필터를 지원한다. export=true이면 페이지와 무관하게 최대 5,000건을 CSV로 반환하며 초과 시 HTTP 422를 반환한다. 내보낸 파일에는 사용자 식별자가 포함된다.

@@ -24,9 +24,27 @@ test("directory separates roles, reviews group edits and opens an exact actor au
       },
     ],
   }
+  r["/admin/groups/research/access"] = {
+    revision: "version",
+    members: [{ subject: "id-1", username: "Alex", remaining: "viewer" }],
+  }
+  r["/admin/directory/access"] = {
+    username: "Alex",
+    projects: [
+      {
+        project: "alpha",
+        role: "developer",
+        direct: "developer",
+        groups: [{ name: "research", role: "viewer" }],
+      },
+    ],
+  }
   await page.goto("/directory")
+  await page.getByRole("button", { name: "Alex", exact: true }).click()
+  await expect(page.getByText("Group · research · viewer")).toBeVisible()
   await page.getByRole("button", { name: "Groups", exact: true }).click()
   await page.getByRole("button", { name: "Edit research" }).click()
+  await expect(page.getByText(/1 retain access/)).toBeVisible()
   await page.getByRole("checkbox", { name: "Alex" }).uncheck()
   await page.getByRole("button", { name: "Save group" }).click()
   await expect(page.getByText(/0 added, 1 removed/)).toBeVisible()
@@ -39,11 +57,43 @@ test("directory separates roles, reviews group edits and opens an exact actor au
   await page.getByRole("option", { name: "Last 7 days" }).click()
   await expect(page).toHaveURL(/actor=id-1&days=7/)
   await page.reload()
-  await page.getByText("pipeline · pause").click()
+  await page.getByText("Pause pipeline").click()
   await expect(page.getByRole("link", { name: /View activity/ })).toHaveAttribute(
     "href",
     "/activity?operation=op-1",
   )
   await page.getByRole("button", { name: "Clear filters" }).click()
   await expect(page).toHaveURL("/audit")
+})
+
+test("audit event links open the diff and export the selected event", async ({ page }) => {
+  const { responses: r } = await mockPortal(page)
+  r["/auth/session"] = { ...session, user: { ...session.user, admin: true } }
+  r["/admin/audit"] = {
+    users: { u: "Alex" },
+    items: [
+      {
+        id: "42",
+        category: "group",
+        action: "update",
+        target: "analytics",
+        actor: "op",
+        username: "Jamie",
+        occurred_at: new Date().toISOString(),
+        changes: { before: { role: "viewer", subjects: [] }, after: { role: "viewer", subjects: ["u"] } },
+      },
+    ],
+  }
+  await page.goto("/audit?event=42")
+  await expect(page.getByText("Added · 1")).toBeVisible()
+  await expect(page.getByText("Alex", { exact: true })).toBeVisible()
+  await expect(page.getByText("viewer", { exact: false })).toHaveCount(0)
+  await page.route("**/admin/audit?**export=true", (route) =>
+    route.fulfill({ contentType: "text/csv", body: "id\n42" }),
+  )
+  const exported = page.waitForRequest((req) => req.url().includes("export=true"))
+  const download = page.waitForEvent("download")
+  await page.getByRole("button", { name: "Export CSV" }).click()
+  expect(new URL((await exported).url()).searchParams.get("event")).toBe("42")
+  expect((await download).suggestedFilename()).toBe("audit.csv")
 })

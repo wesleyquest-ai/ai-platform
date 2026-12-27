@@ -42,25 +42,34 @@ def router(ctx: Context):
         project: catalog.ProjectId | None = None,
         role: Literal["viewer", "developer", "owner", ""] = "",
         include_groups: bool = True,
+        unassigned: bool = False,
     ):
         db = access(user)
         async with db.pool.connection() as conn:
             users = await conn.execute(
-                """WITH page AS (
+                """WITH active AS NOT MATERIALIZED (
+                    SELECT e.* FROM effective_members e WHERE e.issuer=%s
+                    AND NOT EXISTS (SELECT 1 FROM project_deletions d
+                        WHERE d.issuer=e.issuer AND d.project=e.project)
+                ), page AS (
                    SELECT issuer,subject,username FROM portal_users a WHERE issuer=%s
                      AND strpos(lower(username),lower(%s))>0
-                     AND (%s OR EXISTS (SELECT 1 FROM effective_members e
+                     AND (NOT %s OR NOT EXISTS (SELECT 1 FROM active e
+                           WHERE e.issuer=a.issuer AND e.subject=a.subject))
+                     AND (%s OR EXISTS (SELECT 1 FROM active e
                          WHERE e.issuer=a.issuer AND e.subject=a.subject AND (%s='' OR e.project=%s)
                            AND (%s='' OR e.role=%s)))
                    ORDER BY username,subject LIMIT 51 OFFSET %s
                 )
                 SELECT u.subject AS id,u.username,
                 coalesce(jsonb_object_agg(m.project,m.role) FILTER (WHERE m.project IS NOT NULL),'{}') roles
-                FROM page u LEFT JOIN effective_members m USING(issuer,subject)
+                FROM page u LEFT JOIN active m USING(issuer,subject)
                 GROUP BY u.subject,u.username ORDER BY u.username,u.subject""",
                 (
                     db.issuer,
+                    db.issuer,
                     q.strip(),
+                    unassigned,
                     not project and not role,
                     project or "",
                     project or "",
@@ -78,6 +87,69 @@ def router(ctx: Context):
                 (db.issuer,),
             )
             return {"users": items[:50], "more": len(items) > 50, "groups": await groups.fetchall()}
+
+    @api.get("/admin/directory/access")
+    async def grants(user: Viewer, subject: str = Query(min_length=1, max_length=512)):
+        db = access(user)
+        async with db.pool.connection() as conn:
+            account = await (
+                await conn.execute(
+                    "SELECT username,last_login_at FROM portal_users WHERE issuer=%s AND subject=%s",
+                    (db.issuer, subject),
+                )
+            ).fetchone()
+            if not account:
+                raise HTTPException(404, "User unavailable.")
+            rows = await conn.execute(
+                """
+                SELECT e.project,e.role,m.role AS direct,
+                       coalesce(jsonb_agg(jsonb_build_object('name',g.name,'role',g.role) ORDER BY g.name)
+                       FILTER (WHERE g.name IS NOT NULL),'[]') AS groups
+                FROM effective_members e LEFT JOIN project_members m USING(issuer,project,subject)
+                LEFT JOIN portal_groups g ON g.issuer=e.issuer AND g.project=e.project
+                     AND g.subjects @> ARRAY[e.subject]
+                WHERE e.issuer=%s AND e.subject=%s
+                  AND NOT EXISTS (SELECT 1 FROM project_deletions d
+                    WHERE d.issuer=e.issuer AND d.project=e.project)
+                GROUP BY e.project,e.role,m.role ORDER BY e.project
+            """,
+                (db.issuer, subject),
+            )
+            return {**account, "projects": await rows.fetchall()}
+
+    @api.get("/admin/groups/{name}/access")
+    async def impact(name: str, user: Viewer):
+        db = access(user)
+        async with db.pool.connection() as conn:
+            group = await (
+                await conn.execute(
+                    "SELECT project,revision,subjects FROM portal_groups WHERE issuer=%s AND name=%s",
+                    (db.issuer, name),
+                )
+            ).fetchone()
+            if not group:
+                raise HTTPException(404, "Group unavailable.")
+            rows = await conn.execute(
+                """
+                WITH remaining AS (
+                    SELECT subject, role FROM project_members
+                    WHERE issuer=%(issuer)s AND project=%(project)s
+                    UNION ALL
+                    SELECT unnest(subjects),role FROM portal_groups
+                    WHERE issuer=%(issuer)s AND project=%(project)s AND name<>%(name)s
+                )
+                SELECT s.subject,coalesce(u.username,s.subject) username,
+                  CASE WHEN bool_or(r.role='owner') THEN 'owner'
+                       WHEN bool_or(r.role='developer') THEN 'developer'
+                       WHEN bool_or(r.role='viewer') THEN 'viewer' END AS remaining
+                FROM unnest(%(subjects)s::text[]) s(subject)
+                LEFT JOIN portal_users u ON u.issuer=%(issuer)s AND u.subject=s.subject
+                LEFT JOIN remaining r ON r.subject=s.subject
+                GROUP BY s.subject,u.username ORDER BY username,s.subject
+            """,
+                dict(issuer=db.issuer, name=name, **group),
+            )
+            return {"revision": group["revision"], "members": await rows.fetchall()}
 
     @api.post("/admin/groups")
     async def group(user: Viewer, request: Request, edit: Group):

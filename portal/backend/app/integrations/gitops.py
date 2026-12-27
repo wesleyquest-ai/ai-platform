@@ -4,6 +4,7 @@ import asyncio
 import base64
 import json
 import logging
+import re
 import ssl
 import tempfile
 from contextlib import asynccontextmanager
@@ -221,6 +222,10 @@ class GitHub:
         if tip["commit"]["message"].rstrip().endswith("\n\n" + marker):
             return tip["sha"]
 
+    async def contains(self, base, revision):
+        result = await self.get(f"compare/{base}...{revision}", params={"per_page": 1})
+        return result.get("status") in ("ahead", "identical") and result["merge_base_commit"]["sha"] == base
+
     async def _tree(self, revision):
         root = (await self.get(f"git/commits/{revision}"))["tree"]["sha"]
         tree = await self.get(f"git/trees/{root}", params={"recursive": "1"})
@@ -293,6 +298,19 @@ class GitHub:
             raise git_confirmation.Unconfirmed() from exc
         except (httpx.TransportError, ValueError, KeyError, TypeError, AttributeError) as exc:
             raise git_confirmation.Unconfirmed() from exc
+
+
+async def includes_revision(settings, base, revision):
+    if not all(re.fullmatch("[0-9a-f]{40}", sha or "") for sha in (base, revision)):
+        return False
+    if base == revision:
+        return True
+    async with writer(
+        settings.gitops_repository,
+        settings.gitops_write_token,
+        settings.gitops_web_url if settings.gitops_provider == "gitlab" else None,
+    ) as remote:
+        return await remote.contains(base, revision)
 
 
 async def confirmed_revision(settings, oid):

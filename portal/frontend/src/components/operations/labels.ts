@@ -3,7 +3,7 @@ import type { Operation } from "./api"
 export function operationStatus(op: Operation) {
   return op.kind === "pipeline" && op.phase === "unconfirmed" ? "Unconfirmed" : op.status
 }
-const pipelineTitles: Record<string, string> = {
+export const pipelineTitles: Record<string, string> = {
   run: "Run pipeline",
   promote: "Promote pipeline",
   rollback: "Roll back pipeline",

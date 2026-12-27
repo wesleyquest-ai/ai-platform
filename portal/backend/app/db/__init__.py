@@ -32,9 +32,10 @@ class Edit(BaseModel):
 
 async def register(conn: AsyncConnection, issuer: str, subject: str, username: str):
     await conn.execute(
-        """INSERT INTO portal_users (issuer,subject,username) VALUES (%s,%s,%s)
-        ON CONFLICT (issuer,subject) DO UPDATE SET username=EXCLUDED.username
-        WHERE portal_users.username IS DISTINCT FROM EXCLUDED.username""",
+        """INSERT INTO portal_users (issuer,subject,username,last_login_at)
+        VALUES (%s,%s,%s,clock_timestamp())
+        ON CONFLICT (issuer,subject) DO UPDATE SET username=EXCLUDED.username,
+        last_login_at=EXCLUDED.last_login_at""",
         (issuer, subject, username),
     )
 

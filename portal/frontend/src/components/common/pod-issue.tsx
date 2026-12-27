@@ -1,6 +1,12 @@
 import { Diagnosis } from "./diagnosis"
 
 const messages: Record<string, string> = {
+  Pending:"Check pod events for node placement and storage readiness.",
+  FailedScheduling:"Check available resources on a single eligible node and review scheduling constraints.",
+  FailedCreatePodSandBox:"Check node networking and the container runtime with the platform administrator.",
+  Evicted:"Check node pressure and resource requests before restarting.",
+  CreateContainerError:"Check volume mounts and the container configuration in pod events.",
+  RunContainerError:"Check the entrypoint and permissions in pod events.",
   Unschedulable: "Waiting for a suitable node. Check project events for scheduling constraints.",
   ImagePullBackOff: "The image could not be downloaded. Check its version and registry access.",
   ErrImagePull: "The image could not be downloaded. Check its version and registry access.",
@@ -14,6 +20,9 @@ const messages: Record<string, string> = {
   ContainerCreating: "Preparing the container and connecting storage.",
 }
 
+export function canReadContainerLogs(reason?:string|null,causes?:string[]){
+ return !storageIssue(reason,causes)&&!["Unschedulable","FailedScheduling","FailedCreatePodSandBox","Pending","PodInitializing","ContainerCreating","CreateContainerError","ImagePullBackOff","ErrImagePull","InvalidImageName","CreateContainerConfigError"].includes(reason??"")
+}
 export function storageIssue(reason?:string|null, causes:string[]=[]) {
   return causes.includes("storage") || reason==="FailedMount" || reason==="FailedAttachVolume"
 }

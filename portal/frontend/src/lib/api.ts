@@ -54,6 +54,17 @@ export async function readApi<T>(path: string, signal: AbortSignal): Promise<T> 
   return response.json()
 }
 
+export async function downloadCsv(path:string) {
+  const response=await requestApi(path,{})
+  if(!response.headers.get("content-type")?.startsWith("text/csv"))throw new Error("CSV export unavailable.")
+  const url=URL.createObjectURL(await response.blob())
+  const link=document.createElement("a")
+  link.href=url
+  link.download="audit.csv"
+  link.click()
+  setTimeout(()=>URL.revokeObjectURL(url),1000)
+}
+
 export function postApi(path: string, body: unknown, fallback: FailureMessage) {
   return requestApi(path, {
     method: "POST",

@@ -1,3 +1,4 @@
+import { operationStatus } from "./labels"
 import { Circle, CircleCheck, CircleX, LoaderCircle } from "lucide-react"
 import { elapsed, type Entry, type Operation } from "./api"
 const notes: Record<string, string> = {
@@ -19,8 +20,10 @@ const labels: Record<string, string> = {
   verify: "Verify cluster cleanup",
 }
 export function Steps({ op, events, now }: { op: Operation; events: Entry[]; now: number }) {
-  if (op.kind === "workspace") return <WorkspaceSteps op={op} />
-  if (op.kind === "service" || op.kind === "pipeline") return <RecordedSteps op={op} events={events} />
+  if (op.kind === "workspace" && op.phase === "done")
+    return <p>Request recorded before runtime verification was available.</p>
+  if (op.kind === "workspace" || op.kind === "service" || op.kind === "pipeline")
+    return <RecordedSteps op={op} events={events} />
   const steps = op.kind === "delete" ? ["freeze", "drain", "release", "purge", "verify"] : ["commit", "sync"]
   const current = op.phase === "done" ? steps.length : steps.indexOf(op.phase)
   const times = [
@@ -104,27 +107,24 @@ const workspaceGoals: Record<string, string> = {
   delete: "Workspace resources removed",
 }
 
-function WorkspaceSteps({ op }: { op: Operation }) {
-  if (op.phase === "done") return <p>Request recorded before runtime verification was available.</p>
-  const submitted = ["verify", "verified", "timeout"].includes(op.phase)
-  const success = <CircleCheck className="size-4 text-success" />
-  const current = op.failure ? (
-    <CircleX className="size-4 text-destructive" />
-  ) : (
-    <LoaderCircle className="size-4 motion-safe:animate-spin" />
-  )
-  return (
-    <section aria-label="Progress" className="space-y-2">
-      <h3 className="font-semibold">Progress</h3>
-      <p className="flex items-center gap-2">{submitted ? success : current}Submit workspace request</p>
-      {submitted && (
-        <p className="flex items-center gap-2">
-          {op.phase === "verified" ? success : current}
-          {workspaceGoals[op.action ?? ""] ?? "Verify workspace state"}
-        </p>
-      )}
-    </section>
-  )
+const pipelineGoals: Record<string, string> = {
+  pause: "Schedule paused",
+  resume: "Schedule resumed",
+  delete: "Pipeline removal verified",
+  promote: "Production DAG verified",
+  rollback: "Production DAG verified",
+}
+function pointLabel(op: Operation, phase: string) {
+  if (op.kind === "workspace") {
+    if (phase === "verified") return workspaceGoals[op.action ?? ""] ?? "Workspace state verified"
+    if (phase === "verify") return "Checking workspace state"
+    if (phase === "timeout") return "Workspace verification timed out"
+  }
+  if (op.kind === "pipeline" && phase === "verified")
+    return pipelineGoals[op.action ?? ""] ?? "Pipeline verified"
+  if (op.action === "delete" && phase === "rollout") return "Verify removal"
+  if (op.action === "delete" && phase === "confirm") return "Confirm cleanup"
+  return observedLabels[phase] ?? phase
 }
 
 const observedLabels: Record<string, string> = {
@@ -137,7 +137,7 @@ const observedLabels: Record<string, string> = {
   syncing: "Waiting for GitOps sync",
   loading: "Revision synced · waiting for Airflow",
   checking: "Checking Airflow",
-  verified: "Production DAG verified",
+  verified: "Verified",
   unconfirmed: "Result unconfirmed",
   running: "Run in progress",
   failed: "Failed",
@@ -159,20 +159,16 @@ function RecordedSteps({ op, events }: { op: Operation; events: Entry[] }) {
       <ol>
         {points.map((point, i) => {
           const last = i === points.length - 1
-          const label =
-            op.action === "delete" && point.phase === "rollout"
-              ? "Verify removal"
-              : op.action === "delete" && point.phase === "confirm"
-                ? "Confirm cleanup"
-                : (observedLabels[point.phase] ?? point.phase)
+          const label = pointLabel(op, point.phase)
           const time = new Date(point.occurred_at)
+          const status = operationStatus(op)
           const color = !last
             ? "bg-muted-foreground"
-            : op.status === "Failed"
+            : status === "Failed"
               ? "bg-destructive"
-              : op.status === "Succeeded"
+              : status === "Succeeded"
                 ? "bg-success"
-                : op.status === "Unconfirmed"
+                : status === "Unconfirmed"
                   ? "bg-warning"
                   : "bg-processing"
           return (

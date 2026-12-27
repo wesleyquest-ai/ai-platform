@@ -1,5 +1,5 @@
 import { Link } from "react-router"
-import { PodIssue, storageIssue } from "@/components/common/pod-issue"
+import { canReadContainerLogs, PodIssue, storageIssue } from "@/components/common/pod-issue"
 import { PodLogs } from "@/components/logs/pod-logs"
 import { ResourceValues } from "@/components/common/resource-values"
 import { cpuLabel, memoryLabel } from "@/lib/format-compute"
@@ -19,7 +19,7 @@ export function WorkspaceInfo({ workspace: w, project, compact, resources, detai
     w.pods?.map((pod,i) => <div key={pod.name ?? i} className="flex flex-wrap items-center gap-2">
       <span>{pod.node_name ?? "Awaiting placement"} · {pod.phase}</span>
       <PodIssue reason={pod.reason} causes={pod.causes} />
-      {!compact && pod.name && <PodLogs project={project} pod={pod.name}/>}
+      {!compact && pod.name && canReadContainerLogs(pod.reason,pod.causes) && <PodLogs project={project} pod={pod.name}/>}
     </div>)
   return <div className="@container w-full space-y-3 text-xs">
     {resources && <ResourceValues values={{
@@ -30,7 +30,7 @@ export function WorkspaceInfo({ workspace: w, project, compact, resources, detai
     }} />}
     {(issue || w.state === "Starting") && <div className={issue ? "space-y-1 rounded-md bg-destructive-subtle/40 p-2" : "space-y-1"}>
       {!compact && <ol aria-label="Startup progress" className="space-y-1">
-        {([["Home volume",w.storage_ready],["Node assigned",w.pods?.some(p=>!!p.node_name)],["IDE ready",w.state==="Running"]] as const)
+        {([["Home volume",w.storage_ready],["Node assigned",w.pods?.some(p=>!!p.node_name)],["Pod running",w.pods?.some(p=>p.phase==="Running")],["IDE ready",w.state==="Running"]] as const)
           .map(([label,ready])=><li key={label}>{label} · {ready===undefined?"Unknown":ready?"Ready":"Waiting"}</li>)}
       </ol>}
       {w.pods?.some(p=>p.delayed) && <p className="font-medium text-warning">Pending for at least 5 minutes. Check scheduling and volume events.</p>}

@@ -32,6 +32,9 @@ import { mineQuery } from "../workspaces/api"
 import { hasWorkspaceRole } from "@/config/navigation"
 import { type KubernetesProject, type Project, type ProjectDirectory } from "./api"
 
+import { metrics } from "../infrastructure/utilization"
+import type { ComputeResources } from "../infrastructure/api"
+export type ProjectUsage = Record<string, { usage: ComputeResources }>
 type ProjectRow = (Project | KubernetesProject) & { info?: ProjectInfo }
 
 const projectColumn: ColumnDef<ProjectRow> = {
@@ -129,11 +132,13 @@ const attentionStatuses = new Set(["Needs attention", "Unavailable", "Provisioni
 
 export function ProjectTable({
   projects,
+  usage,
   preview = false,
   edit,
 }: {
   edit?: (editor: Editor) => void
   projects: ProjectDirectory
+  usage?: ProjectUsage
   preview?: boolean
 }) {
   const user = useQuery(sessionQuery).data?.user
@@ -198,7 +203,26 @@ export function ProjectTable({
           )
         },
       })
-  } else liveColumns.push({ ...podColumn, header: "Dev pods" })
+  } else {
+    liveColumns.push({ ...podColumn, header: "Dev pods" })
+    if (usage && Object.keys(usage).length)
+      liveColumns.push({
+        id: "usage",
+        header: "Dev usage",
+        cell: ({ row }) => {
+          const values = usage[row.original.id]?.usage
+          return values ? (
+            <span className="text-xs tabular-nums">
+              {metrics
+                .map(({ key, format }) => (values[key] == null ? "—" : format(values[key])))
+                .join(" · ")}
+            </span>
+          ) : (
+            "—"
+          )
+        },
+      })
+  }
   if (edit) {
     liveColumns.splice(2, 0, {
       id: "lifecycle",
