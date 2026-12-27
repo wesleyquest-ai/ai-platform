@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict
 from ..catalog import ProjectId
 from ..integrations import airflow
 from ..services import pipeline_activity
+from ..services.applications import connections, public_link
 from .dependencies import Context
 
 
@@ -38,23 +39,50 @@ def router(ctx: Context):
             raise HTTPException(401, "Sign in required.")
         items = []
         unavailable = []
-        if ctx.settings.kubernetes_mode != "demo":
-            for project in sorted(ctx.definitions()):
-                if not user.can_read(project):
-                    continue
-                try:
-                    cfg, _ = airflow.connection(ctx.settings, project)
-                except HTTPException:
-                    unavailable.append(project)
-                    continue
-                if cfg:
-                    items.extend({"project": project, "dag": dag} for dag in sorted(cfg["dags"]))
+        for project, cfg, _ in connections(ctx, user):
+            if cfg:
+                items.extend({"project": project, "dag": dag} for dag in sorted(cfg["dags"]))
+            else:
+                unavailable.append(project)
         return {"items": items, "unavailable": unavailable}
+
+    @api.get("/pipelines/summary")
+    async def summary(user: Viewer, item: list[str] = Query(min_length=1, max_length=8)):
+        if not user:
+            raise HTTPException(401, "Sign in required.")
+        requested = [key.partition(":") for key in item]
+        if any(not sep or not dag or not user.can_read(project) for project, sep, dag in requested):
+            raise HTTPException(403, "Pipeline access denied.")
+
+        async def resolve(project):
+            try:
+                return await asyncio.to_thread(access, user, project)
+            except HTTPException:
+                return None, None
+
+        keys = sorted({p for p, _, _ in requested})
+        configs = dict(zip(keys, await asyncio.gather(*(resolve(p) for p in keys)), strict=True))
+
+        def fetch(project, dag):
+            cfg, created = configs[project]
+            if not cfg or dag not in cfg["dags"]:
+                return None
+            try:
+                with airflow.session(cfg, dag) as client:
+                    return client.recent(created)
+            except HTTPException:
+                return None
+
+        results = await asyncio.gather(*(asyncio.to_thread(fetch, p, d) for p, _, d in requested))
+        return {"items": results}
 
     @api.get(base)
     def pipelines(project: ProjectId, user: Viewer):
         cfg, _ = access(user, project)
-        return {"dags": sorted(cfg["dags"]) if cfg else [], "can_run": operator(user, project)}
+        result = {"dags": sorted(cfg["dags"]) if cfg else [], "can_run": operator(user, project)}
+        if user.admin and cfg:
+            result["url"] = public_link(cfg["url"])
+        return result
 
     @api.get(base + "/{dag}/runs")
     def history(project: ProjectId, dag: str, user: Viewer, offset: int = Query(0, ge=0)):

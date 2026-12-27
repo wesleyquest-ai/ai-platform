@@ -106,6 +106,15 @@ class Pipeline:
         dag = self.request()
         return dag["is_paused"] or dag.get("is_stale", False) or dag.get("has_import_errors", False)
 
+    def recent(self, created):
+        page = self.request(
+            "/dagRuns", params={"order_by": "-run_after", "limit": 8, "run_after_gte": created.isoformat()}
+        )
+        return {
+            "paused": self.paused(),
+            "runs": [summary(row) for row in page["dag_runs"][:8] if current(row, created)],
+        }
+
     def history(self, created, offset):
         page = self.request(
             "/dagRuns",

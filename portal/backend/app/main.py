@@ -13,6 +13,7 @@ from redis.exceptions import RedisError
 from .api import (
     activity,
     administration,
+    applications,
     delivery,
     editor,
     management,
@@ -75,6 +76,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         service_operations,
         services,
         administration,
+        applications,
         delivery,
         members,
         management,

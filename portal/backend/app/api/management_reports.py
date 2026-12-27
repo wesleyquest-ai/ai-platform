@@ -42,7 +42,8 @@ def router(ctx: Context, access):
         async with db.pool.connection() as conn:
             rows = await conn.execute(
                 """SELECT project,count(*) AS total,
-                count(*) FILTER (WHERE failure IS NOT NULL) AS failed,
+                count(*) FILTER (WHERE failure IS NOT NULL AND phase<>'unconfirmed') AS failed,
+                count(*) FILTER (WHERE phase='unconfirmed') AS unconfirmed,
                 count(*) FILTER (WHERE phase IN ('done','verified') AND failure IS NULL) AS succeeded,
                 count(*) FILTER (WHERE resource='deployment') AS deployments,
                 count(*) FILTER (WHERE resource='workspace') AS workspaces

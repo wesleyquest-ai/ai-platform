@@ -158,6 +158,9 @@ def test_pipeline_reconciliation_does_not_repeat_submission(monkeypatch):
                 with pytest.raises(HTTPException) as error:
                     await monitor.submit(*args)
                 assert error.value.status_code == code
+            with pytest.raises(HTTPException) as blocked:
+                await monitor.submit(ctx, user, PROJECT, "train", uuid4(), {"uid": "namespace"})
+            assert blocked.value.status_code == 409
             async with db.pool.connection() as conn:
                 await conn.execute(
                     "UPDATE pipeline_operations SET check_after=now() WHERE issuer=%s", (db.issuer,)
@@ -173,6 +176,21 @@ def test_pipeline_reconciliation_does_not_repeat_submission(monkeypatch):
                 (op,) = result.json()["items"]
                 assert op["service"] == "train" and op["status"] == "Succeeded"
                 assert op["run_id"] == "portal__" + str(args[4])
+                with pytest.raises(HTTPException):
+                    await monitor.submit(ctx, user, PROJECT, "train", uuid4(), {"uid": "namespace"})
+                async with db.pool.connection() as conn:
+                    await conn.execute(
+                        """UPDATE pipeline_operations SET check_after=now(),
+                        updated_at=now()-interval '16 minutes' WHERE issuer=%s AND phase='request'""",
+                        (db.issuer,),
+                    )
+                observe.side_effect = HTTPException(503)
+                await monitor.tick(ctx)
+                tracked = await api.get("/activity", params={"status": "Unconfirmed"})
+                assert tracked.json()["counts"]["unconfirmed"] == 1
+                assert tracked.json()["counts"]["failed"] == 0
+                assert tracked.json()["items"][0]["phase"] == "unconfirmed"
+                assert client.start.call_count == 2
         finally:
             await db.pool.close()
 

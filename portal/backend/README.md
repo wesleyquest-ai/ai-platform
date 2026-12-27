@@ -11,8 +11,16 @@ PORTAL_REGISTRY_NAME="GitLab Registry"
 PORTAL_SERVICE_URLS='{"argocd":"https://argocd.example.test"}'
 ```
 
-Service keys are `prefect`, `openmetadata`, `mlflow`, `argocd`, `registry`, `postgresql`, and `minio`. These URLs are shown to browser users, so configuration must contain public-facing service addresses without credentials.
+Demo service keys are `prefect`, `openmetadata`, `mlflow`, `argocd`, `registry`, `postgresql`, and `minio`. These URLs are shown to browser users, so configuration must contain public-facing service addresses without credentials.
 
+
+## Applications and integrations
+
+Deploy the backend before the frontend. The live catalog uses `GET /api/v1/applications` for authenticated users and `GET /api/v1/integrations` for administrators. An owner can inspect their own binding with `?project=<project-id>`. Only the administrator receives external launch URLs. Keep target SSO and authorization enabled. The portal never forwards its service credentials to the browser.
+
+Use `PORTAL_SERVICE_URLS` in the environment overlay to supply approved HTTPS links for `airflow`, `grafana`, `argocd`, `mlflow`, `openmetadata` or `langfuse`. Omit user information, query strings and fragments. Grafana and Argo CD fall back to the configured namespace dashboard and Argo CD URL. Airflow can use the validated project connection. Adding a link neither provisions a service nor grants user access.
+
+Run **Check connection** on a project binding to read the first allowed development DAG. Configured means that configuration was detected. It does not guarantee service availability. Apply connection and secret changes through the existing GitOps workflow.
 
 ## Read projects from Kubernetes
 
@@ -226,7 +234,7 @@ Deploy the backend first. Startup applies `003_operations.sql` under the existin
 
 For the pipeline directory and project Activity, deploy all backend replicas before the frontend. Startup migration `016_pipeline_activity.sql` adds `pipeline_operations` and the `activity_feed` view. The existing management view remains available during rollout. Only portal submissions enter Activity. Scheduled runs and task logs remain in Airflow.
 
-The backend reserves a request ID per issuer, project, namespace UID and DAG before calling Airflow. Workers claim due rows using `SKIP LOCKED` and check run status without resubmitting. After 15 minutes without confirmation the operation reports a tracking failure. Check the original `portal__<request_id>` in Airflow before starting another run.
+The backend reserves a request ID per issuer, project, namespace UID and DAG before calling Airflow. Workers claim due rows using `SKIP LOCKED` and check run status without resubmitting. Only one portal submission per issuer, project, namespace UID and DAG can await completion. A manual retry after a lost response reuses the request ID. After 15 minutes without confirmation the operation reports Unconfirmed. New Activity clients request `distinguish_unknown=true` to separate this outcome from failures. Check the original `portal__<request_id>` in Airflow before starting another run.
 
 Deploy all backend replicas before the Activity UI. The existing startup lock protects migration `011_activity.sql`, which adds `workspace_operations` and a read-only `portal_activity` view over the three histories. Existing service and project records remain in place. Workspace history starts at rollout.
 

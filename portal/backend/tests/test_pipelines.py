@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.api.applications import router as applications_router
 from app.api.dependencies import Context
 from app.api.pipelines import router
 from app.auth import Principal
@@ -64,6 +65,13 @@ def portal(tmp_path, monkeypatch):
     ctx.auth.memberships = Mock(issuer="test")
     ctx.auth.memberships.pool.connection.return_value = nullcontext(conn)
     app = FastAPI()
+    ctx.settings.service_urls = {
+        "mlflow": "https://mlflow.example.test",
+        "langfuse": "https://bad.test/?token=x",
+    }
+    ctx.settings.grafana_namespace_dashboard = None
+    ctx.settings.argocd_url = None
+    app.include_router(applications_router(ctx))
     app.include_router(router(ctx))
     client = TestClient(app)
     calls = []
@@ -168,3 +176,40 @@ def test_projected_catalog_overrides_bootstrap_without_rotating_credentials(port
     catalog.write_text(json.dumps({"uid": "live", "dags": ["project-other-etl"]}))
     assert client.get(BASE).status_code == 503
     assert not calls and path.read_bytes() == credentials
+
+
+def test_application_catalog_and_integration_boundaries(portal):
+    client, user, calls, *_ = portal
+    check = f"/projects/{PROJECT}/integrations/airflow/check"
+    scope = "/integrations?project=" + PROJECT
+    apps = client.get("/applications")
+    (item,) = apps.json()["items"]
+    assert item["path"] == "/pipelines" and item["url"] is None and "password" not in apps.text
+    assert client.get("/integrations").status_code == 403
+    assert client.get(check).status_code == 403
+    assert client.get(scope).status_code == 403
+    user.roles[PROJECT] = "owner"
+    assert client.get(scope).json()["items"] == [item]
+    assert client.get(check).json() == dict(dag=DAG, paused=False)
+    assert all(req.method == "GET" or req.url.path == "/auth/token" for req in calls)
+    user.projects = []
+    assert client.get("/applications").json() == {"items": []}
+    user.admin = True
+    apps = client.get("/applications").json()["items"]
+    assert [app["id"] for app in apps] == ["airflow", "mlflow"]
+    assert apps[0]["url"] == "https://airflow-dev.example.test"
+    listing = client.get("/integrations")
+    assert listing.status_code == 200 and "token=x" not in listing.text
+
+
+def test_bounded_summary(portal):
+    client, user, calls, *_ = portal
+    path = "/pipelines/summary"
+    key = PROJECT + ":" + DAG
+    result = client.get(path, params={"item": [key, PROJECT + ":missing"]})
+    runs, missing = result.json()["items"]
+    assert runs["runs"][0]["state"] == "success" and missing is None
+    assert len([c for c in calls if c.url.path.endswith("/dagRuns")]) == 1
+    assert client.get(path, params={"item": [key] * 9}).status_code == 422
+    user.projects = []
+    assert client.get(path, params={"item": key}).status_code == 403

@@ -39,7 +39,7 @@ def router(ctx: Context):
             result = await rows.fetchone()
             if watch:
                 recent = await conn.execute(
-                    """SELECT id,project,kind,action,service,workspace,environment,
+                    """SELECT id,project,kind,action,service,workspace,environment,updated_at,phase,
                     CASE WHEN failure IS NULL THEN 'Succeeded' ELSE 'Failed' END AS status
                     FROM activity_feed WHERE updated_at>=now()-interval '1 hour'
                     AND (failure IS NOT NULL OR phase IN ('done','verified')) AND """
@@ -58,7 +58,8 @@ def router(ctx: Context):
         resource: Literal["project", "workspace", "deployment", "pipeline", "registry"] | None = None,
         service: str | None = Query(None, max_length=63),
         environment: Literal["dev", "prod"] | None = None,
-        status: Literal["Running", "Failed", "Succeeded"] | None = None,
+        status: Literal["Running", "Failed", "Succeeded", "Unconfirmed"] | None = None,
+        distinguish_unknown: bool = False,
         hours: Literal["24", "168", "720", "2160"] | None = None,
         page: int = Query(1, ge=1, le=100000),
         operation: UUID | None = None,
@@ -69,7 +70,8 @@ def router(ctx: Context):
                 """WITH visible AS (
                     SELECT id,username,project,resource,kind,action,service,environment,workspace,
                       actor=%(actor)s AS own,workspace_id,run_id,phase,started_at,updated_at,
-                      CASE WHEN failure IS NOT NULL THEN 'Failed'
+                      CASE WHEN %(distinct)s AND phase='unconfirmed' THEN 'Unconfirmed'
+                           WHEN failure IS NOT NULL THEN 'Failed'
                            WHEN phase IN ('done','verified') THEN 'Succeeded' ELSE 'Running' END AS status,
                       CASE WHEN resource='project' AND NOT %(admin)s AND failure IS NOT NULL
                            THEN 'Project operation failed. Contact a platform administrator.'
@@ -96,6 +98,7 @@ def router(ctx: Context):
                 SELECT count(*) AS total,count(*) FILTER (WHERE status='Running') AS running,
                     count(*) FILTER (WHERE status='Succeeded') AS succeeded,
                     count(*) FILTER (WHERE status='Failed') AS failed,
+                    count(*) FILTER (WHERE status='Unconfirmed') AS unconfirmed,
                     (SELECT json_agg(page ORDER BY started_at DESC,id) FROM page) AS items
                 FROM matches""",
                 dict(
@@ -105,6 +108,7 @@ def router(ctx: Context):
                     service=service,
                     environment=environment,
                     status=status,
+                    distinct=distinguish_unknown or status == "Unconfirmed",
                     hours=hours,
                     q=q.strip(),
                     operation=operation,
@@ -112,6 +116,8 @@ def router(ctx: Context):
                 ),
             )
             counts = await rows.fetchone()
+            if not distinguish_unknown and status != "Unconfirmed":
+                counts.pop("unconfirmed")
             items = counts.pop("items") or []
             configured = {
                 r["id"]: r for r in items[:15] if r["kind"] == "workspace" and r["action"] == "configure"

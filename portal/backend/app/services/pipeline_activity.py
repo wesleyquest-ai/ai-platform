@@ -12,6 +12,8 @@ logger = logging.getLogger(__name__)
 
 async def finish(db, oid, state, failure=None):
     phase = "failed" if failure else "done" if state == "success" else "running"
+    if state == "unknown":
+        phase = "unconfirmed"
     if state == "failed":
         phase, failure = "failed", "Pipeline failed. Inspect tasks in Pipelines."
     async with db.pool.connection() as conn:
@@ -27,15 +29,23 @@ async def submit(ctx, user, project, dag, request_id, cfg):
     db = ctx.auth.memberships
     run = "portal__" + str(request_id)
     async with db.pool.connection() as conn:
+        # Serialize reservations across replicas, releasing the lock before any network call.
+        scope = (db.issuer, project, cfg["uid"], dag)
+        await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", ("|".join(scope),))
         cur = await conn.execute(
             """INSERT INTO pipeline_operations
           (issuer,actor,username,project,namespace_uid,dag,run_id)
-          VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING id""",
-            (db.issuer, user.id, user.name, project, cfg["uid"], dag, run),
+          SELECT %s,%s,%s,%s,%s,%s,%s WHERE NOT EXISTS (
+            SELECT 1 FROM pipeline_operations
+            WHERE issuer=%s AND project=%s AND namespace_uid=%s AND dag=%s AND check_after IS NOT NULL
+          ) ON CONFLICT DO NOTHING RETURNING id""",
+            (db.issuer, user.id, user.name, project, cfg["uid"], dag, run, *scope),
         )
         row = await cur.fetchone()
     if not row:
-        raise HTTPException(409, "Run already submitted. Refresh the history.")
+        raise HTTPException(
+            409, "Run already submitted or awaiting confirmation. Check Activity before retrying."
+        )
 
     def start():
         with airflow.session(cfg, dag) as client:
@@ -79,7 +89,7 @@ async def tick(ctx):
             state = await asyncio.to_thread(observe, ctx, row)
         except HTTPException:
             if row["stale"]:
-                await finish(db, row["id"], None, "Run status unavailable. Check Airflow history.")
+                await finish(db, row["id"], "unknown", "Run status unavailable. Check Airflow history.")
         else:
             await finish(db, row["id"], state)
 
