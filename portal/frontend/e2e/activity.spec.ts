@@ -80,6 +80,8 @@ test("activity preserves the chosen operation, tab and list width", async ({ pag
   await page.getByRole("button", { name: /create project.*alpha/i }).press("ArrowDown")
   await expect(page).toHaveURL(/operation=2/)
   await expect(page.getByRole("tab", { name: "Details" })).toHaveAttribute("aria-selected", "true")
+  await page.reload()
+  await expect(page.getByRole("tab", { name: "Details" })).toHaveAttribute("aria-selected", "true")
   responses["/activity"] = { items: [items[2], ...items.slice(0, 2)] }
   await refresh(page).click()
   await expect(page.getByRole("button", { name: /create project.*gamma/i })).toBeVisible()

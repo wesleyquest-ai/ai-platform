@@ -1,4 +1,4 @@
-import { SplitView, SummaryItem } from "@/components/common/split-view"
+import {ResourcePage,useResourceNavigation} from "@/components/common/resource-page"
 import { nodeRemaining } from "./pool"
 import { useSearchParams } from "react-router"
 import { useUrlFilter } from "@/hooks/use-url-filter"
@@ -17,7 +17,7 @@ function pressure(value?: boolean | null) {
 }
 
 export function Nodes({ nodes }: { nodes: InfrastructureNode[] }) {
-  const [selected,select] = useUrlFilter("node")
+  const {id:selected,open:select,close}=useResourceNavigation("node",[])
   const [search,setSearch] = useUrlFilter("q")
   const [sort,setSort] = useUrlFilter("sort","attention")
   const [,reset] = useSearchParams()
@@ -28,9 +28,12 @@ export function Nodes({ nodes }: { nodes: InfrastructureNode[] }) {
     }
     return (sort==="attention" ? issue(b)-issue(a) : 0) || a.name.localeCompare(b.name)
   })
-  const current = visible.find(node=>node.name===selected)
-  return <Card className={current ? "min-w-0 gap-0 border-0 bg-transparent py-0 shadow-none" : "min-w-0 gap-0 divide-y py-0 shadow-none"}>
-    <div className={current ? "pb-4" : "p-5"}>
+  const current=nodes.find(node=>node.name===selected)
+  if(selected)return <ResourcePage name="Node" back="Nodes" close={close}>
+   {current?<NodeDetail node={current}/>:<p role="alert">Node unavailable.</p>}
+  </ResourcePage>
+  return <Card className="min-w-0 gap-0 divide-y py-0 shadow-none">
+    <div className="p-5">
       <h2 className="font-semibold">Nodes</h2>
       <p className="mt-1 text-sm text-muted-foreground">{nodes.length
         ? `${nodes.filter(node => node.ready).length} of ${nodes.length} ready · Requests / allocatable · Estimated remaining`
@@ -44,18 +47,12 @@ export function Nodes({ nodes }: { nodes: InfrastructureNode[] }) {
       </div>
     </div>
     {!visible.length && search && <p role="status" className="p-5 text-sm">No matching nodes.</p>}
-    <SplitView name="Node" selected={current?.name} close={()=>select("")}
-      detail={current && <NodeDetail key={current.name} node={current}/>}
-      summary={visible.map(node=><SummaryItem key={node.name} label={node.name} selected={node===current} choose={()=>select(node.name)}>
-        <NodeLabel node={node}/>
-        <span className="block text-xs text-muted-foreground">Remaining · {metrics.map(m=>remaining(node,m)).join(" · ")}</span>
-      </SummaryItem>)}>
       <div className="divide-y">{visible.map(node=>
-        <button key={node.name} onClick={()=>select(node.name)} className="focus-ring grid w-full items-center gap-4 p-5 text-left hover:bg-muted/40 @3xl/main:grid-cols-3">
+        <button key={node.name} data-resource-key={node.name} onClick={()=>select(node.name)} className="focus-ring grid w-full items-center gap-4 p-5 text-left hover:bg-muted/40 @3xl/main:grid-cols-3">
           <NodeLabel node={node}/>
           <NodeMeters node={node}/>
         </button>)}</div>
-    </SplitView>
+
   </Card>
 }
 
@@ -82,8 +79,8 @@ function NodeMeters({node}:{node:InfrastructureNode}) {
 
 function NodeDetail({node}:{node:InfrastructureNode}) {
   return <>
-    <div className="border-b pb-4 pr-20"><NodeLabel node={node}/></div>
-      <div className="min-h-0 space-y-4 overflow-y-auto py-4">
+    <div className="border-b pb-4"><NodeLabel node={node}/></div>
+      <div className="space-y-4 py-4">
         <NodeMeters node={node}/>
         <div className="grid gap-3 @3xl:grid-cols-2">
           {metrics.map(metric => {

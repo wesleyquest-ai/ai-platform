@@ -1,3 +1,6 @@
+import { RegistryImages } from "./registry-images"
+import {ResourcePage,useResourceNavigation} from "@/components/common/resource-page"
+import {useDraftGuard} from "@/components/common/unsaved-changes"
 import {activityKey} from "@/components/operations/api"
 import { useDashboardQuery, validationRefreshMs } from "@/lib/dashboard-query"
 import { useState, type FormEvent } from "react"
@@ -20,6 +23,7 @@ const hint = "text-sm text-muted-foreground"
 
 function RegistryForm({config, name, close}:{config:Config; name:string; close:(message?:string)=>void}) {
   const client = useQueryClient()
+  const guard=useDraftGuard()
   const profile = config.profiles[name]
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState("")
@@ -39,6 +43,7 @@ function RegistryForm({config, name, close}:{config:Config; name:string; close:(
         const {digest} = await response.json()
         setResult("Manifest verified · "+digest)
       } else {
+        guard.finish()
         form.reset()
         void client.invalidateQueries({queryKey:activityKey})
       await client.invalidateQueries({queryKey:catalog.queryKey})
@@ -50,7 +55,8 @@ function RegistryForm({config, name, close}:{config:Config; name:string; close:(
   }
   return <Card className="p-5">
     <CardTitle>{name ? "Edit "+name : "New registry"}</CardTitle>
-    <form onSubmit={submit} autoComplete="off" onChange={()=>setResult("")}>
+    {guard.prompt}
+    <form onSubmit={submit} autoComplete="off" onChange={()=>{guard.edit();setResult("")}}>
       <fieldset disabled={busy} className="grid gap-4 md:grid-cols-2">
         <label className={labelStyle}>Registry ID<Input name="name" defaultValue={name} readOnly={!!name} required pattern="[a-z][a-z0-9\-]{0,39}" placeholder="team-images"/></label>
         <label className={labelStyle}>Registry host<Input name="host" defaultValue={profile?.host} required placeholder="registry.example.org"/></label>
@@ -68,7 +74,7 @@ function RegistryForm({config, name, close}:{config:Config; name:string; close:(
         <div className="flex flex-wrap gap-2 md:col-span-2">
           <Button type="submit" variant="outline" value="test">Test connection</Button>
           <Button type="submit" value="save">{busy?"Checking…":"Verify and save"}</Button>
-          <Button type="button" variant="ghost" onClick={()=>close()}>Cancel</Button>
+          <Button type="button" variant="ghost" onClick={()=>guard.request(()=>close())}>Cancel</Button>
         </div>
       </fieldset>
     </form>
@@ -80,6 +86,18 @@ export function Registries() {
   const [edit,setEdit] = useState<{name:string;config:Config}>()
   const [message,setMessage] = useState("")
   const config = query.data
+  const nav=useResourceNavigation("registry",[],!!config)
+  if(nav.id){
+    const profile=config && Object.hasOwn(config.profiles,nav.id)?config.profiles[nav.id]:undefined
+    return <ResourcePage name="Registry" back="Registries" close={nav.close}>
+     {query.error?<p role="alert">{query.error.message}</p>:profile?<div className="min-w-0 space-y-4">
+       <h2 className="break-all text-lg font-semibold">{nav.id}</h2>
+       <p className="break-all font-mono text-sm">{profile.host}/{profile.path}</p>
+       <p className={hint}>Verified on save · {new Date(profile.verified).toLocaleString()}</p>
+       <RegistryImages key={nav.id} name={nav.id}/>
+     </div>:<p role="status">{config?"Registry unavailable.":"Loading…"}</p>}
+    </ResourcePage>
+  }
   function open(name:string) {
     if(config) setEdit({name,config})
     setMessage("")
@@ -94,9 +112,9 @@ export function Registries() {
       <CardTitle>No Portal registries yet</CardTitle>
       <CardDescription>Existing file-based rules and manual credentials remain active.</CardDescription>
     </Card>}
-    {config && Object.entries(config.profiles).map(([name,p])=><Card key={name} className="flex flex-row flex-wrap items-center justify-between gap-4 p-5">
+    {config && !edit && Object.entries(config.profiles).map(([name,p])=><Card key={name} className="flex flex-row flex-wrap items-center justify-between gap-4 p-5">
       <div className="min-w-0 space-y-1">
-        <CardTitle>{name}{config.default===name?" · Default":""}</CardTitle>
+        <CardTitle><button className="focus-ring hover:underline" data-resource-key={name} disabled={!!edit} onClick={()=>nav.open(name)}>{name}</button>{config.default===name?" · Default":""}</CardTitle>
         <p className="break-all font-mono text-sm">{p.host}/{p.path}</p>
         <CardDescription>Verified on save · {new Date(p.verified).toLocaleString()}</CardDescription>
       </div>

@@ -1,9 +1,10 @@
+import {useSearchParams} from "react-router"
 import {ChangeGuidance} from "./change-guidance"
 import {activityKey} from "@/components/operations/api"
 import { operationStatus,operationLabels } from "./labels"
 import { postApi } from "@/lib/api"
 import { useDashboardQuery } from "@/lib/dashboard-query"
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, type ReactNode } from "react"
 import { Clock3 } from "lucide-react"
 import { Logs } from "./operation-logs"
 import { Steps } from "./operation-timeline"
@@ -19,7 +20,14 @@ import {SettingChanges} from "./setting-changes"
 type Props = {summary: Operation; admin:boolean; now:number; actions:ReactNode}
 
 export function OperationPanel(props:Props) {
-  const [tab, setTab] = useState("overview")
+  const [params,set]=useSearchParams()
+  const tab=params.get("tab")??"overview"
+  function setTab(value:string){
+    const next=new URLSearchParams(params)
+    if(value==="overview")next.delete("tab")
+    else next.set("tab",value)
+    set(next,{replace:true})
+  }
   return <OperationContent key={props.summary.id} {...props} tab={tab} onTabChange={setTab}/>
 }
 

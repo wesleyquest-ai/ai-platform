@@ -95,6 +95,7 @@ test("uncertain submissions block repeats and Auto controls running task polling
     await route.fulfill({ status: 503, json: { detail: "Lost response" } })
   })
   await page.goto(path)
+  await page.getByRole("button",{name:"train dev details"}).click()
   const run = page.getByRole("button", { name: "Run", exact: true })
   await run.click()
   await expect(page.getByText(/Submission unconfirmed/)).toBeVisible()

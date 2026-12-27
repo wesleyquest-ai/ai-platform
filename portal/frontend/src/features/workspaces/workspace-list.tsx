@@ -1,4 +1,5 @@
-import { WorkspaceSplit } from "./workspace-split"
+import {useResourceNavigation} from "@/components/common/resource-page"
+import { WorkspacePage, useWorkspaceSelection } from "./workspace-detail"
 import { useDraftGuard } from "@/components/common/unsaved-changes"
 import { useWorkspaceChange } from "./use-workspace-change"
 import { WorkspaceRows } from "./workspace-rows"
@@ -33,19 +34,14 @@ export function Workspaces({
   const query = useDashboardQuery({ ...workspaceQuery(project), enabled: !inventory })
   const data = inventory ?? query.data
   const usage = useStorageUsage(project, resources && !!data?.items.length)
-  const [params, setParams] = useSearchParams()
+  const [params] = useSearchParams()
+  const formNav=useResourceNavigation("create",["copy","edit"],false)
   const creating =
     !compact && params.get("create") === "workspace" && (!inventory || params.get("project") === project)
   function setCreating(value: boolean) {
-    const next = new URLSearchParams(params)
-    next.delete("copy")
-    next.delete("edit")
     change.reset()
-    if (value) {
-      next.set("create", "workspace")
-      if (inventory) next.set("project", project)
-    } else next.delete("create")
-    setParams(next, { replace: true })
+    if(value)formNav.open("workspace",inventory?{project}:{})
+    else formNav.close()
   }
   const editing = creating && params.has("edit")
   const sourceId = creating ? (params.get("edit") ?? params.get("copy")) : null
@@ -125,7 +121,7 @@ export function Workspaces({
           Home usage unavailable.
         </p>
       )}
-      {!!data?.items.length && (
+      {!creating && !!data?.items.length && (
         <WorkspaceRows
           project={project}
           items={data.items}
@@ -140,15 +136,12 @@ export function Workspaces({
       )}
     </Card>
   )
-  if (inventory || compact || creating) return list
-  return (
-    <WorkspaceSplit
-      resources={resources}
-      entries={(data?.items ?? []).map((workspace) => ({ project, workspace }))}
-    >
-      {list}
-    </WorkspaceSplit>
-  )
+  const nav=useWorkspaceSelection(!inventory&&!compact&&!!data)
+  if (!inventory&&!compact&&!creating&&nav.id&& !query.isPending) {
+    const workspace=data?.items.find(w=>w.id===nav.id)
+    return <WorkspacePage key={nav.id} available={query.isSuccess&&!query.isFetching} entry={workspace?{workspace,project}:undefined} close={nav.close}><QueryFeedback query={query}/></WorkspacePage>
+  }
+  return list
 }
 
 function Creation({

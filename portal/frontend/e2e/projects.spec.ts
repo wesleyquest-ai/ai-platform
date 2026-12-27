@@ -219,7 +219,9 @@ test("infrastructure details follow the selected node and namespace", async ({ p
   }
   await page.goto("/infrastructure/nodes")
   await page.getByRole("button", { name: /worker-a/ }).click()
-  await page.getByRole("button", { name: "worker-b" }).click()
+  await expect(page.getByRole("region", { name: "Node details" })).toContainText("worker-a")
+  await page.getByRole("button",{name:"Back to Nodes"}).click()
+  await page.getByRole("button", { name: /worker-b/ }).click()
   await expect(page.getByRole("region", { name: "Node details" })).toContainText("worker-b")
   await page.keyboard.press("Escape")
   await expect(page.getByRole("region", { name: "Node details" })).toBeHidden()

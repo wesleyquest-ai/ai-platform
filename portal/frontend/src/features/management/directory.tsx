@@ -24,7 +24,8 @@ export function Directory() {
   const project = params.get("project") ?? ""
   const role = groups && params.get("role") === "owner" ? "" : (params.get("role") ?? "")
   const term = useSearchTerm(q)
-  const [expanded, expand] = useState<string>()
+  const expanded = params.get("expanded")
+  const expand = (id?: string) => update("expanded", id ?? "")
   const unassigned = !groups && role === "unassigned"
   const query = useDashboardQuery(
     directoryQuery(
@@ -84,7 +85,6 @@ export function Directory() {
               variant={groups === !!i ? "outline" : "ghost"}
               aria-pressed={groups === !!i}
               onClick={() => {
-                expand(undefined)
                 reset(i ? { view: "groups" } : {})
               }}
             >
@@ -126,6 +126,7 @@ export function Directory() {
                 const next = new URLSearchParams(params)
                 next.delete("project")
                 next.delete("page")
+                next.delete("expanded")
                 next.set("role", v)
                 reset(Object.fromEntries(next))
               } else update("role", v)

@@ -1,3 +1,4 @@
+import { useLocation, useSearchParams } from "react-router"
 import { useRecentResource } from "@/hooks/use-recent-resource"
 import { WorkloadActions } from "@/components/common/workload-actions"
 import { useDraftGuard } from "@/components/common/unsaved-changes"
@@ -33,7 +34,7 @@ import {
 } from "./api"
 
 const date = (value?: string | null) => (value ? new Date(value).toLocaleString() : "—")
-const content = "space-y-3 overflow-y-auto py-4 text-sm [overflow-wrap:anywhere]"
+const content = "space-y-3 py-4 text-sm [overflow-wrap:anywhere]"
 
 function ServiceAccess({ row }: { row: Detail }) {
   const endpoint = row.access
@@ -97,11 +98,20 @@ function ServiceAccess({ row }: { row: Detail }) {
   )
 }
 
-export function DeploymentDetail({ release, initialTab }: { release: Release; initialTab: string | null }) {
+export function DeploymentDetail({ release }: { release: Release }) {
   const guard = useDraftGuard()
-  const [tab, setTab] = useState(
-    initialTab === "logs" ? "Logs" : initialTab === "events" ? "Events" : "Overview",
-  )
+  const [search, setSearch] = useSearchParams()
+  const location = useLocation()
+  const tab =
+    ["Logs", "Events", "Metrics", "History", "Resources", "Access", "Details", "Settings", "Deploy"].find(
+      (t) => t.toLowerCase() === search.get("tab"),
+    ) ?? "Overview"
+  function setTab(value: string) {
+    const next = new URLSearchParams(search)
+    if (value === "Overview") next.delete("tab")
+    else next.set("tab", value.toLowerCase())
+    setSearch(next, { replace: true, state: location.state })
+  }
   const [logPod, setLogPod] = useState<string>()
   const user = useQuery(sessionQuery).data?.user
   useRecentResource("deployment", release.application)
@@ -128,9 +138,9 @@ export function DeploymentDetail({ release, initialTab }: { release: Release; in
     (tab === "Settings" && !manage) || (["Deploy", "Logs"].includes(tab) && !permitted) ? "Overview" : tab
   const image = (row ?? release).images[0]
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden text-sm">
+    <div className="flex min-h-0 flex-1 flex-col gap-2 text-sm">
       {guard.prompt}
-      <h2 className="flex flex-wrap items-center gap-2 break-all pr-20 text-lg font-semibold">
+      <h2 className="flex flex-wrap items-center gap-2 break-all text-lg font-semibold">
         {release.service} <EnvironmentBadge environment={release.environment} full />
       </h2>
       <p className="break-all text-muted-foreground">

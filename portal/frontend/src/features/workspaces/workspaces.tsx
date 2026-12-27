@@ -1,5 +1,5 @@
 import {pageNumber} from "@/lib/list"
-import { WorkspaceSplit } from "./workspace-split"
+import { WorkspacePage, useWorkspaceSelection } from "./workspace-detail"
 import { StatusFilters } from "@/components/common/status-filters"
 import { Button } from "@/components/ui/button"
 import { usePreference,useVisibility } from "@/hooks/use-preference"
@@ -71,8 +71,17 @@ function PersonalWorkspaces() {
     if(state)current.set("state",state)
     setParams(filterParams(current, key, value, [...reset,"workspace","workspaceProject"]), {replace:true})
   }
+  const nav=useWorkspaceSelection(!!query.data)
   if (!query.data) return <QueryFeedback query={query} />
   const entries=Object.entries(query.data.projects)
+  if(nav.id&&!params.has("create")){
+    const matches=entries.flatMap(([project,inv])=>!nav.scope||nav.scope===project?(inv?.items??[]).filter(w=>w.id===nav.id).map(workspace=>({project,workspace})):[])
+    return <WorkspacePage key={nav.id} available={query.isSuccess&&!query.isFetching&&!!nav.scope&&!!query.data.projects[nav.scope]} entry={matches.length===1?matches[0]:undefined} close={nav.close}><div className="flex justify-end"><Refresh compact updated={query.dataUpdatedAt}/></div><QueryFeedback query={query}/></WorkspacePage>
+  }
+  if(params.get("create")==="workspace" && project){
+    const inventory=query.data.projects[project]
+    if(inventory)return <ProjectWorkspaces key={project} project={project} inventory={inventory} resources={resources} gpu={gpu} requested={requested}/>
+  }
   const filtered = !!state || !!search.trim()
   const scoped = entries.filter(([id]) => !project || id === project).map(([id, inv]) => {
     const items = inv?.items.filter(w => w.name.toLowerCase().includes(search.trim().toLowerCase()))
@@ -126,15 +135,13 @@ function PersonalWorkspaces() {
         {page} / {pages}
         <Button size="sm" variant="outline" disabled={page===pages} onClick={()=>filter("page",String(page+1))}>Next</Button>
       </nav>}
-      <WorkspaceSplit resources={resources} entries={pageRows.flatMap(([project,inv])=>
-        (inv?.items ?? []).map(workspace=>({project,workspace})))}>
         <div className="grid min-w-0 gap-4">
       {pageRows.map(([key,inv])=>{
         if(!inv)return <p key={key} role="alert">{key} · Workspaces unavailable</p>
         return <ProjectWorkspaces key={key} resources={resources} project={key} inventory={inv} gpu={gpu} requested={requested}/>
       })}
         </div>
-      </WorkspaceSplit>
+
     </>}
   </>
 }

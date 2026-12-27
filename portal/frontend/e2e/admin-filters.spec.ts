@@ -42,6 +42,8 @@ test("directory separates roles, reviews group edits and opens an exact actor au
   await page.goto("/directory")
   await page.getByRole("button", { name: "Alex", exact: true }).click()
   await expect(page.getByText("Group · research · viewer")).toBeVisible()
+  await page.reload()
+  await expect(page.getByText("Group · research · viewer")).toBeVisible()
   await page.getByRole("button", { name: "Groups", exact: true }).click()
   await page.getByRole("button", { name: "Edit research" }).click()
   await expect(page.getByText(/1 retain access/)).toBeVisible()
@@ -58,6 +60,8 @@ test("directory separates roles, reviews group edits and opens an exact actor au
   await expect(page).toHaveURL(/actor=id-1&days=7/)
   await page.reload()
   await page.getByText("Pause pipeline").click()
+  await expect(page).toHaveURL(/expanded=p-1/)
+  await page.reload()
   await expect(page.getByRole("link", { name: /View activity/ })).toHaveAttribute(
     "href",
     "/activity?operation=op-1",

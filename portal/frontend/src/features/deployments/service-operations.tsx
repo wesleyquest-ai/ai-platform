@@ -8,10 +8,10 @@ import { type Release, deploymentKey } from "./api"
 export function useServiceProgress() {
   const navigate = useNavigate()
   const client = useQueryClient()
-  return (result: { operation_id: string }) => {
+  return (result: { operation_id: string }, stay=false) => {
     void client.invalidateQueries({ queryKey: activityKey })
     void client.invalidateQueries({ queryKey: deploymentKey })
-    if (!result.operation_id) return
+    if (stay||!result.operation_id) return
     void navigate("/activity?" + new URLSearchParams({ resource: "deployment", operation: result.operation_id }), {
       replace: true,
     })
@@ -25,9 +25,11 @@ export function releasePath(row: Release) {
 // Finish local drafts before navigating. Never replay a write after a network failure.
 export function useServiceChange<T extends { operation_id: string }>({
   mutationFn,
+  stay=false,
   onSuccess,
   row,
 }: {
+  stay?:boolean
   mutationFn: () => Promise<T>
   onSuccess: () => void
   row?: Release
@@ -40,7 +42,7 @@ export function useServiceChange<T extends { operation_id: string }>({
     onSuccess: (result) => {
       onSuccess()
       if (row) void client.invalidateQueries({ queryKey: [releasePath(row)] })
-      progress(result)
+      progress(result,stay)
     },
   })
 }

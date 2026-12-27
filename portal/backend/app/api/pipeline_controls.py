@@ -47,6 +47,16 @@ def remove(files, project, env, uid, dag):
     filename = dag + ".py"
     name = dag.removeprefix(project + "-")
     prod = env == "prod"
+    if not prod:
+        catalog = json.loads(files.get(release.DEV) or "{}")
+        entry = catalog.get(project, {}).get(name)
+        if entry is not None:
+            require(
+                entry.get("source") == "airflow-dags" and entry.get("revision"),
+                "Only versioned project pipelines can be deleted. Platform checks are managed in GitOps.",
+            )
+    for path in paths(env, dag):
+        require(files.get(path), f"Cannot delete pipeline. Missing or empty GitOps file: {path}")
     if prod:
         bundle, params, users = yaml.safe_load_all(files[release.LIVE])
         data = bundle["data"]
@@ -54,7 +64,6 @@ def remove(files, project, env, uid, dag):
         accounts = json.loads(users["data"]["accounts.json"])
         code = data.pop(filename, None)
     else:
-        catalog = json.loads(files[release.DEV])
         accounts = json.loads(files[ACCOUNTS])
         params, hook = yaml.safe_load_all(files[ACCESS])
         code = files[DEV + filename]
@@ -182,9 +191,6 @@ def register(api, ctx, access):
             ) as writer,
         ):
             head, files = await writer.read(paths(env, dag))
-            require(
-                all(files.get(p) for p in paths(env, dag)), "Check GitOps catalogs and removal support."
-            )
             target, revision, updates = remove(files, project, env, cfg["uid"], dag)
             review.update(head=head, target=target, revision=revision)
             if not body:

@@ -130,6 +130,20 @@ def test_remove_production_keeps_development_and_revokes_last_dag():
         controls.remove(files, PROJECT, "prod", "old", DAG)
 
 
+def test_platform_check_is_not_a_missing_published_dag():
+    from app.api import pipeline_controls as c
+
+    files = initial()
+    files[CODE] = None
+    with pytest.raises(HTTPException) as missing:
+        c.remove(files, PROJECT, "dev", "dev", DAG)
+    assert missing.value.status_code == 409 and CODE in missing.value.detail
+    files[r.DEV] = json.dumps({PROJECT: {"check": {"image": "check"}}})
+    with pytest.raises(HTTPException) as platform:
+        c.remove(files, PROJECT, "dev", "dev", DAG)
+    assert platform.value.status_code == 409 and "Platform checks" in platform.value.detail
+
+
 def test_remove_development_requires_matching_paused_idle_version(monkeypatch):
     from app.api import pipeline_controls as c
 

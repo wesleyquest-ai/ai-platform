@@ -29,6 +29,8 @@ test("developer inspects tasks, reads logs and follows a manual submission", asy
   })
   await page.goto("/projects/alpha")
   await page.getByRole("tab", { name: "Pipelines" }).click()
+  await expect(page.getByRole("region",{name:"Pipeline details"})).toHaveCount(0)
+  await page.getByRole("button",{name:"alpha-check dev details"}).click()
   await page.getByRole("button", { name: "Logs for write" }).click()
   await expect(page.getByText("PROJECT_WRITE_OK")).toBeVisible()
   await page.getByRole("button", { name: "Run", exact: true }).click()
@@ -45,7 +47,7 @@ test("viewer sees task state without execution or log controls", async ({ page }
   responses[base] = { dags: ["alpha-check"], can_run: false }
   responses[runs] = { runs: [run], paused: false, more: false }
   responses[runs + "/" + encodeURIComponent(run.id) + "/tasks"] = { tasks: [task] }
-  await page.goto(base)
+  await page.goto(base+"?dag=alpha-check")
   await expect(page.getByText("1 / 1 succeeded")).toBeVisible()
   await expect(page.getByRole("button", { name: /^(Run|Logs for write)$/ })).toHaveCount(0)
 })
@@ -85,11 +87,11 @@ test("DEV and PROD for the same DAG share a row but keep history, graph and priv
   await panel.getByRole("button", { name: "Task flow" }).click()
   await expect(panel.getByText("prepare")).toBeVisible()
   expect(calls[devPath]).toBeUndefined()
-  await page.getByRole("button", { name: "alpha train dev" }).click()
+  await page.getByRole("button", { name: "DEV",exact:true }).click()
   await expect(panel.getByText("devrun")).toBeVisible()
   await expect(panel.getByRole("button", { name: "Logs for write" })).toBeVisible()
   await expect(panel.getByText("prodrun")).toHaveCount(0)
-  await page.getByRole("button", { name: "Close pipeline" }).click()
+  await page.getByRole("button", { name: "Back to Pipelines" }).click()
   await page.setViewportSize({ width: 360, height: 740 })
   await page.getByRole("combobox", { name: "Environment" }).click()
   await page.getByRole("option", { name: "Production" }).click()
@@ -114,10 +116,7 @@ test("global directory keeps a production-only DAG on production and confirms be
     await route.fulfill({ json: run })
   })
   await page.goto("/pipelines")
-  await expect(page.getByRole("link", { name: "serve" })).toHaveAttribute(
-    "href",
-    base + "?dag=serve&env=prod",
-  )
+  await expect(page.getByRole("button",{name:"serve",exact:true})).toBeVisible()
   await page.getByRole("button", { name: "serve prod details" }).click()
   await page.getByRole("button", { name: "Run", exact: true }).click()
   expect(count).toBe(0)
@@ -222,7 +221,7 @@ test("Airflow history waits for discovery without submitting a run", async ({ pa
     if (++checks === 1) await route.fulfill({ status: 424, json: { detail: "Waiting for Airflow" } })
     else await route.fulfill({ json: { runs: [], paused: false, more: false } })
   })
-  await page.goto(base)
+  await page.goto(base+"?dag=alpha-check")
   await expect(page.getByText(/Preparing pipeline/)).toBeVisible()
   await expect(page.getByRole("button", { name: "Run", exact: true })).toHaveCount(0)
   await expect(page.getByText("Run history")).toBeVisible({ timeout: 12000 })
@@ -337,7 +336,7 @@ test("a branching DAG draws each dependency and failed task logs stay opt-in", a
   }
   r[runs + "/bad/logs"] = { text: "TEST_LOG" }
   await page.setViewportSize({ width: 360, height: 740 })
-  await page.goto(base)
+  await page.goto(base+"?dag=alpha-check")
   await page.getByRole("button", { name: "Task flow" }).click()
   const graph = page.getByRole("region", { name: "DAG dependencies" })
   await expect(graph.locator("path[marker-end]")).toHaveCount(4)
@@ -352,14 +351,14 @@ test("pipeline controls protect the selected environment and require the exact n
  const {responses:r}=await mockPortal(page)
  r["/projects/alpha"]=alpha
  r[base]={dags:["alpha-check"],can_run:true}
- r[runs]={runs:[],paused:false,more:false}
+ r[runs]={runs:[],stamp:"a".repeat(64),paused:false,more:false}
  const changes:string[]=[]
  await page.route("**/api/v1/projects/alpha/pipeline-controls/dev/alpha-check/*",async route=>{
    const action=route.request().url().split("/").pop()!
    if(route.request().method()==="GET")return route.fulfill({json:{uid:"current",head:"head",target:"version"}})
    expect(route.request().postDataJSON()).toEqual({confirmation:"alpha-check",uid:"current",head:"head",target:"version"})
    changes.push(action)
-   r[runs]={runs:[],paused:true,more:false}
+   r[runs]={runs:[],stamp:"a".repeat(64),paused:true,more:false}
    await route.fulfill({json:{operation:"id"}})
  })
  await page.goto(base+"?dag=alpha-check")
@@ -377,4 +376,20 @@ test("pipeline controls protect the selected environment and require the exact n
  await button.click()
  await expect(page.getByText(/Removal submitted/)).toBeVisible()
  expect(changes).toEqual(["pause","delete"])
+ r[base]={dags:[],connected:true,can_run:true}
+ await page.getByRole("button",{name:"Refresh",exact:true}).click()
+ await expect(page).toHaveURL(base)
+ await expect(page.getByRole("region",{name:"Pipeline details"})).toHaveCount(0)
+})
+
+test("unversioned platform checks cannot be removed even when paused", async ({ page }) => {
+  const { responses, calls } = await mockPortal(page)
+  responses["/projects/alpha"] = alpha
+  responses[base] = { dags: ["alpha-check"], can_run: true }
+  responses[runs] = { runs: [], paused: true, more: false, stamp: null }
+  await page.goto(base + "?dag=alpha-check")
+  await page.getByRole("button", { name: "More", exact: true }).click()
+  await expect(page.getByRole("menuitem", { name: /Delete unavailable/ })).toHaveAttribute("aria-disabled", "true")
+  await expect(page.getByRole("menuitem", { name: "Resume schedule" })).toBeEnabled()
+  expect(calls["/projects/alpha/pipeline-controls/dev/alpha-check/delete"]).toBeUndefined()
 })

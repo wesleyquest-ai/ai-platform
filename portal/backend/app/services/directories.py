@@ -55,7 +55,7 @@ def deployment_page(rows, page, env, q, status, sort, pins, release, scope):
     needle = q.strip().casefold()
     pinned = set(pins)
     groups = []
-    selected = None
+    selected = counterpart = None
 
     def key(row):
         return row["project"] + "/" + row["service"]
@@ -66,6 +66,7 @@ def deployment_page(rows, page, env, q, status, sort, pins, release, scope):
         for row in group:
             if row["application"] == release:
                 selected = row
+                counterpart = next((r for r in group if r["environment"] != row["environment"]), None)
             if (scope and row["project"] != scope) or (env and row["environment"] != env):
                 continue
             history = row.get("history", [])
@@ -109,4 +110,5 @@ def deployment_page(rows, page, env, q, status, sort, pins, release, scope):
         total=len(groups),
         page=page,
         selected=selected,
+        counterpart=counterpart,
     )

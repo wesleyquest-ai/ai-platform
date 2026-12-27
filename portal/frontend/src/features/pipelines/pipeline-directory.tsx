@@ -4,7 +4,7 @@ import {
   Comparison,
   environmentFilter,
 } from "@/components/common/environment-table"
-import {useProjectEnvironment} from "../projects/environment"
+import { useProjectEnvironment } from "../projects/environment"
 import { Link, useSearchParams } from "react-router"
 import { SnapshotView } from "./pipeline-summary"
 import { StatusFilters } from "@/components/common/status-filters"
@@ -17,7 +17,7 @@ import { EnvironmentFilters } from "@/components/common/environment-filters"
 import { PageHeading } from "@/components/common/page-heading"
 import { QueryFeedback, EmptyState } from "@/components/common/feedback"
 import { Refresh } from "@/components/common/refresh"
-import { SplitView, SummaryItem } from "@/components/common/split-view"
+import { ResourcePage, useResourceNavigation } from "@/components/common/resource-page"
 import { EnvironmentBadge } from "@/components/common/environment-badge"
 import { TableRow, TableCell } from "@/components/ui/table"
 import { PipelineDetail, useCatalog } from "./pipelines"
@@ -25,7 +25,7 @@ import { envs, usePipelineHealth, pipelineLink, type PipelineItem } from "./pipe
 
 export default function PipelineDirectory({ project }: { project?: string }) {
   const [params, set] = useSearchParams()
-  const {remember}=useProjectEnvironment()
+  const { remember } = useProjectEnvironment()
   const env = environmentFilter(params)
   const scope = project ?? params.get("project") ?? ""
   const status = ["Failed", "Running", "Paused", "Unavailable"].find((s) => params.get("status") === s) ?? ""
@@ -34,9 +34,10 @@ export default function PipelineDirectory({ project }: { project?: string }) {
   filters.set("sort", sort)
   filters.set("status", status)
   filters.set("page", String(pageNumber(params.get("page"))))
-  const directory = usePipelineHealth(scope, env, !project, "list", filters)
-  const dev = useCatalog(env === "prod" ? undefined : project, "dev"),
-    prod = useCatalog(env === "dev" ? undefined : project, "prod")
+  const requested = params.get("dag")
+  const directory = usePipelineHealth(scope, requested ? "" : env, !project, "list", filters)
+  const dev = useCatalog(!requested && env === "prod" ? undefined : project, "dev"),
+    prod = useCatalog(!requested && env === "dev" ? undefined : project, "prod")
   const catalogs = { dev, prod }
   const items: PipelineItem[] = project
     ? envs.flatMap((environment) =>
@@ -63,50 +64,58 @@ export default function PipelineDirectory({ project }: { project?: string }) {
   const loading = project
     ? columns.some((e) => catalogs[e].isPending && !catalogs[e].isFetched)
     : directory.isPending
-  const target = env || params.get("target")
+  const target = params.get("target") || env
   const selectedEnv = target === "prod" ? "prod" : "dev"
-  const requested = params.get("dag")
   const selectedProject = project ?? params.get("source") ?? scope
-  const selected =
-    requested && selectedProject
-      ? items
-          .concat(result?.selected ?? [])
-          .find(
-            (i) =>
-              i.project === selectedProject &&
-              i.dag === requested &&
-              (i.environment ?? "dev") === selectedEnv,
-          )
-      : undefined
-  const single =
-    project &&
-    !loading &&
-    !requested &&
-    !q &&
-    !env &&
-    !status &&
-    items.length === 1 &&
-    rows.length === 1 &&
-    !params.has("list")
-      ? items[0]
-      : undefined
-  const detail = selected ?? single
-  const reset = ["dag", "source", "target", "run", "list", "review"]
+  const reset = ["source", "target", "run", "list", "review"]
+  const nav = useResourceNavigation("dag", reset, !loading)
   function change(key: string, value: string) {
-    if(key==="env") remember(project,value)
-    const next = filterParams(params, key, value, [...reset, ...(key === "page" ? [] : ["page"])])
-    next.set("list", "1")
+    if (key === "env") remember(project, value)
+    const next = filterParams(params, key, value, ["dag", ...reset, ...(key === "page" ? [] : ["page"])])
     set(next, { replace: true })
   }
-  function select(item?: PipelineItem) {
-    const next = new URLSearchParams(params)
-    reset.forEach((key) => next.delete(key))
-    if (item) {
-      next.set("dag", item.dag)
-      next.set("target", item.environment ?? "dev")
-      if (!project) next.set("source", item.project)
-    } else next.set("list", "1")
-    set(next, { replace: !!detail })
+  function select(item: PipelineItem) {
+    nav.open(item.dag, { target: item.environment ?? "dev", ...(!project ? { source: item.project } : {}) })
+  }
+  if (requested) {
+    const environments = items
+      .concat(result?.selected ?? [])
+      .filter((i) => i.project === selectedProject && i.dag === requested)
+    const selected = environments.find((i) => (i.environment ?? "dev") === selectedEnv)
+    const other = environments.find((i) => (i.environment ?? "dev") !== selectedEnv)
+    const query = project ? catalogs[selectedEnv] : directory
+    return (
+      <ResourcePage
+        key={selectedProject + "/" + requested + "/" + selectedEnv}
+        name="Pipeline"
+        removed={
+          !selected &&
+          query.isSuccess &&
+          !query.isFetching &&
+          (project
+            ? !!catalogs[selectedEnv].data?.connected
+            : !!result?.bindings?.some(
+                (b) =>
+                  b.project === selectedProject &&
+                  b.environment === selectedEnv &&
+                  ["Configured", "No pipelines"].includes(b.status),
+              ))
+        }
+        back="Pipelines"
+        close={nav.close}
+        environment={selectedEnv}
+        switchTo={selected && other ? () => select(other) : undefined}
+        actions={!project && <Refresh updated={query.dataUpdatedAt} />}
+      >
+        {project ? <QueryFeedback query={catalogs[selectedEnv]} /> : <QueryFeedback query={directory} />}
+        {selected ? (
+          <PipelineDetail key={pipelineLink(selected)} item={selected} />
+        ) : (
+          !query.isPending &&
+          !query.error && <p role="alert">Pipeline unavailable in {selectedEnv.toUpperCase()}.</p>
+        )}
+      </ResourcePage>
+    )
   }
   function state(item: PipelineItem) {
     if (item.health) {
@@ -143,7 +152,20 @@ export default function PipelineDirectory({ project }: { project?: string }) {
       )}
       <div className="grid min-w-0 gap-4">
         <StatusFilters options={options} value={status} onChange={(v) => change("status", v)} />
-        <EnvironmentFilters kind="pipelines" environment={env} project={scope} q={q} status={status} sort={sort} projects={project?undefined:(directory.data?.projects ?? items.map(i=>i.project))} change={change} clear={()=>{remember(project,"");set({list:"1"})}}/>
+        <EnvironmentFilters
+          kind="pipelines"
+          environment={env}
+          project={scope}
+          q={q}
+          status={status}
+          sort={sort}
+          projects={project ? undefined : (directory.data?.projects ?? items.map((i) => i.project))}
+          change={change}
+          clear={() => {
+            remember(project, "")
+            set({})
+          }}
+        />
         {pending > 0 && (
           <span role="status" className="text-xs text-muted-foreground">
             Checking {pending} · Counts may change
@@ -169,130 +191,97 @@ export default function PipelineDirectory({ project }: { project?: string }) {
             Connection unavailable · {directory.data.unavailable.join(", ")}
           </p>
         )}
-        {requested && !selected && !loading && !pending && !directory.error && (
-          <p role="alert">Pipeline unavailable in {selectedEnv.toUpperCase()}.</p>
-        )}
-        <SplitView
-          name="Pipeline"
-          initial={35}
-          selected={detail && pipelineLink(detail)}
-          close={() => select()}
-          detail={detail && <PipelineDetail key={pipelineLink(detail)} item={detail} />}
-          summary={
-            detail &&
-            visible.flatMap((g) =>
-              columns.map((e) => {
-                const item = g[e]
-                if (!item) return null
-                return (
-                  <SummaryItem
-                    key={pipelineLink(item)}
-                    selected={detail === item}
-                    label={[item.project, item.dag, e].join(" ")}
-                    choose={() => select(item)}
-                  >
-                    <span className="flex justify-between gap-2">
-                      <strong className="break-all">{item.dag}</strong>
-                      <EnvironmentBadge environment={e} />
-                    </span>
-                    {!project && <span className="block text-xs text-muted-foreground">{item.project}</span>}
-                    {state(item)}
-                  </SummaryItem>
-                )
-              }),
-            )
-          }
-        >
-          {visible.length ? (
-            <EnvironmentTable title="Pipeline" columns={columns}>
-              {visible.map((g) => {
-                const entries = columns.flatMap((e) => (g[e] ? [g[e]] : []))
+        {visible.length ? (
+          <EnvironmentTable title="Pipeline" columns={columns}>
+            {visible.map((g) => {
+              const entries = columns.flatMap((e) => (g[e] ? [g[e]] : []))
 
-                const failed = [...entries].reverse().find((i) => matches(i, "Failed"))
-                const primary =
-                  (status ? entries.find((i) => matches(i, status)) : undefined) ??
-                  failed ??
-                  entries.find((i) => matches(i, "Running")) ??
-                  entries[0]
-                return (
-                  <TableRow
-                    key={g.project + ":" + g.dag}
-                    className={
-                      "@max-3xl/main:grid @max-3xl/main:p-3 [&_td]:p-0 @3xl/main:[&_td]:p-4 " +
-                      (failed ? "bg-destructive-subtle/50 shadow-[inset_3px_0_var(--destructive)]" : "")
-                    }
-                  >
-                    <TableCell className="min-w-0 @max-3xl/main:col-span-full">
-                      {project ? (
-                        <strong className="break-all">{g.dag}</strong>
-                      ) : (
-                        <>
-                          <Link
-                            className="break-all font-semibold hover:underline"
-                            to={pipelineLink(primary)}
-                          >
-                            {g.dag}
-                          </Link>
-                          <p className="text-xs text-muted-foreground">{g.project}</p>
-                        </>
-                      )}
-                      {!env && (g.prod || missing(g.project, "prod") === "Not deployed") && (
-                        <Comparison
-                          dev={version(g.dev)}
-                          prod={version(g.prod)}
-                          pending={entries.some((i) => i.health && !i.health.checked)}
-                          first={
-                            !g.prod &&
-                            (project
-                              ? !!prod.data?.connected
-                              : !!result?.bindings?.some(
-                                  (b) =>
-                                    b.project === g.project &&
-                                    b.environment === "prod" &&
-                                    ["Configured", "No pipelines"].includes(b.status),
-                                ))
-                          }
-                        />
-                      )}
-                    </TableCell>
-                    {columns.map((e) => {
-                      const item = g[e]
-                      return (
-                        <TableCell key={e} className="min-w-0 @max-3xl/main:col-span-full">
-                          <EnvironmentValue env={e}>
-                            {item ? (
-                              <button
-                                type="button"
-                                data-split-item
-                                className="focus-ring block w-full cursor-pointer rounded-lg p-2 text-left hover:bg-muted"
-                                aria-label={item.dag + " " + e + " details"}
-                                onClick={() => select(item)}
-                              >
-                                {state(item)}
-                              </button>
-                            ) : (
-                              <span className="text-xs text-muted-foreground">{missing(g.project, e)}</span>
-                            )}
-                          </EnvironmentValue>
-                        </TableCell>
-                      )
-                    })}
-                  </TableRow>
-                )
-              })}
-            </EnvironmentTable>
-          ) : (
-            !loading &&
-            !pending &&
-            !directory.error && (
-              <EmptyState
-                message={
-                  filtering ? "No pipelines match these filters." : "No connected pipelines available."
-                }
-              />
-            )
-          )}
-        </SplitView>
+              const failed = [...entries].reverse().find((i) => matches(i, "Failed"))
+              const primary =
+                (status ? entries.find((i) => matches(i, status)) : undefined) ??
+                failed ??
+                entries.find((i) => matches(i, "Running")) ??
+                entries[0]
+              return (
+                <TableRow
+                  key={g.project + ":" + g.dag}
+                  className={
+                    "@max-3xl/main:grid @max-3xl/main:p-3 [&_td]:p-0 @3xl/main:[&_td]:p-4 " +
+                    (failed ? "bg-destructive-subtle/50 shadow-[inset_3px_0_var(--destructive)]" : "")
+                  }
+                >
+                  <TableCell className="min-w-0 @max-3xl/main:col-span-full">
+                    <button
+                      data-resource-key={g.project + "/" + g.dag}
+                      type="button"
+                      className="focus-ring break-all text-left font-semibold hover:underline"
+                      onClick={() => select(primary)}
+                    >
+                      {g.dag}
+                    </button>
+                    {!project && (
+                      <Link
+                        className="block text-xs text-muted-foreground hover:underline"
+                        to={"/projects/" + g.project + "/pipelines"}
+                      >
+                        {g.project}
+                      </Link>
+                    )}
+                    {!env && (g.prod || missing(g.project, "prod") === "Not deployed") && (
+                      <Comparison
+                        dev={version(g.dev)}
+                        prod={version(g.prod)}
+                        pending={entries.some((i) => i.health && !i.health.checked)}
+                        first={
+                          !g.prod &&
+                          (project
+                            ? !!prod.data?.connected
+                            : !!result?.bindings?.some(
+                                (b) =>
+                                  b.project === g.project &&
+                                  b.environment === "prod" &&
+                                  ["Configured", "No pipelines"].includes(b.status),
+                              ))
+                        }
+                      />
+                    )}
+                  </TableCell>
+                  {columns.map((e) => {
+                    const item = g[e]
+                    return (
+                      <TableCell key={e} className="min-w-0 @max-3xl/main:col-span-full">
+                        <EnvironmentValue env={e}>
+                          {item ? (
+                            <button
+                              type="button"
+                              data-resource-key={pipelineLink(item)}
+                              className="focus-ring block w-full cursor-pointer rounded-lg p-2 text-left hover:bg-muted"
+                              aria-label={item.dag + " " + e + " details"}
+                              onClick={() => select(item)}
+                            >
+                              {state(item)}
+                            </button>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">{missing(g.project, e)}</span>
+                          )}
+                        </EnvironmentValue>
+                      </TableCell>
+                    )
+                  })}
+                </TableRow>
+              )
+            })}
+          </EnvironmentTable>
+        ) : (
+          !loading &&
+          !pending &&
+          !directory.error && (
+            <EmptyState
+              message={filtering ? "No pipelines match these filters." : "No connected pipelines available."}
+            />
+          )
+        )}
+
         {total > 8 && (
           <div className="flex justify-end">
             <Pagination page={page} more={page * 8 < total} go={(n) => change("page", String(n))} />

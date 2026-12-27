@@ -16,7 +16,11 @@ test("pipeline directory opens a DAG and switching project clears the old DAG", 
   r["/projects/alpha/pipelines/train/runs"] = { runs: [], paused: false, more: false }
   r["/projects/beta/pipelines"] = { dags: [], can_run: false }
   await page.goto("/pipelines")
-  await page.getByRole("link", { name: /train/ }).click()
+  await page.getByRole("button", {name:"train",exact:true}).click()
+  await expect(page.getByRole("region",{name:"Pipeline details"})).toBeVisible()
+  await page.getByRole("button",{name:"Back to Pipelines"}).click()
+  await page.getByRole("link",{name:"alpha",exact:true}).click()
+  await page.getByRole("button",{name:"train",exact:true}).click()
   await expect(page).toHaveURL(/alpha\/pipelines\?dag=train/)
   async function switchProject() {
     await page.getByRole("button", { name: /Switch project/ }).click()

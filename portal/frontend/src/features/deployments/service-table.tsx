@@ -22,6 +22,7 @@ function EnvironmentCell({ row, select }: { row: Release; select: Select }) {
     <div className="flex min-w-0 items-center gap-1">
       <button
         type="button"
+        data-resource-key={row.application}
         onClick={() => select(row)}
         aria-label={[
           row.service,
@@ -77,6 +78,7 @@ function RowAction({ group, visible, select }: { group: Group; visible: Group; s
         size="sm"
         variant="outline"
         className="border-destructive/30 text-destructive hover:bg-destructive-subtle hover:text-destructive"
+        data-resource-key={row.application}
         onClick={() => select(row)}
       >
         Inspect{row !== visible.dev && row !== visible.prod && " " + row.environment.toUpperCase()}{" "}
@@ -144,6 +146,7 @@ export function ServiceTable({
                     <Pin label={row.service} pinned={pins.has(key)} toggle={() => toggle(key)} />
                     <button
                       className="focus-ring text-left font-semibold hover:text-primary hover:underline"
+                      data-resource-key={key}
                       onClick={() => select(primary(group))}
                     >
                       {row.service}

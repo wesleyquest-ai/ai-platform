@@ -1,4 +1,5 @@
 import { storageLabel, useStorageUsage } from "@/lib/storage-usage"
+import {useRemovalSubmitted} from "@/components/common/resource-page"
 import { Link } from "react-router"
 import { useWorkspaceChange } from "./use-workspace-change"
 import type { Workspace } from "./api"
@@ -32,6 +33,7 @@ export function WorkspaceActions({
   compact?: boolean
   featured?: boolean
 }) {
+  const removalSubmitted=useRemovalSubmitted()
   const change = useWorkspaceChange(project, w.id)
   const [preview, setPreview] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -51,7 +53,7 @@ export function WorkspaceActions({
           description={`Permanently delete ${project} / ${w.name} and its private home? Home requested · ${w.home} GiB. Last measured · ${used == null ? "Unavailable" : storageLabel(used)}. Shared files will stay.`}
           confirm={() => {
             setDeleting(false)
-            change.mutate({ path: "/" + w.id + "/delete" })
+            change.mutate({ path: "/" + w.id + "/delete" },{onSuccess:removalSubmitted})
           }}
         />
       )}

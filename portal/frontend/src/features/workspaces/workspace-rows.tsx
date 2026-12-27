@@ -10,7 +10,7 @@ import { Fragment } from "react"
 import { Link } from "react-router"
 import { ArrowDown, ArrowUp, ArrowUpDown, CircleAlert } from "lucide-react"
 import { StatusBadge } from "@/components/common/status-badge"
-import { useWorkspaceSelection } from "./workspace-split"
+import { useWorkspaceSelection } from "./workspace-detail"
 import { useMediaQuery } from "@/hooks/use-mobile"
 import { cpuLabel, memoryLabel } from "@/lib/format-compute"
 import { storageLabel } from "@/lib/storage-usage"
@@ -89,12 +89,12 @@ export function WorkspaceRows({
         {recent(w) && !featured && <span className="block text-xs text-muted-foreground">Recently opened</span>}
         {!compact && <Pin label={w.name} pinned={pinned.has(w.id)} toggle={() => toggle(w.id)} />}
         {compact ? (
-          <Link className="focus-ring text-base font-semibold hover:underline" to={path}>
+          <Link className="focus-ring text-base font-semibold hover:underline" to={path+"?"+new URLSearchParams({workspace:w.id})}>
             {w.name}
           </Link>
         ) : (
           <button
-            className="focus-ring text-left font-semibold hover:text-primary hover:underline"
+            className="focus-ring text-left font-semibold hover:text-primary hover:underline" data-resource-key={project+"/"+w.id}
             onClick={() => select(project, w.id)}
           >
             {w.name}

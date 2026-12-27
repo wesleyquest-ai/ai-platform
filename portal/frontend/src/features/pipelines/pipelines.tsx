@@ -1,7 +1,7 @@
 import { PipelineControls } from "./pipeline-controls"
 import { useRecentResource } from "@/hooks/use-recent-resource"
 import { PipelineRelease } from "./pipeline-release"
-import { Link, useSearchParams } from "react-router"
+import { Link, useLocation, useSearchParams } from "react-router"
 import { EnvironmentBadge } from "@/components/common/environment-badge"
 import { pipelineBase, pipelineLink, type PipelineItem } from "./pipeline-api"
 import { Tasks } from "./pipeline-tasks"
@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button"
 import { State, active, elapsed, type Run } from "./pipeline-state"
 import { type Health, healthInterval } from "./pipeline-api"
 type History = {
+  stamp?: string | null
   schedule?: string
   next_run?: string
   broken?: boolean
@@ -42,9 +43,9 @@ export function PipelineDetail({ item }: { item: PipelineItem }) {
   const base = pipelineBase(project, environment)
   const catalog = useCatalog(project, environment)
   return (
-    <div className="min-w-0 space-y-3 overflow-y-auto pr-1">
-      <div className="space-y-1 pr-20">
-        <h2 className="break-all font-semibold">{dag}</h2>
+    <div className="min-w-0 space-y-3">
+      <div className="space-y-1">
+        <h2 className="break-all text-lg font-semibold">{dag}</h2>
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <EnvironmentBadge environment={environment} />
           {project}
@@ -128,12 +129,14 @@ function Runs({
   const [confirm, setConfirm] = useState(false)
   const [params, setParams] = useSearchParams()
   const client = useQueryClient()
+  const location = useLocation()
   const requested = params.get("run")
   function clearRun() {
+    select("")
     if (requested) {
       const next = new URLSearchParams(params)
       next.delete("run")
-      setParams(next, { replace: true })
+      setParams(next, { replace: true, state: location.state })
     }
   }
   const [offset, page] = useState(0)
@@ -166,7 +169,7 @@ function Runs({
     },
     onSettled: () => {
       void client.invalidateQueries({ queryKey: activityKey })
-      // Retrying an unrelated failed catalog can unmount an automatically selected DAG.
+      // Only refresh loaded catalogs after submitting a run.
       void client.invalidateQueries({
         queryKey: ["pipeline-summary"],
         predicate: (q) => q.state.data !== undefined,
@@ -220,47 +223,57 @@ function Runs({
   return (
     <Card className="min-w-0 gap-0 overflow-hidden py-0">
       <header className="flex flex-wrap items-center gap-2 border-b px-4 py-3">
-        <h2 className="mr-auto text-sm font-semibold">Run history</h2>
-        {data.broken ? (
-          <Badge variant="destructive">Import error or stale DAG</Badge>
-        ) : (
-          data.paused && <Badge variant="secondary">Paused</Badge>
-        )}
-        {data.schedule && <span className="break-all text-xs text-muted-foreground">{data.schedule}</span>}
-        {data.next_run && !data.paused && (
-          <time dateTime={data.next_run} className="text-xs text-muted-foreground">
-            Next · {new Date(data.next_run).toLocaleString()}
-          </time>
-        )}
-        <Button size="sm" variant="outline" aria-label="Refresh runs" onClick={() => void history.refetch()}>
-          <RotateCw />
-        </Button>
-        {canRun && (
+        <div className="mr-auto flex min-w-0 flex-wrap items-center gap-2">
+          <h2 className="text-sm font-semibold">Run history</h2>
+          {data.broken ? (
+            <Badge variant="destructive">Import error or stale DAG</Badge>
+          ) : (
+            data.paused && <Badge variant="secondary">Paused</Badge>
+          )}
+          {data.schedule && <span className="break-all text-xs text-muted-foreground">{data.schedule}</span>}
+          {data.next_run && !data.paused && (
+            <time dateTime={data.next_run} className="text-xs text-muted-foreground">
+              Next · {new Date(data.next_run).toLocaleString()}
+            </time>
+          )}
+        </div>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Button
             size="sm"
-            disabled={
-              pendingCheck ||
-              launch.isPending ||
-              data.paused ||
-              data.runs.some((r) => active(r.state)) ||
-              offset > 0
-            }
-            onClick={() => (prod ? setConfirm(true) : launch.mutate(crypto.randomUUID()))}
+            variant="outline"
+            aria-label="Refresh runs"
+            onClick={() => void history.refetch()}
           >
-            <Play />
-            {launch.isPending ? "Submitting…" : "Run"}
+            <RotateCw />
           </Button>
-        )}
-        <PipelineControls
-          project={project}
-          env={prod ? "prod" : "dev"}
-          dag={dag}
-          paused={data.paused}
-          active={data.runs.some((r) => active(r.state))}
-          disabled={!!data.broken || pendingCheck || launch.isPending || offset > 0}
-          canRun={canRun}
-          refresh={() => history.refetch()}
-        />
+          {canRun && (
+            <Button
+              size="sm"
+              disabled={
+                pendingCheck ||
+                launch.isPending ||
+                data.paused ||
+                data.runs.some((r) => active(r.state)) ||
+                offset > 0
+              }
+              onClick={() => (prod ? setConfirm(true) : launch.mutate(crypto.randomUUID()))}
+            >
+              <Play />
+              {launch.isPending ? "Submitting…" : "Run"}
+            </Button>
+          )}
+          <PipelineControls
+            project={project}
+            env={prod ? "prod" : "dev"}
+            dag={dag}
+            versioned={!!data.stamp}
+            paused={data.paused}
+            active={data.runs.some((r) => active(r.state))}
+            disabled={!!data.broken || pendingCheck || launch.isPending || offset > 0}
+            canRun={canRun}
+            refresh={() => history.refetch()}
+          />
+        </div>
       </header>
       {confirm && canRun && prod && (
         <div
@@ -344,7 +357,9 @@ function Runs({
                 key={item.id}
                 aria-pressed={run.id === item.id}
                 onClick={() => {
-                  clearRun()
+                  const next = new URLSearchParams(params)
+                  next.set("run", item.id)
+                  setParams(next, { replace: true, state: location.state })
                   select(item.id)
                 }}
                 className="grid w-full gap-1 border-b px-4 py-3 text-left text-sm hover:bg-muted/50 aria-pressed:bg-accent"

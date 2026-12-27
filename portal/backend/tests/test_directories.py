@@ -33,6 +33,7 @@ def test_grouped_deployments_keep_other_environment_and_selection():
     assert result["total"] == 10 and len(result["items"]) == 16 and len(result["visible"]) == 8
     assert result["visible"][:2] == ["api-3-dev", "api-9-dev"]
     assert result["selected"]["environment"] == "prod"
+    assert result["counterpart"]["application"] == "api-8-dev"
     filtered = deployment_page(services(), 10, "", "api-9", "attention", "", [], "", "")
     assert filtered["page"] == 1 and filtered["visible"] == ["api-9-prod"]
     assert len(filtered["items"]) == 2 and filtered["counts"][""] == 2

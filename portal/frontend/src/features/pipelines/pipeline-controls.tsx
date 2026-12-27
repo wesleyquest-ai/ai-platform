@@ -1,3 +1,4 @@
+import {useRemovalSubmitted} from "@/components/common/resource-page"
 import { useState } from "react"
 import { Link } from "react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -17,6 +18,7 @@ type Props = {
   project: string
   env: Env
   dag: string
+  versioned: boolean
   paused: boolean
   active: boolean
   disabled: boolean
@@ -24,7 +26,18 @@ type Props = {
   refresh: () => Promise<unknown>
 }
 
-export function PipelineControls({ project, env, dag, paused, active, disabled, canRun, refresh }: Props) {
+export function PipelineControls({
+  project,
+  env,
+  dag,
+  versioned,
+  paused,
+  active,
+  disabled,
+  canRun,
+  refresh,
+}: Props) {
+  const removalSubmitted=useRemovalSubmitted()
   const client = useQueryClient()
   const [action, choose] = useState<Action>()
   const path =
@@ -57,6 +70,7 @@ export function PipelineControls({ project, env, dag, paused, active, disabled, 
       )
       return { ...(await response.json()), removed: action === "delete" }
     },
+    onSuccess:result=>{if(result.removed)removalSubmitted()},
     onSettled: async () => {
       await Promise.all([
         refresh(),
@@ -91,14 +105,16 @@ export function PipelineControls({ project, env, dag, paused, active, disabled, 
             </DropdownMenuItem>
             <DropdownMenuItem
               variant="destructive"
-              disabled={disabled || locked || !paused || active}
+              disabled={disabled || locked || !versioned || !paused || active}
               onSelect={() => start("delete")}
             >
-              {paused && !active
-                ? "Delete pipeline"
-                : active
-                  ? "Delete after runs finish"
-                  : "Pause before deleting"}
+              {!versioned
+                ? "Delete unavailable · No published version"
+                : paused && !active
+                  ? "Delete pipeline"
+                  : active
+                    ? "Delete after runs finish"
+                    : "Pause before deleting"}
             </DropdownMenuItem>
           </>
         )}

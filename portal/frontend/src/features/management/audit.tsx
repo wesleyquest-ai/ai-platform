@@ -20,6 +20,7 @@ export function Audit() {
   const project = params.get("project") ?? ""
   const env = params.get("env") ?? ""
   const eventId = params.get("event") ?? ""
+  const expanded = params.get("expanded") ?? eventId
   const term = useSearchTerm(q)
   const projectTerm = useSearchTerm(project)
   const filters = new URLSearchParams({
@@ -95,6 +96,7 @@ export function Audit() {
         >
           {download.isPending ? "Exporting…" : "Export CSV"}
         </Button>
+        {eventId && <span className="text-xs text-muted-foreground">Single event</span>}
         {actor && (
           <span className="max-w-full break-all rounded-lg bg-muted px-3 py-2 text-sm">
             Actor · {query.data?.items[0]?.username ?? actor}
@@ -115,8 +117,14 @@ export function Audit() {
           {!query.data.items.length && <EmptyState message="No matching events." />}
           <div className="divide-y">
             {query.data.items.map((event) => (
-              <details key={event.id} open={eventId === event.id || undefined} className="group">
-                <summary className="cursor-pointer list-none rounded-md px-2 py-3 hover:bg-muted/50 group-open:bg-muted/50">
+              <details key={event.id} open={expanded === event.id} className="group">
+                <summary
+                  onClick={(e) => {
+                    e.preventDefault()
+                    update("expanded", expanded === event.id ? (eventId ? "closed" : "") : event.id)
+                  }}
+                  className="cursor-pointer list-none rounded-md px-2 py-3 hover:bg-muted/50 group-open:bg-muted/50"
+                >
                   <span className="grid items-center gap-2 @3xl/main:grid-cols-[1fr_1.3fr_1fr_auto]">
                     <strong
                       className={

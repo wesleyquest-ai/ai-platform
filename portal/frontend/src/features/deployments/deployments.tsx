@@ -16,16 +16,14 @@ import { CircleAlert, LoaderCircle } from "lucide-react"
 import { EnvironmentFilters } from "@/components/common/environment-filters"
 import { ServiceTable } from "./service-table"
 import { ServiceOperations } from "./service-operations"
-import { useLocation, useNavigate, useSearchParams } from "react-router"
+import { useSearchParams } from "react-router"
 import { type Release, releaseState, deploymentKey, refreshInterval } from "./api"
 import { PageHeading } from "@/components/common/page-heading"
 import { Refresh } from "@/components/common/refresh"
 import { StatusFilters } from "@/components/common/status-filters"
 import { RegisterService } from "./register-service"
 import { DeploymentDetail } from "./deployment-detail"
-import { SplitView, SummaryItem } from "@/components/common/split-view"
-import { EnvironmentBadge } from "@/components/common/environment-badge"
-import { imageVersion, ReleaseStatus } from "./release-status"
+import { ResourcePage, useResourceNavigation } from "@/components/common/resource-page"
 
 function RegisterInProject({ selected }: { selected?: string }) {
   const user = useQuery(sessionQuery).data?.user
@@ -72,6 +70,7 @@ export function Deployments({
     visible: string[]
     projects: string[]
     selected: Release | null
+    counterpart?: Release | null
     counts: Record<string, number>
     total: number
     page: number
@@ -89,23 +88,12 @@ export function Deployments({
   })
   const page = Array.isArray(query.data) ? undefined : query.data
   const all = Array.isArray(query.data) ? query.data : (page?.items ?? [])
-  const location = useLocation()
-  const navigate = useNavigate()
+  const nav = useResourceNavigation("release", ["tab"], !!query.data && !query.isPlaceholderData)
   function update(key: string, value: string) {
-    if (key === "release" && !value && location.state?.openedRelease) {
-      void navigate(-1)
-      return
-    }
     if (key === "env") remember(project, value)
-    const next = filterParams(params, key, value, key === "release" ? ["tab"] : ["release", "tab"])
-    if (key !== "release" && key !== "page") next.delete("page")
-    setParams(next, {
-      replace: key === "q" || (key === "release" && (!value || params.has("release"))),
-      state:
-        key === "release" && value && (!params.has("release") || location.state?.openedRelease)
-          ? { openedRelease: true }
-          : null,
-    })
+    const next = filterParams(params, key, value, ["release", "tab"])
+    if (key !== "page") next.delete("page")
+    setParams(next, { replace: true })
   }
   const rows = all.filter((row) => !environment || row.environment === environment)
   const scoped = rows.filter(
@@ -146,6 +134,55 @@ export function Deployments({
     page?.selected?.application === params.get("release")
       ? page.selected
       : all.find((r) => r.application === params.get("release"))
+  if (nav.id) {
+    const other =
+      detail &&
+      ((page?.selected?.application === detail.application && page?.counterpart) ||
+        all.find(
+          (r) =>
+            r.project === detail.project &&
+            r.service === detail.service &&
+            r.environment !== detail.environment,
+        ))
+    return (
+      <ResourcePage
+        name="Deployment"
+        key={nav.id}
+        removed={!detail && query.isSuccess && !query.isPlaceholderData && !query.isFetching}
+        back="Deployments"
+        close={nav.close}
+        environment={detail?.environment}
+        switchTo={other ? () => nav.open(other.application) : undefined}
+        actions={!project && <Refresh updated={query.dataUpdatedAt} />}
+      >
+        <QueryFeedback query={query} />
+        {detail ? (
+          <DeploymentDetail key={detail.application} release={detail} />
+        ) : (
+          query.data && !query.isPlaceholderData && <p role="alert">Deployment unavailable.</p>
+        )}
+      </ResourcePage>
+    )
+  }
+  const registration = project && canRegister && query.data && !query.isPlaceholderData && (
+    <RegisterService
+      key={project}
+      project={project}
+      env={environment}
+      production={!!production}
+      known={all
+        .filter((r) => r.project === project)
+        .flatMap((r) => r.images)
+        .map((image) => image.split("@")[0].replace(/:[^/]+$/, ""))}
+    />
+  )
+  if (project && canRegister && params.get("create") === "service")
+    return (
+      <>
+        <QueryFeedback query={query} />
+        {registration}
+      </>
+    )
   return (
     <>
       {!project && (
@@ -164,18 +201,7 @@ export function Deployments({
       {project && (
         <div className="flex flex-wrap items-center justify-end gap-2">
           {activity}
-          {query.data && !query.isPlaceholderData && canRegister && (
-            <RegisterService
-              key={project}
-              project={project}
-              known={all
-                .filter((row) => row.project === project)
-                .flatMap((row) => row.images)
-                .map((image) => image.split("@")[0].replace(/:[^/]+$/, ""))}
-              production={!!production}
-              env={environment}
-            />
-          )}
+          {registration}
         </div>
       )}
       <QueryFeedback query={query} />
@@ -205,46 +231,23 @@ export function Deployments({
             aria-busy={query.isPlaceholderData}
             className="min-w-0 space-y-3"
           >
-            <SplitView
-              name="Deployment"
-              initial={35}
-              selected={detail?.application}
-              close={() => update("release", "")}
-              detail={
-                detail && (
-                  <DeploymentDetail
-                    key={detail.application}
-                    release={detail}
-                    initialTab={params.get("tab")}
-                  />
-                )
-              }
-              summary={
-                detail && (
-                  <DeploymentList rows={visible} selected={detail} select={(id) => update("release", id)} />
-                )
-              }
-            >
-              {!visible.length ? (
-                <EmptyState
-                  message={
-                    filtering
-                      ? "No deployments match these filters."
-                      : "No service deployments registered yet."
-                  }
-                />
-              ) : (
-                <ServiceTable
-                  bookmarks={bookmarks}
-                  sort={sort}
-                  rows={visible}
-                  all={all}
-                  environment={environment}
-                  project={project}
-                  select={(r) => update("release", r.application)}
-                />
-              )}
-            </SplitView>
+            {!visible.length ? (
+              <EmptyState
+                message={
+                  filtering ? "No deployments match these filters." : "No service deployments registered yet."
+                }
+              />
+            ) : (
+              <ServiceTable
+                bookmarks={bookmarks}
+                sort={sort}
+                rows={visible}
+                all={all}
+                environment={environment}
+                project={project}
+                select={(r) => nav.open(r.application)}
+              />
+            )}
           </div>
           {page && page.total > 8 && (
             <div className="flex flex-wrap items-center justify-end gap-2 text-sm">
@@ -258,42 +261,6 @@ export function Deployments({
           )}
         </div>
       )}
-    </>
-  )
-}
-
-function DeploymentList({
-  rows,
-  selected,
-  select,
-}: {
-  rows: Release[]
-  selected: Release
-  select: (id: string) => void
-}) {
-  const outside = !rows.some((row) => row.application === selected.application)
-  return (
-    <>
-      {(outside ? [selected, ...rows] : rows).map((row) => (
-        <SummaryItem
-          key={row.application}
-          selected={row.application === selected.application}
-          label={[row.project, row.service, row.environment, row.health].join(" ")}
-          choose={() => select(row.application)}
-        >
-          <span className="flex items-start justify-between gap-2">
-            <strong>{row.service}</strong>
-            <EnvironmentBadge environment={row.environment} />
-          </span>
-          <span className="block text-xs text-muted-foreground">
-            {row.project} · {row.images[0] ? imageVersion(row.images[0]) : "Pending image"}
-          </span>
-          <ReleaseStatus row={row} />
-          {outside && row === selected && (
-            <span className="block text-xs text-muted-foreground">Outside current filters</span>
-          )}
-        </SummaryItem>
-      ))}
     </>
   )
 }

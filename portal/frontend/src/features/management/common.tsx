@@ -14,10 +14,10 @@ export function useAdminFilters() {
   const page = Number(params.get("page"))
   function update(key: string, value: string) {
     const next = new URLSearchParams(params)
-    next.delete("page")
+    if(key!=="expanded"){next.delete("page");next.delete("expanded");next.delete("event")}
     if (value) next.set(key, value)
     else next.delete(key)
-    set(next, { replace: key === "q" })
+    set(next, { replace: ["q","expanded","project"].includes(key) })
   }
   return {
     params,

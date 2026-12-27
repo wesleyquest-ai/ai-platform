@@ -1,5 +1,11 @@
 import { useDraftGuard } from "@/components/common/unsaved-changes"
-import { RuntimeFields, runtimeRows, payload, invalid, RuntimeReview } from "@/components/common/runtime-fields"
+import {
+  RuntimeFields,
+  runtimeRows,
+  payload,
+  invalid,
+  RuntimeReview,
+} from "@/components/common/runtime-fields"
 import { postApi } from "@/lib/api"
 import { ServiceExposure, modeName } from "./service-exposure"
 import { bounds, scale, toApi } from "@/lib/resource-units"
@@ -9,32 +15,18 @@ import { useState } from "react"
 import { useSearchParams } from "react-router"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet"
+import { ResourcePage, useResourceNavigation } from "@/components/common/resource-page"
 import { RepositoryPicker, useRepositories } from "./repository-picker"
 import { ImagePicker, type ImageChoice } from "./image-picker"
 
 type Props = { known: string[]; project: string; production: boolean; env: string }
 export function RegisterService(props: Props) {
-  const [params, setParams] = useSearchParams()
-  const open = params.get("create") === "service"
-  function setOpen(value: boolean) {
-    setParams(
-      (previous) => {
-        const next = new URLSearchParams(previous)
-        if (value) next.set("create", "service")
-        else next.delete("create")
-        return next
-      },
-      { replace: true },
-    )
-  }
+  const nav = useResourceNavigation("create", [])
+  if (nav.id === "service") return <Registration {...props} close={nav.close} />
   return (
-    <>
-      <Button className="ml-auto" onClick={() => setOpen(true)}>
-        Register service
-      </Button>
-      {open && <Registration {...props} close={() => setOpen(false)} />}
-    </>
+    <Button className="ml-auto" onClick={() => nav.open("service")}>
+      Register service
+    </Button>
   )
 }
 
@@ -92,23 +84,21 @@ function Registration({ known, project, production, env, close }: Props & { clos
     },
   })
   return (
-    <Sheet
-      open
-      onOpenChange={(open) => {
-        if (!open && !save.isPending) close()
+    <ResourcePage
+      name="Service registration"
+      back="Deployments"
+      close={() => {
+        if (!save.isPending) close()
       }}
     >
-      <SheetContent
-        className="w-full gap-5 overflow-y-auto p-6 text-sm sm:max-w-xl [overflow-wrap:anywhere]"
-        showCloseButton={!save.isPending}
-      >
+      <div className="mx-auto grid max-w-3xl gap-4 text-sm [overflow-wrap:anywhere]">
         {guard.prompt}
-        <SheetTitle>
+        <h2 className="text-lg font-semibold">
           {save.data ? "Service registered" : review ? "Review registration" : "Register service"}
-        </SheetTitle>
-        <SheetDescription>
+        </h2>
+        <p className="text-muted-foreground">
           {project} · {prod ? "Production" : "Development"}
-        </SheetDescription>
+        </p>
         {save.data ? (
           <div className="space-y-4">
             <p>
@@ -156,7 +146,9 @@ function Registration({ known, project, production, env, close }: Props & { clos
                 />
                 {exposure === "public" ? "Allow unauthenticated external access" : "Register in production"} ·{" "}
                 {app}.{" "}
-                {prod ? "The first deployment requires a separate action." : "Development deploys automatically."}
+                {prod
+                  ? "The first deployment requires a separate action."
+                  : "Development deploys automatically."}
               </label>
             ) : (
               <p>Development deploys automatically. Use Promote to add production later.</p>
@@ -276,11 +268,18 @@ function Registration({ known, project, production, env, close }: Props & { clos
             {prod && (
               <label className="block">
                 HTTP readiness path
-                <Input maxLength={128} required value={readiness} onChange={(e) => setReadiness(e.target.value)} />
+                <Input
+                  maxLength={128}
+                  required
+                  value={readiness}
+                  onChange={(e) => setReadiness(e.target.value)}
+                />
               </label>
             )}
             <details className="space-y-3 rounded-lg border p-3" open={!!source || rows.length > 0}>
-              <summary className="cursor-pointer font-medium">Git repository, variables &amp; secrets</summary>
+              <summary className="cursor-pointer font-medium">
+                Git repository, variables &amp; secrets
+              </summary>
               <label className="block">
                 Git repository · optional
                 <Input
@@ -305,7 +304,9 @@ function Registration({ known, project, production, env, close }: Props & { clos
             <div className="sticky bottom-0 flex flex-wrap items-center gap-3 border-t bg-background py-3">
               {!catalog.query.isPending && (!repository || !/^sha256:[0-9a-f]{64}$/.test(image.digest)) && (
                 <span role="status" className="text-xs text-muted-foreground">
-                  {repository ? "Choose an image version or enter its digest." : "Select an image repository."}
+                  {repository
+                    ? "Choose an image version or enter its digest."
+                    : "Select an image repository."}
                 </span>
               )}
               <Button
@@ -323,7 +324,7 @@ function Registration({ known, project, production, env, close }: Props & { clos
             </div>
           </form>
         )}
-      </SheetContent>
-    </Sheet>
+      </div>
+    </ResourcePage>
   )
 }

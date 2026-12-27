@@ -11,6 +11,8 @@ import { bounds, scale, toApi } from "@/lib/resource-units"
 import {SubmissionWarning} from "@/components/operations/change-guidance"
 import { EnvironmentBadge } from "@/components/common/environment-badge"
 import { useServiceChange } from "./service-operations"
+import {useRemovalSubmitted} from "@/components/common/resource-page"
+import {Link} from "react-router"
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { apiQuery, postApi } from "@/lib/api"
@@ -79,7 +81,9 @@ function Editor({
     exposure !== (plan.exposure ?? "internal") ||
     probeChange ||
     fields.some(([key]) => draft[key] !== plan.resources[key])
+  const removalSubmitted=useRemovalSubmitted()
   const save = useServiceChange({
+    stay:deleting,
     row,
     mutationFn: async () => {
       const response = await postApi(
@@ -100,6 +104,7 @@ function Editor({
     },
     onSuccess: () => {
       finish()
+      if(deleting)removalSubmitted()
       setRows([])
     },
   })
@@ -107,6 +112,7 @@ function Editor({
     return (
       <div role="status" className="space-y-3 rounded-md border p-4">
         <p>GitOps {save.data.revision.slice(0, 8)}</p>
+        {deleting&&save.data.operation_id&&<Link className="underline" to={"/activity?operation="+encodeURIComponent(save.data.operation_id)}>View activity</Link>}
         <p>
           {deleting
             ? "Deletion submitted. Argo CD will remove this deployment and service."

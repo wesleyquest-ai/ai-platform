@@ -60,6 +60,7 @@ function History({ admin,scope }: { admin: boolean;scope?:string }) {
   function change(key: string, value: string) {
     const reset = key === "operation" ? [] : key === "page" ? ["operation"] : ["operation", "page"]
     if (["project", "resource", "service"].includes(key)) reset.push("service", "environment")
+    if(key!=="operation"||!value)reset.push("tab")
     const next = filterParams(url, key, value, reset)
     if (key === "operation") {
       if (value) next.delete("view")
