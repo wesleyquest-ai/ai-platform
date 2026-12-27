@@ -95,6 +95,7 @@ class Settings(BaseSettings, OIDCSettings):
     gitops_write_token: SecretStr | None = None
     argocd_url: HttpUrl | None = None
     argocd_token: SecretStr | None = None
+    pipelines_dir: Path = Path("/etc/portal/pipelines")
     kubernetes_namespaces: set[str] = set()
     grafana_namespace_dashboard: HttpUrl | None = None
 

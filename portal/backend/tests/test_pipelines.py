@@ -1,0 +1,148 @@
+import json
+from contextlib import nullcontext
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from unittest.mock import Mock
+from uuid import uuid4
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.api.dependencies import Context
+from app.api.pipelines import router
+from app.auth import Principal
+from app.integrations import airflow
+
+PROJECT = "project-lab"
+DAG = PROJECT + "-data-check"
+BASE = f"/projects/{PROJECT}/pipelines"
+RUNS = BASE + "/" + DAG + "/runs"
+RUN = RUNS + "/manual__x"
+ORIGIN = "https://portal.example.test"
+HEADERS = {"Origin": ORIGIN}
+LOG = RUN + "/logs?task=write&attempt=1"
+ROW = {
+    "dag_run_id": "manual__x",
+    "state": "success",
+    "run_after": "2026-06-02T00:00:00Z",
+    "conf": {"secret": "hidden"},
+}
+
+
+@pytest.fixture
+def portal(tmp_path, monkeypatch):
+    user = Principal(
+        id="alice", name="Alice", roles={PROJECT: "developer"}, projects=[PROJECT], admin=False
+    )
+    ctx = Context(
+        SimpleNamespace(pipelines_dir=tmp_path, kubernetes_mode="in-cluster", kubeconfig=None),
+        SimpleNamespace(require_user=lambda: user, origin=ORIGIN),
+    )
+    ctx.definitions = lambda: {PROJECT: object()}
+    meta = SimpleNamespace(
+        uid="live", creation_timestamp=datetime(2026, 6, 1, tzinfo=UTC), deletion_timestamp=None
+    )
+    api = Mock()
+    api.read_namespace.return_value.metadata = meta
+    monkeypatch.setattr(airflow.kubernetes, "_core_api", lambda *_: nullcontext(api))
+    path = tmp_path / PROJECT
+    path.write_text(
+        json.dumps(
+            dict(
+                uid="live",
+                username="svc",
+                password=str(uuid4()),
+                dags=[DAG],
+                url="https://airflow-dev.example.test",
+            )
+        )
+    )
+    app = FastAPI()
+    app.include_router(router(ctx))
+    client = TestClient(app)
+    calls = []
+    replies = {
+        "token": {"access_token": "test-token"},
+        DAG: {"is_paused": False},
+        "dagRuns": {"dag_runs": [ROW, dict(ROW, run_after="2025-01-01T00:00:00Z")]},
+        "manual__x": ROW,
+        "taskInstances": {
+            "total_entries": 1,
+            "task_instances": [dict(task_id="write", state=None, try_number=1, map_index=-1)],
+        },
+        "1": b'{"event":"::group::Log message source details"}\n{"event":"hidden"}\n'
+        b'{"event":"::endgroup::"}\n{"event":"PROJECT_WRITE_OK"}\n{"event":"token=hidden"}\n',
+    }
+
+    def upstream(request):
+        calls.append(request)
+        if request.url.path != "/auth/token":
+            assert request.headers["authorization"] == "Bearer test-token"
+        if request.url.path.endswith("/dagRuns") and request.method == "POST":
+            return httpx.Response(200, json=ROW)
+        reply = replies[request.url.path.split("/")[-1]]
+        if isinstance(reply, bytes):
+            return httpx.Response(200, content=reply)
+        if isinstance(reply, int):
+            return httpx.Response(reply, text="hidden")
+        return httpx.Response(200, json=reply)
+
+    original = httpx.Client
+    monkeypatch.setattr(
+        airflow.httpx, "Client", lambda **kw: original(transport=httpx.MockTransport(upstream), **kw)
+    )
+    yield client, user, calls, replies, meta, path
+    client.close()
+
+
+def test_scoped_history_tasks_and_logs(portal):
+    client, _, calls, *_ = portal
+    assert client.get(BASE).json() == {"dags": [DAG], "can_run": True}
+    history = client.get(RUNS)
+    assert len(history.json()["runs"]) == 1
+    assert "hidden" not in history.text
+    assert client.get(RUN + "/tasks").json()["tasks"][0]["state"] == "pending"
+    log = client.get(LOG)
+    assert "PROJECT_WRITE_OK" in log.text and "hidden" not in log.text
+    assert sum(c.url.path == "/auth/token" for c in calls) == 1
+
+
+def test_access_and_recreation(portal):
+    client, user, calls, replies, meta, path = portal
+    user.projects = []
+    assert client.get(BASE).status_code == 403
+    user.projects = [PROJECT]
+    user.roles[PROJECT] = "viewer"
+    assert client.get(BASE).json()["can_run"] is False
+    assert client.post(RUNS, headers=HEADERS, json={"request_id": str(uuid4())}).status_code == 403
+    assert client.get(LOG).status_code == 403
+    assert client.get(BASE + "/platform-smoke/runs").status_code == 404
+    assert not calls
+    assert client.get(RUN + "/tasks").status_code == 200
+    user.admin = True
+    replies["manual__x"] = dict(ROW, queued_at="2024-02-03T00:00:00Z")
+    assert client.get(LOG).status_code == 404
+    meta.uid = "new"
+    assert client.get(RUNS).status_code == 409
+    path.unlink()
+    assert client.get(BASE).json()["dags"] == []
+
+
+def test_trigger_and_upstream_errors(portal):
+    client, _, calls, replies, *_ = portal
+    body = {"request_id": str(uuid4())}
+    assert client.post(RUNS, json=body).status_code == 403
+    assert client.post(RUNS, json=dict(body, conf={}), headers=HEADERS).status_code == 422
+    assert client.post(RUNS, json=body, headers=HEADERS).status_code == 200
+    assert json.loads(calls[-1].content) == {
+        "dag_run_id": "portal__" + body["request_id"],
+        "logical_date": None,
+    }
+    replies[DAG]["is_paused"] = True
+    assert client.post(RUNS, json=body, headers=HEADERS).status_code == 409
+    assert client.get(LOG.replace("write", "..")).status_code == 404
+    replies["dagRuns"] = 403
+    failure = client.get(RUNS)
+    assert failure.status_code == 503 and "hidden" not in failure.text

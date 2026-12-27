@@ -40,7 +40,7 @@ export const router = createBrowserRouter([{
     { path: "projects", children: [
       { index: true, element: <Projects /> },
       { path: "new", element: <CreateProject /> },
-      ...["workspaces","deployments","resources"].map(section => ({path: ":projectId/"+section, element: <ProjectDetail />})),
+      ...["workspaces","pipelines","deployments","resources"].map(section => ({path: ":projectId/"+section, element: <ProjectDetail />})),
       { path: ":projectId/settings", element: <ProjectDetail /> },
       { path: ":projectId", element: <ProjectDetail /> },
       { path: ":projectId/development", element: <ProjectDetail /> },

@@ -4,6 +4,7 @@ import { useDashboardQuery } from "@/lib/dashboard-query"
 import { Choice, environments } from "@/components/common/filters"
 import { EnvironmentCard, productionQuery } from "./production"
 import { Workspaces } from "../workspaces/workspace-list"
+import { Pipelines } from "./pipelines"
 import { RecentDeployments } from "../deployments/recent-deployments"
 import { Deployments } from "../deployments/deployments"
 import { Inventory, Pods } from "./development-resources"
@@ -69,11 +70,13 @@ export function LiveProjectDetail({ data, updated }: {
       <TabsList variant="line" aria-label="Project sections" className="max-w-full flex-wrap justify-start gap-y-2 group-data-[orientation=horizontal]/tabs:h-auto [&_button]:h-9 [&_button]:flex-none">
         <TabsTrigger value="overview">Overview</TabsTrigger>
         {canWork && <TabsTrigger value="workspaces">Workspaces</TabsTrigger>}
+        <TabsTrigger value="pipelines">Pipelines</TabsTrigger>
         <TabsTrigger value="deployments">Deployments</TabsTrigger>
         <TabsTrigger value="resources">Resources</TabsTrigger>
         {manager && <TabsTrigger value="members">Members</TabsTrigger>}
         {admin && <TabsTrigger value="settings">Settings</TabsTrigger>}
       </TabsList>
+      <TabsContent value="pipelines"><Pipelines key={data.id} project={data.id} /></TabsContent>
       {admin && <TabsContent value="settings"><ProjectRegistry key={data.id} project={data.id} /><ProjectSettings id={data.id} /></TabsContent>}
       {manager && <TabsContent value="members"><Members admin={!!admin} key={data.id} id={data.id} /></TabsContent>}
       <TabsContent value="overview" className="grid min-w-0 gap-4 @2xl/main:grid-cols-2">

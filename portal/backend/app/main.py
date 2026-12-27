@@ -19,6 +19,7 @@ from .api import (
     members,
     operations,
     overview,
+    pipelines,
     preferences,
     projects,
     promotions,
@@ -78,6 +79,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         members,
         management,
         operations,
+        pipelines,
         preferences,
         workspaces,
     ):
