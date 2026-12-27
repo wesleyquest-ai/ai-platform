@@ -93,6 +93,15 @@ def check_policies(policies, expected_egress=None):
         raise HTTPException(409, "Review service gateway isolation before starting.")
     local = rules.get("allow-same-namespace-ingress", {})
     excluded = {"matchExpressions": [{"key": APP, "operator": "NotIn", "values": [NAME]}]}
+    selectors = (
+        excluded,
+        {
+            "matchExpressions": [
+                *excluded["matchExpressions"],
+                {"key": "platform.ai-platform.io/pipeline", "operator": "DoesNotExist"},
+            ]
+        },
+    )
     # During rollout a namespace can still have the previous policy set.
     deny = rules.pop("default-deny", None)
     if deny is not None and (
@@ -104,7 +113,7 @@ def check_policies(policies, expected_egress=None):
         raise HTTPException(409, "Review namespace isolation before starting.")
     outbound = rules.pop("service-egress", None)
     if outbound is not None and (
-        outbound.get("podSelector") != excluded
+        outbound.get("podSelector") not in selectors
         or outbound.get("policyTypes") != ["Egress"]
         or outbound.get("ingress")
     ):
@@ -118,7 +127,7 @@ def check_policies(policies, expected_egress=None):
         or set(ws.get("policyTypes", [])) != {"Ingress", "Egress"}
         or ws.get("egress")
         or ws.get("ingress") != [{"from": [portal], "ports": [{"port": 8080, "protocol": "TCP"}]}]
-        or local.get("podSelector") != excluded
+        or local.get("podSelector") not in selectors
         or any(
             not rule.get("podSelector", {}).get("matchLabels", {}).get(APP)
             or rule["podSelector"]["matchLabels"][APP] == NAME

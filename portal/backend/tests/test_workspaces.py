@@ -450,6 +450,11 @@ def test_workspace_egress_must_match_site():
         ]
     )
     w.check_policies(baseline)
+    # Both service selectors share this object in the fixture.
+    expressions = outbound["podSelector"]["matchExpressions"]
+    expressions.append({"key": "platform.ai-platform.io/pipeline", "operator": "DoesNotExist"})
+    w.check_policies(baseline)
+    expressions.pop()
     local = [*grant, w.SERVICE_EGRESS]
     egress = {"metadata": policy["metadata"], "spec": dict(policy["spec"], egress=local)}
     ingress = {"metadata": {"name": "workspace-service-ingress"}, "spec": w.SERVICE_INGRESS}
