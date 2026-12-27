@@ -11,6 +11,7 @@ from psycopg_pool import PoolTimeout
 from redis.exceptions import RedisError
 
 from .api import (
+    activity,
     administration,
     delivery,
     editor,
@@ -61,6 +62,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     ctx = Context(settings, auth)
     for module in (
+        activity,
         overview,
         infrastructure_api,
         projects,

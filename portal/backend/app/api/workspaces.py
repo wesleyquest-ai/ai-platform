@@ -1,8 +1,8 @@
 """Project-scoped, owner-only management and one-use browser handoff."""
 
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from kubernetes.client.exceptions import ApiException
@@ -12,7 +12,7 @@ from urllib3.exceptions import HTTPError
 
 from ..catalog import ProjectId
 from ..integrations.kubernetes import _core_api
-from ..integrations.workspaces import Options, Workspaces, identity
+from ..integrations.workspaces import SPEC, Options, Workspaces, identity
 from ..services.allocation import workspace_fit
 from .dependencies import Context
 
@@ -39,6 +39,33 @@ def connect(ctx, project, owner):
         raise HTTPException(503, "Check workspace permissions, project quotas and storage.") from exc
     except (HTTPError, ConfigException, OSError) as exc:
         raise HTTPException(503, "Workspace cluster unavailable.") from exc
+
+
+@asynccontextmanager
+async def record_request(db, user, project, action, name, workspace_id=None):
+    oid = uuid4()
+    target = {"name": name, "id": workspace_id}
+    async with db.pool.connection() as conn:
+        await conn.execute(
+            """INSERT INTO workspace_operations
+            (id,issuer,actor,username,project,action,workspace,workspace_id)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (oid, db.issuer, user.id, user.name, project, action, name, workspace_id),
+        )
+    failure = "Request interrupted. Check Workspaces before retrying."
+    try:
+        yield target
+        failure = None
+    except HTTPException as exc:
+        failure = f"Request failed (HTTP {exc.status_code}). Check workspace status before retrying."
+        raise
+    finally:
+        async with db.pool.connection() as conn:
+            await conn.execute(
+                """UPDATE workspace_operations SET phase='done',updated_at=clock_timestamp(),
+                   workspace=%s,workspace_id=%s,failure=%s WHERE issuer=%s AND id=%s""",
+                (target["name"], target["id"], failure, db.issuer, oid),
+            )
 
 
 def router(ctx: Context):
@@ -72,30 +99,42 @@ def router(ctx: Context):
         return {"fits": await workspace_fit(ctx.settings, cpu, memory, gpu)}
 
     @api.post("", status_code=201)
-    async def create(project_id: ProjectId, owner: Owner, options: Options):
+    async def create(project_id: ProjectId, owner: Owner, options: Options, user: Viewer):
         def provision():
             with connect(ctx, project_id, owner) as ws:
                 return {"id": ws.create(options)}
 
         # The API replicas share a database. Keep the lock through the first start.
         key = f"workspace:{project_id}:{owner}:{options.name}"
-        async with ctx.auth.memberships.pool.connection() as conn:
-            lock = await conn.execute(
-                "SELECT pg_try_advisory_xact_lock(hashtextextended(%s,0)) AS held", (key,)
-            )
-            if not (await lock.fetchone())["held"]:
-                raise HTTPException(409, "Workspace creation in progress. Refresh the workspace list.")
-            return await run_in_threadpool(provision)
+        async with record_request(ctx.auth.memberships, user, project_id, "create", options.name) as target:
+            async with ctx.auth.memberships.pool.connection() as conn:
+                lock = await conn.execute(
+                    "SELECT pg_try_advisory_xact_lock(hashtextextended(%s,0)) AS held", (key,)
+                )
+                if not (await lock.fetchone())["held"]:
+                    raise HTTPException(409, "Workspace creation in progress. Refresh the workspace list.")
+                result = await run_in_threadpool(provision)
+                target["id"] = result["id"]
+                return result
 
     @api.post("/ws-{uid}/{action}")
-    def change(
+    async def change(
         project_id: ProjectId,
         owner: Owner,
+        user: Viewer,
         uid: UUID,
         action: Literal["start", "stop", "restart", "delete"],
     ):
-        with connect(ctx, project_id, owner) as ws:
-            ws.change("ws-" + str(uid), action)
+        name = "ws-" + str(uid)
+
+        def apply():
+            with connect(ctx, project_id, owner) as ws:
+                home = ws.require(name)
+                target["name"] = Options.model_validate_json(home.metadata.annotations[SPEC]).name
+                ws.change_home(home, action)
+
+        async with record_request(ctx.auth.memberships, user, project_id, action, name, name) as target:
+            await run_in_threadpool(apply)
             return {"updated": True}
 
     return api

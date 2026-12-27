@@ -293,6 +293,7 @@ def test_two_project_members_only_control_their_own_workspace(portal, monkeypatc
     from starlette.websockets import WebSocketDisconnect
 
     alice, _, auth = portal
+    auth.memberships.pool.connection.return_value = nullcontext(AsyncMock())
     bob = TestClient(alice.app, base_url=ORIGIN)
     user = Principal(id="bob", admin=False, name="Bob")
     bob.cookies.set(auth.session_cookie, run(auth.sessions.add, user), domain="portal.example.test")

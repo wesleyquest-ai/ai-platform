@@ -26,10 +26,11 @@ def router(ctx: Context):
               started_at,updated_at,failure,revision,target,resources,events,
               CASE WHEN failure IS NOT NULL THEN 'Failed' WHEN phase='done' THEN 'Succeeded'
               ELSE 'Running' END AS status FROM service_operations
-              WHERE issuer=%s AND project=ANY(%s) AND (actor=%s OR project=ANY(%s))
+              WHERE issuer=%s AND ((%s AND (%s::text IS NULL OR project=%s))
+                OR (project=ANY(%s) AND (actor=%s OR project=ANY(%s))))
               AND (%s::uuid IS NULL OR id=%s)
               ORDER BY started_at DESC,id LIMIT 11 OFFSET %s""",
-                (store.issuer, allowed, user.id, owners, oid, oid, offset),
+                (store.issuer, user.admin, project, project, allowed, user.id, owners, oid, oid, offset),
             )
             return await rows.fetchall()
 

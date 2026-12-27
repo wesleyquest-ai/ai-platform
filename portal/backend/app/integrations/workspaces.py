@@ -464,7 +464,10 @@ class Workspaces:
         self.apps.create_namespaced_deployment(self.ns, deploy, _request_timeout=_TIMEOUT)
 
     def change(self, name, action):
-        home = self.require(name)
+        self.change_home(self.require(name), action)
+
+    def change_home(self, home, action):
+        name = home.metadata.name
         dep = self.deployment(home)
         if action == "delete":
             if dep:

@@ -1,0 +1,89 @@
+"""Role-scoped summaries. Detailed project traces remain operator-only."""
+
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Query
+
+from ..catalog import ProjectId
+from .dependencies import Context
+
+
+def router(ctx: Context):
+    api = APIRouter(prefix="/activity")
+    Viewer = ctx.viewer
+
+    @api.get("")
+    async def listing(
+        user: Viewer,
+        q: str = Query("", max_length=100),
+        project: ProjectId | None = None,
+        resource: Literal["project", "workspace", "deployment"] | None = None,
+        service: str | None = Query(None, max_length=63),
+        environment: Literal["dev", "prod"] | None = None,
+        status: Literal["Running", "Failed", "Succeeded"] | None = None,
+        hours: Literal["24", "168", "720"] | None = None,
+        page: int = Query(1, ge=1, le=100000),
+        operation: UUID | None = None,
+    ):
+        if not user:
+            raise HTTPException(401, "Sign in required.")
+        db = ctx.auth.memberships
+        if not db:
+            raise HTTPException(503, "Activity unavailable.")
+        allowed = [p for p in ctx.project_ids() if user.can_read(p)] if not user.admin else []
+        owners = [p for p in allowed if user.roles.get(p) == "owner"]
+        async with db.pool.connection() as conn:
+            rows = await conn.execute(
+                """WITH visible AS (
+                    SELECT id,username,project,resource,kind,action,service,environment,workspace,
+                      actor=%(actor)s AS own,workspace_id,phase,started_at,updated_at,
+                      CASE WHEN failure IS NOT NULL THEN 'Failed'
+                           WHEN phase='done' THEN 'Succeeded' ELSE 'Running' END AS status,
+                      CASE WHEN resource='project' AND NOT %(admin)s AND failure IS NOT NULL
+                           THEN 'Project operation failed. Contact a platform administrator.'
+                           ELSE failure END AS failure
+                    FROM portal_activity
+                    WHERE issuer=%(issuer)s AND (%(admin)s OR project=ANY(%(owners)s)
+                       OR (project=ANY(%(allowed)s) AND actor=%(actor)s))
+                    AND (%(operation)s::uuid IS NULL OR id=%(operation)s)
+                ), matches AS (
+                    SELECT * FROM visible WHERE (%(project)s::text IS NULL OR project=%(project)s)
+                    AND (%(resource)s::text IS NULL OR resource=%(resource)s)
+                    AND (%(service)s::text IS NULL OR service=%(service)s)
+                    AND (%(environment)s::text IS NULL OR environment=%(environment)s)
+                    AND (%(hours)s::integer IS NULL OR
+                         started_at>=now()-make_interval(hours=>%(hours)s::integer))
+                    AND strpos(lower(concat_ws(' ',action,CASE WHEN kind='service' THEN 'service'
+                        ELSE resource END,project,workspace,service,environment,username)),lower(%(q)s))>0
+                ), page AS (
+                    SELECT * FROM matches WHERE (%(status)s::text IS NULL OR status=%(status)s)
+                    ORDER BY started_at DESC,id LIMIT 16 OFFSET %(offset)s
+                )
+                SELECT count(*) AS total,count(*) FILTER (WHERE status='Running') AS running,
+                    count(*) FILTER (WHERE status='Succeeded') AS succeeded,
+                    count(*) FILTER (WHERE status='Failed') AS failed,
+                    (SELECT json_agg(page ORDER BY started_at DESC,id) FROM page) AS items
+                FROM matches""",
+                dict(
+                    issuer=db.issuer,
+                    admin=user.admin,
+                    actor=user.id,
+                    owners=owners,
+                    allowed=allowed,
+                    project=project,
+                    resource=resource,
+                    service=service,
+                    environment=environment,
+                    status=status,
+                    hours=hours,
+                    q=q.strip(),
+                    operation=operation,
+                    offset=(page - 1) * 15,
+                ),
+            )
+            counts = await rows.fetchone()
+            items = counts.pop("items") or []
+            return {"items": items[:15], "more": len(items) > 15, "counts": counts}
+
+    return api

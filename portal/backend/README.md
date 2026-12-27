@@ -207,6 +207,12 @@ The API never runs remote Python.
 
 Deploy the backend first. Startup applies `003_operations.sql` under the existing migration lock. Previous deletion records get stable operation IDs. Create and update tracking begins with this release. Keep the existing portal database and volume.
 
+Deploy all backend replicas before the Activity UI. The existing startup lock protects migration `011_activity.sql`, which adds `workspace_operations` and a read-only `portal_activity` view over the three histories. Existing service and project records remain in place. Workspace history starts at rollout.
+
+GET `/api/v1/activity` supports `q`, `project`, `resource` (project, workspace, deployment), `service`, `environment`, `hours`, `status`, `page` and `operation` (UUID). Each page returns up to 15 summaries. The issuer and project grants restrict both counts and rows. Administrators can read all operations for the issuer, owners can read their projects, and other current members can read their own operations. Detailed project traces remain administrator-only.
+
+Workspace success means that the workspace API handled the request. Check runtime readiness separately in Workspaces. An unconfirmed request appears as failed after 15 minutes. Check the cluster state before retrying.
+
 Platform administrators can read the following endpoints under `/api/v1/admin/operations`.
 
 - GET the collection with `q`, `project`, `kind`, `hours` (24, 168 or 720), `status` and `page` for 15 results per page. Counts cover all matching operations before status filtering and pagination. Use `latest=true` for the latest operation per project excluding completed deletions.
@@ -223,7 +229,7 @@ Run the database integration tests with `TEST_DATABASE_URL` pointing to a dispos
 
 The startup migration `004_project_preferences.sql` stores favorites and visits per issuer, subject and project. GET `/api/v1/me/projects` returns only accessible catalog entries and aggregate member counts. POST `/api/v1/me/projects/{id}` accepts a single `action` of `favorite`, `unfavorite` or `visit` from the configured portal origin. The [PostgreSQL upsert](https://www.postgresql.org/docs/current/sql-insert.html) preserves the other field when multiple replicas handle requests.
 
-Roll out the updated GitOps validator and all backend replicas before allowing editors to save descriptions. Older catalog readers reject unknown fields. Project descriptions are optional single-line text up to 300 characters. Live mode excludes sample workspace, summary, resource, service and activity endpoints. Use the live usage and infrastructure APIs and administrator operations instead.
+Roll out the updated GitOps validator and all backend replicas before allowing editors to save descriptions. Older catalog readers reject unknown fields. Project descriptions are optional single-line text up to 300 characters. Live mode excludes sample workspace, summary, resource, service and activity endpoints. Use the live usage and infrastructure APIs and the scoped Activity endpoint instead.
 
 ### Cluster usage history
 
