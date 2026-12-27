@@ -1,4 +1,6 @@
+import {PageToolbar} from "@/components/common/page-toolbar"
 import {ResourcePage,useResourceNavigation} from "@/components/common/resource-page"
+import { compareValues } from "@/lib/list"
 import { nodeRemaining } from "./pool"
 import { useSearchParams } from "react-router"
 import { useUrlFilter } from "@/hooks/use-url-filter"
@@ -23,6 +25,10 @@ export function Nodes({ nodes }: { nodes: InfrastructureNode[] }) {
   const [,reset] = useSearchParams()
   const issue = (n:InfrastructureNode)=>Number(!n.ready || n.memory_pressure || n.disk_pressure || n.cordoned)
   const visible = nodes.filter(n=>n.name.toLowerCase().includes(search.trim().toLowerCase())).sort((a,b)=>{
+    if(sort==="used-cpu" || sort==="used-memory"){
+      const key=sort==="used-cpu"?"cpu_cores":"memory_bytes"
+      return compareValues(a.usage?.[key],b.usage?.[key],true)||a.name.localeCompare(b.name)
+    }
     if(sort==="cpu_cores" || sort==="memory_bytes") {
       return (nodeRemaining(b, sort) ?? -1) - (nodeRemaining(a, sort) ?? -1) || a.name.localeCompare(b.name)
     }
@@ -36,15 +42,15 @@ export function Nodes({ nodes }: { nodes: InfrastructureNode[] }) {
     <div className="p-5">
       <h2 className="font-semibold">Nodes</h2>
       <p className="mt-1 text-sm text-muted-foreground">{nodes.length
-        ? `${nodes.filter(node => node.ready).length} of ${nodes.length} ready · Requests / allocatable · Estimated remaining`
+        ? `${nodes.filter(node => node.ready).length} of ${nodes.length} ready · Requests / allocatable · Container usage`
         : "No node metrics available"}</p>
-      <div className="mt-3 flex flex-wrap gap-2">
+      <PageToolbar className="mt-3">
         <SearchField label="Search nodes" value={search} onChange={setSearch}/>
         <Choice label="Sort nodes" value={sort} onChange={setSort} options={[
-          ["attention","Needs attention first"],["name","Name A–Z"],["cpu_cores","Most CPU left"],["memory_bytes","Most memory left"]
+          ["attention","Needs attention first"],["name","Name A–Z"],["used-cpu","Highest CPU usage"],["used-memory","Highest memory usage"],["cpu_cores","Most CPU left"],["memory_bytes","Most memory left"]
         ]}/>
         {(search || sort!=="attention") && <ClearFilters clear={()=>reset({})}/>}
-      </div>
+      </PageToolbar>
     </div>
     {!visible.length && search && <p role="status" className="p-5 text-sm">No matching nodes.</p>}
       <div className="divide-y">{visible.map(node=>
@@ -71,8 +77,8 @@ function NodeLabel({node}:{node:InfrastructureNode}) {
 function NodeMeters({node}:{node:InfrastructureNode}) {
   return <>
         {metrics.map(metric => <div key={metric.key} className="space-y-1">
-          <Utilization metric={metric} usage={node.requests ?? missing} limit={node.allocatable} />
-          <p className="text-xs text-muted-foreground">Remaining · {remaining(node, metric)}</p>
+          <Utilization metric={metric} label={metric.title+" requests"} usage={node.requests ?? missing} limit={node.allocatable} />
+          <p className="text-xs text-muted-foreground">Usage · {node.usage?.[metric.key]==null?"—":metric.format(node.usage[metric.key]!)} · Remaining · {remaining(node, metric)}</p>
         </div>)}
   </>
 }

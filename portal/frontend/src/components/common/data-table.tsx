@@ -1,7 +1,9 @@
+import {Pagination} from "./pagination"
+import {PageToolbar} from "@/components/common/page-toolbar"
 import {
   flexRender, getSortedRowModel, getCoreRowModel, getFilteredRowModel, getPaginationRowModel, useReactTable, type ColumnDef,
 } from "@tanstack/react-table"
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Columns3 } from "lucide-react"
+import { ArrowDown, ArrowUp, ArrowUpDown, Columns3 } from "lucide-react"
 import { useUrlFilter } from "@/hooks/use-url-filter"
 import { useEffect, useMemo } from "react"
 import { Button } from "@/components/ui/button"
@@ -60,7 +62,7 @@ export function DataTable<T extends { id: string; status: string }>({ data, colu
 
   return (
     <div className={cn("@container/table min-w-0 overflow-hidden bg-card", !preview && "rounded-xl border")}>
-      {!preview && <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-card p-3.5 sm:px-5">
+      {!preview && <PageToolbar className="border-b p-4 sm:px-5">
         <SearchField label={`Search ${noun}`} value={search} onChange={v=>{ if(server) change({q:v});else {table.setPageIndex(0); setSearch(v)} }}/>
         <Choice label="Status" value={status} className="min-w-36"
           options={[["", "All statuses"], ...statuses.map(value => [value, value === "attention" ? "Needs attention" : value] as const)]}
@@ -85,10 +87,10 @@ export function DataTable<T extends { id: string; status: string }>({ data, colu
           next.delete("status")
           return next
         })}}/>}
-      </div>}
+      </PageToolbar>}
       <Table className={secondaryColumns && "table-fixed @lg/table:table-auto"}>
         <caption className="sr-only">{noun}</caption>
-        <TableHeader className="bg-background">
+        <TableHeader>
           {table.getHeaderGroups().map(group => <TableRow key={group.id}>
             {group.headers.map(header => {
               const content = header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())
@@ -125,12 +127,11 @@ export function DataTable<T extends { id: string; status: string }>({ data, colu
       </Table>
       {!preview && <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-sm sm:px-5 text-muted-foreground">
         <span aria-live="polite">{count ? `${pageIndex * pageSize + 1}–${pageIndex * pageSize + rows.length} of ${count}` : "0 results"}</span>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span>Rows</span>
           <Choice label="Rows per page" value={String(pageSize)} options={choices(["10", "25", "50"])}
             className="h-8" onChange={size => table.setPageSize(Number(size))} />
-          <Button variant="outline" size="icon" className="size-8" aria-label="Previous page" disabled={!table.getCanPreviousPage()} onClick={() => table.previousPage()}><ChevronLeft /></Button>
-          <Button variant="outline" size="icon" className="size-8" aria-label="Next page" disabled={!table.getCanNextPage()} onClick={() => table.nextPage()}><ChevronRight /></Button>
+          <Pagination compact page={pageIndex+1} more={table.getCanNextPage()} go={p=>table.setPageIndex(p-1)}/>
         </div>
       </div>}
     </div>

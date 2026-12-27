@@ -5,7 +5,7 @@ import { Link, useSearchParams } from "react-router"
 import { useQuery } from "@tanstack/react-query"
 import { SearchField, ClearFilters, Choice, environments } from "@/components/common/filters"
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
-import { Refresh, RelativeTime } from "@/components/common/refresh"
+import { RelativeTime } from "@/components/common/refresh"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { sessionQuery } from "@/features/auth/api"
@@ -87,9 +87,18 @@ function Binding({ item, canCheck, global }: { item: Connection; canCheck: boole
   )
 }
 
-export function Connections({ project }: { project?: string }) {
+export function useConnections(project?: string, enabled = true) {
   const user = useQuery(sessionQuery).data?.user
-  const query = useDashboardQuery({ ...catalogQuery(user, true, project), enabled: !!user })
+  const query = useDashboardQuery({ ...catalogQuery(user, true, project), enabled: enabled && !!user })
+  return { user, query, project }
+}
+
+export function Connections({ project }: { project: string }) {
+  const catalog = useConnections(project)
+  return <ConnectionList {...catalog} />
+}
+
+export function ConnectionList({ query, user, project }: ReturnType<typeof useConnections>) {
   const [params, setParams] = useSearchParams()
   const q = project ? "" : (params.get("q") ?? "")
   const env = project ? "" : (params.get("env") ?? "")
@@ -110,9 +119,9 @@ export function Connections({ project }: { project?: string }) {
     return connections.length ? [{ ...app, connections }] : []
   })
   return (
-    <div className="grid min-w-0 gap-3">
+    <div className="grid min-w-0 gap-4">
       {!project && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-5">
           <SearchField label="Search connections" value={q} onChange={(value) => change("q", value)} />
           <Choice
             label="Environment"
@@ -121,9 +130,6 @@ export function Connections({ project }: { project?: string }) {
             onChange={(v) => change("env", v)}
           />
           {(q || env) && <ClearFilters clear={() => setParams({})} />}
-          <div className="ml-auto">
-            <Refresh updated={query.dataUpdatedAt} />
-          </div>
         </div>
       )}
       <QueryFeedback query={query} />

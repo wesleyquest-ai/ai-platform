@@ -1,3 +1,4 @@
+import {PageToolbar} from "@/components/common/page-toolbar"
 import {pageNumber} from "@/lib/list"
 import { WorkspacePage, useWorkspaceSelection } from "./workspace-detail"
 import { StatusFilters } from "@/components/common/status-filters"
@@ -114,7 +115,7 @@ function PersonalWorkspaces() {
     {!query.data.enabled ? <p>Workspaces are disabled.</p> : !entries.length ?
       <p>Workspace access requires the developer or owner role.</p> : <>
       <StatusFilters options={options} value={state} onChange={v=>filter("state",v)}/>
-      <div className="flex flex-wrap gap-2">
+      <PageToolbar>
         <SearchField label="Search workspaces" value={search} onChange={v=>filter("q",v)}/>
         <Choice searchable label="Project" value={project} onChange={v=>filter("project",v)}
           options={[["","All projects"],...choices(entries.map(([key])=>key).sort())]}/>
@@ -127,7 +128,7 @@ function PersonalWorkspaces() {
           </DropdownMenuContent>
         </DropdownMenu>}
         {(project || state || search) && <ClearFilters clear={()=>{saveState("");setParams({})}}/>}
-      </div>
+      </PageToolbar>
       <p role="status" className={visible.length ? "sr-only" : "text-sm text-muted-foreground"}>{project && !(project in query.data.projects) ? "Project unavailable." :
         !visible.length ? "No matching workspaces." : count+" workspace"+(count===1?"":"s")}</p>
       {pages > 1 && <nav aria-label="Workspace projects" className="flex items-center gap-3 text-sm">

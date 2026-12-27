@@ -40,7 +40,7 @@ test("temporary failure keeps rows, retry recovers, 403 hides previous data", as
   await expect(page.getByText(/Refresh failed/)).toHaveCount(0)
   status["/projects"] = 403
   await refresh(page).click()
-  await expect(page.getByText("Unable to load data")).toBeVisible()
+  await expect(page.getByText("Access denied", {exact:true})).toBeVisible()
   await expect(row).toHaveCount(0)
 })
 

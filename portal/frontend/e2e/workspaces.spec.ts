@@ -62,7 +62,7 @@ test("member can start creation from home and see quota and placement separately
   responses["/projects/alpha/workspaces"] = inventory
   responses["/projects/alpha/workspaces/capacity"] = { fits: false }
   await page.goto("/")
-  await expect(page.getByText("Welcome back, Member")).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible()
   await expect(page.getByText("Register service")).toHaveCount(0)
   await page.setViewportSize({ width: 320, height: 780 })
   await page.getByRole("link", { name: "New workspace" }).click()

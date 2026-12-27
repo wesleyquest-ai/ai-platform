@@ -1,3 +1,5 @@
+from typing import Literal
+
 import httpx
 from fastapi import APIRouter, HTTPException, Query
 from kubernetes.client.exceptions import ApiException
@@ -69,6 +71,17 @@ def router(ctx: Context) -> APIRouter:
         if not settings.infrastructure_enabled:
             return {}
         return await nfs_usage.read(settings.prometheus_url)
+
+    @api.get("/infrastructure/storage/history")
+    async def storage_history(user: Viewer, window: Literal["1h", "6h", "24h", "7d"] = "1h"):
+        if not user or not user.admin:
+            raise HTTPException(403, "Administrator access is required.")
+        if not settings.infrastructure_enabled or not settings.prometheus_url:
+            return {}
+        try:
+            return await nfs_usage.history(settings.prometheus_url, window)
+        except (httpx.HTTPError, ValueError) as exc:
+            raise HTTPException(503, "NFS history unavailable. Check the usage collector.") from exc
 
     @api.get("/infrastructure/services/history")
     async def service_history(user: Viewer, ids: ProjectIds) -> ServiceHistory:

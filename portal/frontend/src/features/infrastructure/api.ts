@@ -41,6 +41,7 @@ export type InfrastructureSnapshot = InfrastructureTotals & Allocation & {
   namespace_count: number | null
   running_pods: number | null
   pending_pods: number | null
+  pending_reasons?:Record<string,Record<string,number>>
   nodes: InfrastructureNode[]
   usage_groups: UsageGroup[]
 }

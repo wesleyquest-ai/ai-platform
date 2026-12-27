@@ -1,3 +1,7 @@
+import {PageToolbar} from "@/components/common/page-toolbar"
+import { ViewTabs } from "@/components/common/view-tabs"
+import { Tabs, TabsContent, TabsTrigger } from "@/components/ui/tabs"
+import { Statistics } from "./statistics"
 import { pageNumber } from "@/lib/list"
 import { StatusFilters } from "@/components/common/status-filters"
 import { filterParams } from "@/lib/filter-params"
@@ -22,7 +26,27 @@ import { useMediaQuery } from "@/hooks/use-mobile"
 
 export function Activity({scope}:{scope?:string}) {
   const session = useQuery(sessionQuery)
+  const [params,set] = useSearchParams()
   if (session.isPending) return <LoadingState />
+  if(!scope && session.data?.user?.admin){
+    const section=params.get("section")==="statistics"?"statistics":"operations"
+    return <>
+      <PageHeading title="Activity" demo={false} action={<Refresh/>}/>
+      <Tabs value={section} className="min-w-0 gap-4" onValueChange={v=>{
+        const next=new URLSearchParams(params)
+        if(v==="statistics") next.set("section",v)
+        else next.delete("section")
+        set(next)
+      }}>
+        <ViewTabs value={section} label="Activity views">
+          <TabsTrigger value="operations">Operations</TabsTrigger>
+          <TabsTrigger value="statistics">Statistics</TabsTrigger>
+        </ViewTabs>
+        <TabsContent className="min-w-0" value="operations"><History admin/></TabsContent>
+        <TabsContent className="min-w-0" value="statistics"><Statistics/></TabsContent>
+      </Tabs>
+    </>
+  }
   return session.data?.user ? <History scope={scope} admin={session.data.user.admin} /> : <Navigate replace to="/" />
 }
 
@@ -78,13 +102,14 @@ function History({ admin,scope }: { admin: boolean;scope?:string }) {
   const counts = query.data?.counts
   return (
     <>
-      {!scope && <PageHeading title="Activity" demo={false} action={<Refresh updated={query.dataUpdatedAt} />} />}
+      {!scope && !admin && <PageHeading title="Activity" demo={false} action={<Refresh updated={query.dataUpdatedAt} />} />}
+      <div className="grid min-w-0 gap-4">
       <StatusFilters
         value={status}
-        options={statuses.filter(([value])=>value!=="Unconfirmed"||counts?.unconfirmed||status==="Unconfirmed").map(([value, key]) => ({ value, label: value, count: counts?.[key] }))}
+        options={statuses.map(([value, key]) => ({ value, label: value, count: counts?.[key] }))}
         onChange={(value) => change("status", value === "All" ? "" : value)}
       />
-      <div className="flex flex-wrap gap-2">
+      <PageToolbar>
         <SearchField label="Search activities" value={q} maxLength={100} onChange={(v) => change("q", v)} />
         <Choice
           label="Resource"
@@ -132,7 +157,7 @@ function History({ admin,scope }: { admin: boolean;scope?:string }) {
           </Button>
         )}
         {(resource || hours || q || (!scope && project) || status !== "All") && <ClearFilters clear={() => setParams({})} />}
-      </div>
+      </PageToolbar>
       <SplitView
         name="Operation"
         selected={id}
@@ -180,6 +205,7 @@ function History({ admin,scope }: { admin: boolean;scope?:string }) {
           </div>
         </section>
       </SplitView>
+      </div>
     </>
   )
 }

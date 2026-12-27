@@ -1,5 +1,8 @@
+import {ResourceHeader} from "@/components/common/page-toolbar"
+import {CopyButton} from "@/components/operations/copy-button"
+import {PageToolbar} from "@/components/common/page-toolbar"
 import {compareValues} from "@/lib/list"
-import { SplitView, SummaryItem } from "@/components/common/split-view"
+import { ResourcePage, useResourceNavigation } from "@/components/common/resource-page"
 import { Choice, SearchField, ClearFilters } from "@/components/common/filters"
 import { ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, ChevronRight } from "lucide-react"
 import { Link } from "react-router"
@@ -18,7 +21,7 @@ function NamespaceRow({ row, total, toggle }: { row: Namespace; total: ComputeRe
     <TableRow className="cursor-pointer tabular-nums max-sm:grid max-sm:px-3 max-sm:py-2" onClick={toggle}>
       <TableCell className="py-3 sm:pl-5">
         <button type="button" className="focus-ring flex w-full items-center gap-2 rounded text-left"
-          onClick={event => { event.stopPropagation(); toggle() }}>
+          data-resource-key={row.namespace} onClick={event => { event.stopPropagation(); toggle() }}>
           <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
           <span className="min-w-0 font-medium whitespace-normal [overflow-wrap:anywhere]">
             {row.namespace}
@@ -37,10 +40,7 @@ function NamespaceRow({ row, total, toggle }: { row: Namespace; total: ComputeRe
 
 function NamespaceDetail({row,total}:{row:Namespace;total:ComputeResources}) {
   return <>
-    <header className="border-b pb-4 pr-20">
-      <h2 className="break-all text-lg font-semibold">{row.namespace}</h2>
-      <p className="text-sm text-muted-foreground">{usageGroups[row.name].label}</p>
-    </header>
+    <ResourceHeader name={row.namespace} actions={<CopyButton text={row.namespace} label="Copy namespace"/>}>{usageGroups[row.name].label}</ResourceHeader>
     <div className="min-h-0 space-y-5 overflow-y-auto py-4 text-sm">
       <h3 className="font-medium">Share of cluster usage</h3>
       {metrics.map(metric=><section key={metric.key} className="space-y-1">
@@ -67,7 +67,7 @@ function NamespaceDetail({row,total}:{row:Namespace;total:ComputeResources}) {
 }
 
 export function Namespaces({ groups, total }: { total: ComputeResources; groups: UsageGroup[] }) {
-  const [selectedName,select] = useUrlFilter("namespace")
+  const {id:selectedName,open:select,close} = useResourceNavigation("namespace",[])
   const [, reset] = useSearchParams()
   const [search, setSearch] = useUrlFilter("q")
   const [group, setGroup] = useUrlFilter("group", "all")
@@ -81,28 +81,21 @@ export function Namespaces({ groups, total }: { total: ComputeResources; groups:
       const right = b.usage[sort.key]
       return compareValues(left,right,sort.descending) || a.namespace.localeCompare(b.namespace)
     })
-  const current = rows.find(row=>row.namespace===selectedName)
-  return <Card className={current ? "min-w-0 gap-4 border-0 bg-transparent py-0 shadow-none" : "min-w-0 gap-4 overflow-hidden py-5 shadow-none"}>
-    <div className={current ? "space-y-1" : "space-y-1 px-5"}>
+  const current = all.find(row=>row.namespace===selectedName)
+  if(selectedName) return <ResourcePage name="Namespace" back="Namespaces" close={close}>
+    {current ? <NamespaceDetail row={current} total={total}/> : <p role="alert">Namespace unavailable.</p>}
+  </ResourcePage>
+  return <Card className="min-w-0 gap-4 overflow-hidden py-5 shadow-none">
+    <div className="space-y-1 px-5">
       <CardTitle><h2>Namespace usage</h2></CardTitle>
-      <CardDescription>Bars show shares of measured cluster usage across all namespaces, even when filtered. Select a row for regular container requests and limits.</CardDescription>
+      <CardDescription>Share of measured cluster usage across all namespaces.</CardDescription>
     </div>
-    <div className={current ? "flex flex-wrap gap-2" : "flex flex-wrap gap-2 px-5"}>
+    <PageToolbar className="px-5">
       <SearchField label="Search namespaces" value={search} onChange={setSearch}/>
       <Choice label="Namespace group" value={group} onChange={setGroup}
         options={[["all","All groups"],...groups.map(g=>[g.name,usageGroups[g.name].label] as const)]}/>
       {(search || group!=="all" || order!=="-cpu_cores") && <ClearFilters clear={()=>reset({})}/>}
-    </div>
-    <SplitView name="Namespace" selected={current?.namespace} close={()=>select("")}
-      detail={current && <NamespaceDetail key={current.namespace} row={current} total={total}/>}
-      summary={rows.map(row=><SummaryItem key={row.namespace} selected={row===current} label={row.namespace} choose={()=>select(row.namespace)}>
-        <strong className="block">{row.namespace}</strong>
-        <span className="block text-xs text-muted-foreground">{usageGroups[row.name].label}</span>
-        <span className="block text-xs tabular-nums">{metrics.map(m=>{
-          const value=row.usage[m.key]
-          return value==null ? "—" : m.format(value)
-        }).join(" · ")}</span>
-      </SummaryItem>)}>
+    </PageToolbar>
     <Table aria-label="Namespace usage" className="table-fixed max-sm:block">
       <TableHeader className="max-sm:block"><TableRow className="max-sm:flex max-sm:gap-3 max-sm:px-3">
         <TableHead className="pl-5 max-sm:sr-only">Namespace</TableHead>
@@ -121,7 +114,6 @@ export function Namespaces({ groups, total }: { total: ComputeResources; groups:
         {rows.map(row => <NamespaceRow toggle={()=>select(row.namespace)} key={row.namespace} row={row} total={total} />)}
       </TableBody>
     </Table>
-    </SplitView>
     {!rows.length && <p className="px-5 text-sm text-muted-foreground">No matching namespaces.</p>}
   </Card>
 }

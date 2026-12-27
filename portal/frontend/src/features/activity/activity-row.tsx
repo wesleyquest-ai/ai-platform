@@ -1,3 +1,4 @@
+import {RelativeTime} from "@/components/common/refresh"
 import { CircleAlert, CircleCheck, LoaderCircle } from "lucide-react"
 import { elapsed, type Operation } from "@/components/operations/api"
 import { operationStatus,operationLabels } from "@/components/operations/labels"
@@ -63,9 +64,7 @@ function ActivityRow({
         <span className="block pl-5 text-muted-foreground tabular-nums @sm/list:hidden">{duration}</span>
       </span>
       <span className="hidden truncate text-muted-foreground @3xl/list:block">{op.username}</span>
-      <time dateTime={op.started_at} className="hidden text-muted-foreground @3xl/list:block">
-        {start}
-      </time>
+      <span className="hidden @3xl/list:block"><RelativeTime time={Date.parse(op.started_at)}/></span>
       <span className="hidden text-right tabular-nums @sm/list:block">{duration}</span>
     </button>
   )

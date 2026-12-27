@@ -87,6 +87,13 @@ def _host_query(expr: str) -> str:
 
 
 DETAIL_QUERIES = {
+    "pending_reasons": (
+        "count by (namespace,reason) (max by (namespace,pod,uid,reason) ("
+        '((kube_pod_container_status_waiting_reason{reason!=""} == 1) or '
+        'label_replace(kube_pod_status_unschedulable == 1, "reason", "Unschedulable", "pod", ".*")) '
+        'and on(namespace,pod,uid) (kube_pod_status_phase{phase="Pending"} == 1)))',
+        ("namespace", "reason"),
+    ),
     "active_pods": (
         'max by (namespace,pod,uid,phase) (kube_pod_status_phase{phase=~"Running|Pending|Unknown"}) == 1',
         ("namespace", "pod", "uid", "phase"),
@@ -220,6 +227,7 @@ async def read_snapshot(
     discovery = results[required]
     labels = {} if isinstance(discovery, BaseException) else service_labels(discovery)
     platform = platform | labels.keys()
+    pod_query_ok = False
     extra = {key: {} for key in DETAIL_QUERIES}
     if detailed:
         for (key, (_, dimensions)), result in zip(
@@ -229,6 +237,8 @@ async def read_snapshot(
                 if isinstance(result, BaseException):
                     raise result
                 extra[key] = _index(result, *dimensions)
+                if key == "active_pods":
+                    pod_query_ok = True
             except (ValueError, httpx.HTTPError) as exc:
                 logging.getLogger(__name__).warning("Missing %s metrics (%s)", key, type(exc).__name__)
 
@@ -293,6 +303,10 @@ async def read_snapshot(
             )
         )
     inventory = {name for (name,) in extra["namespaces"]}
+    # An empty scoped result alone cannot distinguish idle services from missing metrics.
+    if pod_query_ok and extra["pods"]:
+        for name in inventory & platform:
+            platform_pods.setdefault(name, [])
     namespaces = inventory | by_namespace.keys() | ns_requests.keys() | ns_limits.keys()
     for name in sorted(namespaces | projects | platform | {"kube-system"}):
         group = _group_name(name, projects, platform)
@@ -315,12 +329,17 @@ async def read_snapshot(
         )
         for name, members in groups.items()
     ]
+    reasons: dict[str, dict[str, int]] = {}
+    for (namespace, reason), count in extra["pending_reasons"].items():
+        if count > 0:
+            reasons.setdefault(namespace, {})[reason] = int(count)
     return InfrastructureSnapshot(
         evaluated_at=evaluated_at,
         service_labels_available=bool(labels),
         capacity=_total((node.capacity for node in nodes), require_all=True),
         namespace_count=len(inventory) or None,
         running_pods=extra["pods"].get(("Running",)),
+        pending_reasons=reasons,
         pending_pods=extra["pods"].get(("Pending",)),
         requests=_total(requests.values()),
         limits=_total(limits.values()),

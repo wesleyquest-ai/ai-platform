@@ -10,18 +10,8 @@ type Props = {
   selected?: string | null
   close: () => void
   children: ReactNode
-  summary?: ReactNode
   detail: ReactNode
   initial?: number
-}
-
-export function SummaryItem({ label, selected, choose, children }: {
-  label:string; selected:boolean; choose:()=>void; children:ReactNode
-}) {
-  return <button data-split-item aria-label={label} aria-pressed={selected} onClick={choose}
-    className="focus-ring block w-full space-y-2 border-b px-4 py-3 text-left text-sm last:border-0 hover:bg-muted/50 focus-visible:outline-offset-[-3px] aria-pressed:bg-primary/10 aria-pressed:shadow-[inset_3px_0_var(--primary)] [overflow-wrap:anywhere]">
-    {children}
-  </button>
 }
 
 function readWidth(key:string, fallback:number) {
@@ -32,7 +22,7 @@ function readWidth(key:string, fallback:number) {
   return fallback
 }
 
-export function SplitView({name,selected,close,children,summary,detail,initial=40}: Props) {
+export function SplitView({name,selected,close,children,detail,initial=40}: Props) {
   const user = useQuery(sessionQuery).data?.user
   const key = "portal-split:" + user?.id + ":" + name
   const id = useId()
@@ -90,12 +80,11 @@ export function SplitView({name,selected,close,children,summary,detail,initial=4
     setExpanded(false)
     close()
   }
-  return <div ref={root} className={cn("min-w-0 scroll-mt-16", open && "grid h-[clamp(27rem,calc(100dvh-18rem),65rem)] min-h-0 grid-rows-[minmax(0,1fr)]",
+  return <div ref={root} className={cn("min-w-0 scroll-mt-16", "grid h-[clamp(27rem,calc(100dvh-18rem),65rem)] min-h-0 grid-rows-[minmax(0,1fr)]",
     open && single && "h-[calc(100dvh-5rem)]")}
     style={open && !single ? {gridTemplateColumns:ratio+"% 16px minmax(0,1fr)"} : undefined}>
     <div id={id} ref={list} hidden={open && single}
-      className={cn("min-w-0",open && "min-h-0 overflow-y-auto overscroll-contain",
-        open && summary && "rounded-xl border bg-card")}
+      className="min-h-0 min-w-0 overflow-y-auto overscroll-contain"
       onKeyDown={event=>{
         if (!["ArrowUp","ArrowDown"].includes(event.key) || !(event.target instanceof HTMLElement) ||
           !event.target.matches("[data-split-item]")) return
@@ -104,7 +93,7 @@ export function SplitView({name,selected,close,children,summary,detail,initial=4
         event.preventDefault()
         if (next) { next.focus({preventScroll:true}); next.click() }
       }}>
-      {open && summary ? summary : children}
+      {children}
     </div>
     {open && !single && <div role="separator" aria-label={"Resize "+name+" list"} aria-controls={id}
       aria-orientation="vertical" aria-valuemin={min} aria-valuemax={max} aria-valuenow={ratio}

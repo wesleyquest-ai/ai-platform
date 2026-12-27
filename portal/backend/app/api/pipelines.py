@@ -54,6 +54,7 @@ def router(ctx: Context):
         env: Literal["dev", "prod", "all"] = "dev",
         project: ProjectId | None = None,
         health: bool = False,
+        pin: list[str] = Query(default=[]),
         view: Literal["full", "list", "overview"] = "full",
         q: str = Query("", max_length=200),
         status: Literal["", "Failed", "Running", "Paused", "Unavailable"] = "",
@@ -93,7 +94,7 @@ def router(ctx: Context):
             payload = {"items": items}
         else:
             payload = await page_of(
-                ctx.auth.memberships, keys, q, status, sort, page, view == "overview", focus
+                ctx.auth.memberships, keys, q, status, sort, page, view == "overview", focus, pins=pin
             )
         return dict(
             **payload,

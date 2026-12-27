@@ -1,3 +1,5 @@
+import {ResourceHeader} from "@/components/common/page-toolbar"
+import { CopyButton } from "@/components/operations/copy-button"
 import { PipelineControls } from "./pipeline-controls"
 import { useRecentResource } from "@/hooks/use-recent-resource"
 import { PipelineRelease } from "./pipeline-release"
@@ -44,17 +46,13 @@ export function PipelineDetail({ item }: { item: PipelineItem }) {
   const catalog = useCatalog(project, environment)
   return (
     <div className="min-w-0 space-y-3">
-      <div className="space-y-1">
-        <h2 className="break-all text-lg font-semibold">{dag}</h2>
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <EnvironmentBadge environment={environment} />
+      <ResourceHeader name={dag} badge={<EnvironmentBadge environment={environment}/>} actions={<CopyButton text={dag} label="Copy DAG ID"/>}>
           {project}
           {item.health?.checked && <RelativeTime time={Date.parse(item.health.checked)} prefix="Checked " />}
           {item.health?.snapshot?.stamp && (
             <code title={item.health.snapshot.stamp}>DAG {item.health.snapshot.stamp.slice(0, 10)}</code>
           )}
-        </div>
-      </div>
+      </ResourceHeader>
       <QueryFeedback query={catalog} />
       {catalog.data &&
         !catalog.error &&

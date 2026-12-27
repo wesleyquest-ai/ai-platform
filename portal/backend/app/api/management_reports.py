@@ -58,6 +58,7 @@ def router(ctx: Context, access):
     async def history(
         user: Viewer,
         page: int = Query(1, ge=1, le=100000),
+        size: int = Query(50, ge=1, le=50),
         q: str = Query("", max_length=100),
         actor: str = Query("", max_length=512),
         project: str = Query("", max_length=100),
@@ -101,11 +102,11 @@ def router(ctx: Context, access):
                     category=category,
                     actor=actor,
                     days=int(days or 0),
-                    offset=0 if export or event else (page - 1) * 50,
+                    offset=0 if export or event else (page - 1) * size,
                     project=project,
                     env=env,
                     event=event,
-                    limit=5001 if export else 51,
+                    limit=5001 if export else size + 1,
                 ),
             )
             items = await rows.fetchall()
@@ -114,7 +115,7 @@ def router(ctx: Context, access):
                     raise HTTPException(422, "Over 5,000 events. Narrow the filters and export again.")
                 return audit_csv(items)
             names = set()
-            for item in items[:50]:
+            for item in items[:size]:
                 if item["category"] == "membership":
                     names.add(item["target"])
                 if item["category"] == "group":
@@ -127,7 +128,7 @@ def router(ctx: Context, access):
                     (db.issuer, list(names)),
                 )
                 users = {r["subject"]: r["username"] for r in await result.fetchall()}
-            return {"items": items[:50], "more": len(items) > 50, "users": users}
+            return {"items": items[:size], "more": len(items) > size, "users": users}
 
     @api.get("/admin/report")
     async def report(user: Viewer, days: Literal["7", "30", "90"] = "30"):

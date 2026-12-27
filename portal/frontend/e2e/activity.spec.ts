@@ -76,7 +76,13 @@ test("activity preserves the chosen operation, tab and list width", async ({ pag
   await expect(separator).toHaveAttribute("aria-valuenow", "47")
   await page.reload()
   await expect(separator).toHaveAttribute("aria-valuenow", "47")
-  await page.getByRole("tab", { name: "Details" }).click()
+  const views = page.getByRole("tablist", {name:"Operation views"})
+  await expect(views).toBeVisible()
+  const original = await views.boundingBox()
+  for(const name of ["Logs","Resources","Overview","Details"]){
+    await views.getByRole("tab",{name}).click()
+    expect(await views.boundingBox()).toEqual(original)
+  }
   await page.getByRole("button", { name: /create project.*alpha/i }).press("ArrowDown")
   await expect(page).toHaveURL(/operation=2/)
   await expect(page.getByRole("tab", { name: "Details" })).toHaveAttribute("aria-selected", "true")

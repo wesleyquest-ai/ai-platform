@@ -1,3 +1,4 @@
+import { ViewTabs } from "@/components/common/view-tabs"
 import {useSearchParams} from "react-router"
 import {ChangeGuidance} from "./change-guidance"
 import {activityKey} from "@/components/operations/api"
@@ -10,7 +11,7 @@ import { Logs } from "./operation-logs"
 import { Steps } from "./operation-timeline"
 import { Resources } from "./operation-resources"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs, TabsContent, TabsTrigger } from "@/components/ui/tabs"
 import { Button } from "@/components/ui/button"
 import { ErrorState, LoadingState } from "@/components/common/feedback"
 import { StatusBadge } from "@/components/common/status-badge"
@@ -84,15 +85,15 @@ function OperationContent({summary,admin,now,actions,tab,onTabChange}:Props & {
         </div>
         <div className="flex flex-wrap gap-2 empty:hidden">{actions}</div>
       </header>
-      <Tabs value={tabs.some(t=>t.toLowerCase()===tab) ? tab : "overview"} onValueChange={onTabChange} className="min-h-0 flex-1 gap-0">
-        <TabsList variant="line" aria-label="Operation views" className="w-full shrink-0 border-b">
+      <Tabs value={tabs.some(t=>t.toLowerCase()===tab) ? tab : "overview"} onValueChange={onTabChange} className="min-h-0 min-w-0 flex-1 gap-0">
+        <ViewTabs label="Operation views" value={tab}>
           {tabs.map((t) => (
-            <TabsTrigger className="px-1 text-xs sm:text-sm" key={t} value={t.toLowerCase()}>
+            <TabsTrigger key={t} value={t.toLowerCase()}>
               {t}
             </TabsTrigger>
           ))}
-        </TabsList>
-        <TabsContent className="min-h-0 space-y-4 overflow-y-auto overscroll-contain py-4" value="overview">
+        </ViewTabs>
+        <TabsContent className="min-h-0 space-y-4 min-w-0 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] py-4" value="overview">
           {op.kind==="pipeline" && op.run_id && <p>Pipeline run · <code className="break-all">{op.run_id}</code></p>}
           {op.kind!=="registry" && <Steps op={op} events={events} now={updated}/>}
           {op.kind === "delete" && op.status !== "Succeeded" && (
@@ -130,12 +131,12 @@ function OperationContent({summary,admin,now,actions,tab,onTabChange}:Props & {
 
         </TabsContent>
         <TabsContent
-          className="min-h-0 min-w-0 pt-3 data-[state=active]:flex data-[state=active]:flex-col"
+          className="min-h-0 min-w-0 py-4 data-[state=active]:flex data-[state=active]:flex-col"
           value="logs"
         >
           <Logs op={op} events={events} />
         </TabsContent>
-        <TabsContent className="min-h-0 overflow-y-auto overscroll-contain py-4" value="resources">
+        <TabsContent className="min-h-0 min-w-0 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] py-4" value="resources">
           {service ? (
             <div className="space-y-3">
               {Object.entries(op.resources ?? {}).map(([name, value]) => (
@@ -151,7 +152,7 @@ function OperationContent({summary,admin,now,actions,tab,onTabChange}:Props & {
         </TabsContent>
         <TabsContent
           value="details"
-          className="min-h-0 space-y-3 overflow-y-auto overscroll-contain py-4 break-all"
+          className="min-h-0 space-y-3 min-w-0 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] py-4 break-all"
         >
           <p>Operation ID · {op.id}</p>
           {detailed && op.actor && <p>Requester ID · {op.actor}</p>}

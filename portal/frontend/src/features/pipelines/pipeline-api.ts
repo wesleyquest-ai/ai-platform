@@ -48,6 +48,7 @@ export function usePipelineHealth(
   const params = new URLSearchParams({ env: env || "all", health: "true" })
   if (scope) params.set("project", scope)
   if (view !== "full") params.set("view", view)
+  if (filters) for(const key of filters.getAll("pin"))params.append("pin",key)
   if (filters)
     for (const key of ["q", "page", "status", "sort", "source", "dag"]) {
       const value = filters.get(key)

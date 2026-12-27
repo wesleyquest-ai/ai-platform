@@ -1,3 +1,4 @@
+import { usePins } from "@/hooks/use-preference"
 import { useEffect, useState } from "react"
 import { Link } from "react-router"
 import { Dialog } from "radix-ui"
@@ -19,6 +20,9 @@ type Destination = { label: string; href: string; context: string; favorite?: bo
 function Results({ user }: { user: PortalUser | null }) {
   const [text, setText] = useState("")
   const q = text.trim().toLowerCase()
+  const pipelinePins=usePins("pipeline-pins").pins
+  const servicePins=usePins("service-pins").pins
+  const appPins=usePins("application-pins").pins
   const options = { refetchInterval: false, retry: false } as const
   const projects = useDashboardQuery({ ...projectsQuery, ...options })
   const live = projects.data?.demo === false && !!q
@@ -32,6 +36,10 @@ function Results({ user }: { user: PortalUser | null }) {
   }
   groups.Pages = visibleNavigation(user).map(({label,href})=>({label,href,context:"Page"}))
   if (projects.data?.demo === false && user?.admin) {
+    groups.Pages.push({label:"Statistics",context:"Activity · Reports",href:"/activity?section=statistics"})
+    for(const [path,label] of Object.entries({nodes:"Nodes",services:"Platform services",connections:"Connections",namespaces:"Namespaces",allocation:"Allocation"})){
+      groups.Pages.push({label,context:"Infrastructure",href:"/infrastructure/"+path})
+    }
     groups["Quick actions"].push({label:"New project",href:"/projects/new",context:"Admin"})
   }
   const directory = [...(projects.data?.items ?? [])].sort(projectOrder(prefs))
@@ -57,15 +65,15 @@ function Results({ user }: { user: PortalUser | null }) {
         href:"/workspaces?" + new URLSearchParams({project:id,workspace:w.id})})
     }
   }
-  if(live)for(const app of apps.data?.items??[])groups.Applications.push({label:app.name,context:app.category,href:"/applications?"+new URLSearchParams({q:app.name})})
-  if(live)for(const item of pipelines.data?.items??[])groups.Pipelines.push({label:item.dag,context:"Pipeline · "+item.project+" · "+(item.environment??"dev").toUpperCase(),href:pipelineLink(item)})
+  if(live)for(const app of apps.data?.items??[])groups.Applications.push({label:app.name,favorite:appPins.has(app.id),context:app.category,href:"/applications?"+new URLSearchParams({q:app.name})})
+  if(live)for(const item of pipelines.data?.items??[])groups.Pipelines.push({label:item.dag,favorite:pipelinePins.has(item.project+"/"+item.dag),context:"Pipeline · "+item.project+" · "+(item.environment??"dev").toUpperCase(),href:pipelineLink(item)})
   if (live) for (const row of releases.data ?? []) {
-    groups.Services.push({label:row.service, context:row.project + " · " + row.environment.toUpperCase(),
+    groups.Services.push({label:row.service, favorite:servicePins.has(row.project+"/"+row.service), context:row.project + " · " + row.environment.toUpperCase(),
       href:"/deployments?" + new URLSearchParams({release:row.application})})
   }
   const matches = Object.entries(groups).map(([heading,items]) => ({
-    heading, items:items.filter(item => (item.label + " " + item.context).toLowerCase().includes(q))
-      .sort((a,b) => Number(b.label.toLowerCase().startsWith(q)) - Number(a.label.toLowerCase().startsWith(q)))
+    heading, items:items.filter(item => q.split(/\s+/).every(token=>(item.label + " " + item.context).toLowerCase().includes(token)))
+      .sort((a,b) => Number(!!b.favorite)-Number(!!a.favorite)||Number(b.label.toLowerCase().startsWith(q)) - Number(a.label.toLowerCase().startsWith(q)))
       .slice(0, q || heading === "Pages" ? undefined : 5),
   })).filter(group => group.items.length)
   const pending = projects.isLoading || (live && (apps.isLoading || mine.isLoading || pipelines.isLoading || releases.isLoading))
@@ -79,7 +87,7 @@ function Results({ user }: { user: PortalUser | null }) {
       <Dialog.Close asChild><Button size="icon" variant="ghost" aria-label="Close search"><X/></Button></Dialog.Close>
     </div>
     <div role="status" className="px-4 text-xs text-muted-foreground">
-      {pending ? "Searching…" : partial ? "Some results are unavailable." : matches.length ? "" : "No results"}
+      {pending ? "Searching…" : partial ? "Some results are unavailable." : matches.length ? "" : "No results. Try a project name or resource ID."}
     </div>
     <div className="min-h-0 overflow-y-auto p-2">
       {matches.map(({heading,items}) => <section key={heading} aria-label={heading}>

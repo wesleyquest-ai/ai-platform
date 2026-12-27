@@ -44,7 +44,7 @@ test("directory separates roles, reviews group edits and opens an exact actor au
   await expect(page.getByText("Group · research · viewer")).toBeVisible()
   await page.reload()
   await expect(page.getByText("Group · research · viewer")).toBeVisible()
-  await page.getByRole("button", { name: "Groups", exact: true }).click()
+  await page.getByRole("tab", { name: "Groups", exact: true }).click()
   await page.getByRole("button", { name: "Edit research" }).click()
   await expect(page.getByText(/1 retain access/)).toBeVisible()
   await page.getByRole("checkbox", { name: "Alex" }).uncheck()
@@ -52,7 +52,7 @@ test("directory separates roles, reviews group edits and opens an exact actor au
   await expect(page.getByText(/0 added, 1 removed/)).toBeVisible()
   await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click()
   await page.getByRole("button", { name: "Cancel" }).click()
-  await page.getByRole("button", { name: "Users", exact: true }).click()
+  await page.getByRole("tab", { name: "Users", exact: true }).click()
   await page.locator('a[href="/audit?actor=id-1"]').click()
   await expect(page.getByText("Actor · Alex")).toBeVisible()
   await page.getByRole("combobox", { name: "Time range" }).click()
@@ -100,4 +100,38 @@ test("audit event links open the diff and export the selected event", async ({ p
   await page.getByRole("button", { name: "Export CSV" }).click()
   expect(new URL((await exported).url()).searchParams.get("event")).toBe("42")
   expect((await download).suggestedFilename()).toBe("audit.csv")
+})
+
+test("audit pagination shows the event range and resets when the page size changes", async ({ page }) => {
+  const { responses } = await mockPortal(page)
+  responses["/auth/session"] = { ...session, user: { ...session.user, admin: true } }
+  const event = {
+    id: "event-a",
+    category: "project",
+    action: "create",
+    target: "alpha",
+    username: "Alex",
+    actor: "a",
+    changes: {},
+    occurred_at: new Date().toISOString(),
+  }
+  responses["/admin/audit"] = {
+    items: Array.from({ length: 10 }, (_, i) => ({ ...event, id: String(i) })),
+    more: true,
+  }
+  await page.goto("/audit?days=7&size=10")
+  const nav = page.getByRole("navigation", { name: "Audit pagination", exact: true })
+  await expect(nav).toContainText("1–10 events")
+  await expect(nav.getByRole("button", { name: "Previous" })).toBeDisabled()
+  responses["/admin/audit"] = { items: [event], more: false }
+  await page
+    .getByRole("navigation", { name: "Audit pagination footer" })
+    .getByRole("button", { name: "Next" })
+    .click()
+  await expect(nav).toContainText("11–11 events")
+  await expect(nav.getByRole("button", { name: "Next" })).toBeDisabled()
+  await nav.getByRole("combobox").click()
+  await page.getByRole("option", { name: "50 per page" }).click()
+  await expect(nav).toContainText("Page 1")
+  await expect(page).toHaveURL(/audit\?days=7&size=50$/)
 })

@@ -1,3 +1,4 @@
+import {PageToolbar} from "@/components/common/page-toolbar"
 import { Choice, ClearFilters, ScopeFilters, SearchField } from "./filters"
 
 type Props = {
@@ -25,7 +26,7 @@ export function EnvironmentFilters({
 }: Props) {
   const services = kind === "deployments"
   return (
-    <div className="flex flex-wrap gap-2">
+    <PageToolbar>
       <SearchField
         label={"Search " + kind}
         placeholder={services ? "Search service, image or revision" : undefined}
@@ -53,6 +54,6 @@ export function EnvironmentFilters({
         }
       />
       {(q || environment || sort || status || (projects && project)) && <ClearFilters clear={clear} />}
-    </div>
+    </PageToolbar>
   )
 }

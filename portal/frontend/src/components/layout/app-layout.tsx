@@ -51,6 +51,7 @@ export function AppLayout() {
 }
 
 function Shell({ user, warning, retry }: { user: PortalUser | null; warning: boolean; retry: () => void }) {
+  const {pathname}=useLocation()
   const activity = useDashboardQuery({
     ...apiQuery<{ running: number; recent?: Operation[] }>("/activity/running?watch=true", [
       ...activityKey,
@@ -81,7 +82,7 @@ function Shell({ user, warning, retry }: { user: PortalUser | null; warning: boo
             {warning && (
               <RefreshWarning message="Session check failed. Your access could not be verified." retry={retry} />
             )}
-            <Suspense fallback={<LoadingState />}>
+            <Suspense fallback={<LoadingState list={["/projects","/pipelines","/deployments","/workspaces","/audit","/directory"].includes(pathname)}/>}>
               <Outlet />
             </Suspense>
           </section>

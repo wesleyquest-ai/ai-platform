@@ -1,4 +1,5 @@
 @layer base {
+  html { scrollbar-gutter: stable; }
   * { @apply border-border outline-ring/50; }
   body { @apply m-0 bg-background font-sans text-foreground antialiased; }
   :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }

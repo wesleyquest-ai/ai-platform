@@ -6,7 +6,40 @@ import { Card, CardHeader, CardTitle, CardDescription } from "@/components/ui/ca
 import { Button } from "@/components/ui/button"
 import { apiQuery } from "@/lib/api"
 
-export function UsageHistory({ id, production = false }: { id?: string; production?: boolean }) {
+function StorageHistory({ range }: { range: string }) {
+  const query = useDashboardQuery({
+    ...apiQuery<Record<string, number | null>>("/infrastructure/storage/history?window=" + range),
+    retry: false,
+    refetchInterval: 300000,
+  })
+  if (!query.data) return <QueryFeedback query={query} />
+  const points = Object.entries(query.data).map(([time, storage]) => ({
+    time: Number(time),
+    cpu: null,
+    memory: null,
+    storage,
+  }))
+  return (
+    <>
+      <QueryFeedback query={query} />
+      {points.some((p) => p.storage != null) ? (
+        <UsageCharts storage points={points} range={range} />
+      ) : (
+        <p className="text-sm text-muted-foreground">No NFS samples. Check the NFS usage collector.</p>
+      )}
+    </>
+  )
+}
+
+export function UsageHistory({
+  id,
+  production = false,
+  storage = false,
+}: {
+  id?: string
+  production?: boolean
+  storage?: boolean
+}) {
   const [range, setRange] = useState("1h")
   const endpoint = id ? `/projects/${id}` : "/overview"
   const query = useDashboardQuery({
@@ -55,6 +88,7 @@ export function UsageHistory({ id, production = false }: { id?: string; producti
           <UsageCharts points={query.data} range={range} />
         </>
       )}
+      {storage && <StorageHistory range={range} />}
     </Card>
   )
 }

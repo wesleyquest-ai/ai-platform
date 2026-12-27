@@ -1,3 +1,5 @@
+import { ResourceHeader } from "@/components/common/page-toolbar"
+import { ViewTabs } from "@/components/common/view-tabs"
 import { useLocation, useSearchParams } from "react-router"
 import { useRecentResource } from "@/hooks/use-recent-resource"
 import { WorkloadActions } from "@/components/common/workload-actions"
@@ -23,7 +25,7 @@ import { sessionQuery } from "../auth/api"
 import { ServiceSettings } from "./service-settings"
 import { ReleaseControls } from "./release-controls"
 import { useQuery } from "@tanstack/react-query"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs, TabsContent, TabsTrigger } from "@/components/ui/tabs"
 import { DeploymentDiagnosis, problemPod } from "./deployment-diagnosis"
 import {
   failed,
@@ -140,58 +142,53 @@ export function DeploymentDetail({ release }: { release: Release }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 text-sm">
       {guard.prompt}
-      <h2 className="flex flex-wrap items-center gap-2 break-all text-lg font-semibold">
-        {release.service} <EnvironmentBadge environment={release.environment} full />
-      </h2>
-      <p className="break-all text-muted-foreground">
+      <ResourceHeader
+        name={release.service}
+        badge={<EnvironmentBadge environment={release.environment} full />}
+        actions={<CopyButton text={release.namespace} label="Copy namespace" />}
+      >
         {release.project} · {image ? imageVersion(image) : "Pending image"}
-      </p>
+      </ResourceHeader>
       <QueryFeedback query={query} />
       {query.data &&
         (!row ? (
           <p>This service is no longer listed. Refresh deployments to check the current state.</p>
         ) : (
           <Tabs value={active} onValueChange={show} activationMode="manual" className="min-h-0 flex-1">
-            <div className="relative flex shrink-0 items-start gap-1 border-b py-1">
-              <TabsList
-                variant="line"
-                aria-label="Deployment views"
-                className="min-w-0 flex-1 flex-wrap justify-start gap-x-0 gap-y-2 p-0 group-data-[orientation=horizontal]/tabs:h-auto"
-              >
-                {[
-                  "Overview",
-                  ...(permitted ? ["Logs"] : []),
-                  "Metrics",
-                  "Events",
-                  "History",
-                  ...(secondary.includes(active) ? [active] : []),
-                ].map((name) => (
-                  <TabsTrigger
-                    key={name}
-                    value={name}
-                    className="h-9 flex-none px-1.5 text-xs after:bg-primary data-[state=active]:text-primary"
-                  >
-                    {name}
-                  </TabsTrigger>
-                ))}
-                {permitted && <span aria-hidden className="w-full min-[550px]:hidden" />}
-                {manage && (
-                  <TabsTrigger
-                    value="Settings"
-                    aria-label="Settings"
-                    title="Settings"
-                    className="h-8 flex-none px-2 text-xs min-[550px]:ml-auto"
-                  >
-                    <Settings />
-                    <span className="min-[550px]:sr-only">Settings</span>
-                  </TabsTrigger>
-                )}
-                {permitted && (
-                  <TabsTrigger value="Deploy" className="h-8 flex-none px-1 text-xs">
-                    <span className="rounded-md bg-primary px-3 py-2 text-primary-foreground">Deploy</span>
-                  </TabsTrigger>
-                )}
-              </TabsList>
+            <div className="relative flex min-w-0 shrink-0 items-center gap-1">
+              <div className="min-w-0 flex-1">
+                <ViewTabs label="Deployment views" value={active}>
+                  {[
+                    "Overview",
+                    ...(permitted ? ["Logs"] : []),
+                    "Metrics",
+                    "Events",
+                    "History",
+                    ...(secondary.includes(active) ? [active] : []),
+                  ].map((name) => (
+                    <TabsTrigger key={name} value={name}>
+                      {name}
+                    </TabsTrigger>
+                  ))}
+
+                  {manage && (
+                    <TabsTrigger
+                      value="Settings"
+                      aria-label="Settings"
+                      title="Settings"
+                      className="h-8 flex-none px-2 text-xs min-[550px]:ml-auto"
+                    >
+                      <Settings />
+                      <span className="min-[550px]:sr-only">Settings</span>
+                    </TabsTrigger>
+                  )}
+                  {permitted && (
+                    <TabsTrigger value="Deploy" className="h-8 flex-none px-1 text-xs">
+                      <span className="rounded-md bg-primary px-3 py-2 text-primary-foreground">Deploy</span>
+                    </TabsTrigger>
+                  )}
+                </ViewTabs>
+              </div>
               <WorkloadActions
                 activity={
                   "/activity?" +

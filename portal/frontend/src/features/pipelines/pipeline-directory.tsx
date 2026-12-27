@@ -1,3 +1,5 @@
+import { Pin } from "@/components/common/pin"
+import { usePins } from "@/hooks/use-preference"
 import {
   EnvironmentTable,
   EnvironmentValue,
@@ -24,6 +26,7 @@ import { PipelineDetail, useCatalog } from "./pipelines"
 import { envs, usePipelineHealth, pipelineLink, type PipelineItem } from "./pipeline-api"
 
 export default function PipelineDirectory({ project }: { project?: string }) {
+  const { pins, toggle } = usePins("pipeline-pins")
   const [params, set] = useSearchParams()
   const { remember } = useProjectEnvironment()
   const env = environmentFilter(params)
@@ -31,6 +34,8 @@ export default function PipelineDirectory({ project }: { project?: string }) {
   const status = ["Failed", "Running", "Paused", "Unavailable"].find((s) => params.get("status") === s) ?? ""
   const sort = ["failed", "recent"].find((s) => params.get("sort") === s) ?? ""
   const filters = new URLSearchParams(params)
+  filters.delete("pin")
+  if (!sort) for (const key of pins) filters.append("pin", key)
   filters.set("sort", sort)
   filters.set("status", status)
   filters.set("page", String(pageNumber(params.get("page"))))
@@ -54,7 +59,12 @@ export default function PipelineDirectory({ project }: { project?: string }) {
   const result = project ? undefined : directory.data
   const paged = result?.counts !== undefined
   const local = pipelineRows(items, scope, env, q, paged ? "" : status, paged ? "server" : sort)
-  const rows = local.rows
+  const rows =
+    paged || sort
+      ? local.rows
+      : [...local.rows].sort(
+          (a, b) => Number(pins.has(b.project + "/" + b.dag)) - Number(pins.has(a.project + "/" + a.dag)),
+        )
   const options = local.options.map((o) => ({ ...o, count: result?.counts?.[o.value] ?? o.count }))
   const pending = result?.pending ?? local.pending
   const page =
@@ -194,6 +204,7 @@ export default function PipelineDirectory({ project }: { project?: string }) {
         {visible.length ? (
           <EnvironmentTable title="Pipeline" columns={columns}>
             {visible.map((g) => {
+              const key = g.project + "/" + g.dag
               const entries = columns.flatMap((e) => (g[e] ? [g[e]] : []))
 
               const failed = [...entries].reverse().find((i) => matches(i, "Failed"))
@@ -211,8 +222,9 @@ export default function PipelineDirectory({ project }: { project?: string }) {
                   }
                 >
                   <TableCell className="min-w-0 @max-3xl/main:col-span-full">
+                    <Pin label={g.dag} pinned={pins.has(key)} toggle={() => toggle(key)} />
                     <button
-                      data-resource-key={g.project + "/" + g.dag}
+                      data-resource-key={key}
                       type="button"
                       className="focus-ring break-all text-left font-semibold hover:underline"
                       onClick={() => select(primary)}
@@ -277,7 +289,11 @@ export default function PipelineDirectory({ project }: { project?: string }) {
           !pending &&
           !directory.error && (
             <EmptyState
-              message={filtering ? "No pipelines match these filters." : "No connected pipelines available."}
+              message={
+                filtering
+                  ? "No pipelines match these filters."
+                  : "No connected pipelines available. Check the project’s Airflow connection."
+              }
             />
           )
         )}

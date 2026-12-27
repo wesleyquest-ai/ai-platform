@@ -250,6 +250,7 @@ class InfrastructureSnapshot(InfrastructureTotals, WorkloadAllocation):
     namespace_count: int | None = None
     running_pods: int | None = None
     pending_pods: int | None = None
+    pending_reasons: dict[str, dict[str, int]] = {}
     nodes: list[InfrastructureNode]
     usage_groups: list[InfrastructureUsageGroup]
 

@@ -1,3 +1,5 @@
+import { ViewTabs } from "@/components/common/view-tabs"
+import { Tabs, TabsContent, TabsTrigger } from "@/components/ui/tabs"
 import { UserGrants, GroupAccess, useGroupAccess } from "./access"
 import { ChevronDown, ChevronRight } from "lucide-react"
 import { useState } from "react"
@@ -75,23 +77,12 @@ export function Directory() {
   return (
     <>
       <Heading title="Users & groups" />
-      <div className={row}>
-        <div className="mr-auto flex gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Directory view">
-          {["Users", "Groups"].map((label, i) => (
-            <Button
-              disabled={!!draft}
-              size="sm"
-              key={label}
-              variant={groups === !!i ? "outline" : "ghost"}
-              aria-pressed={groups === !!i}
-              onClick={() => {
-                reset(i ? { view: "groups" } : {})
-              }}
-            >
-              {label}
-            </Button>
-          ))}
-        </div>
+      <Tabs value={groups?"groups":"users"} onValueChange={v=>reset(v==="groups"?{view:v}:{})} className="min-w-0 gap-4">
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1"><ViewTabs label="Directory view" value={groups?"groups":"users"}>
+          <TabsTrigger disabled={!!draft} value="users">Users</TabsTrigger>
+          <TabsTrigger disabled={!!draft} value="groups">Groups</TabsTrigger>
+        </ViewTabs></div>
         <Button
           disabled={!!draft || !query.data}
           onClick={() => {
@@ -102,6 +93,7 @@ export function Directory() {
           New group
         </Button>
       </div>
+      <TabsContent value={groups?"groups":"users"} className="min-w-0 space-y-4">
       {!draft && (
         <div className={row}>
           <SearchField
@@ -337,6 +329,7 @@ export function Directory() {
           }}
         />
       )}
+      </TabsContent></Tabs>
     </>
   )
 }

@@ -1,31 +1,43 @@
-import { useState } from "react"
+import { useUrlFilter } from "@/hooks/use-url-filter"
 import { Link } from "react-router"
 import { Choice } from "@/components/common/filters"
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
 import { apiQuery } from "@/lib/api"
 import { useDashboardQuery, storageRefreshMs } from "@/lib/dashboard-query"
-import { Planner } from "../infrastructure/planner"
-import { FilesystemUsage } from "../infrastructure/filesystem"
-import { Heading, panel, row } from "./common"
+import { SummaryCards } from "@/components/common/summary-cards"
+import { panel, row } from "../management/common"
 
 type RecordRow = {
   project: string
   total: number
   succeeded: number
   failed: number
-  unconfirmed?:number
+  unconfirmed?: number
   deployments: number
   workspaces: number
 }
-export function Reports() {
-  const [days, setDays] = useState("30")
+export function Statistics() {
+  const [period, setDays] = useUrlFilter("period", "30")
+  const days = ["7", "30", "90"].includes(period) ? period : "30"
   const query = useDashboardQuery({
     ...apiQuery<{ items: RecordRow[] }>("/admin/report?days=" + days),
     refetchInterval: storageRefreshMs,
   })
+  const items = query.data?.items ?? []
+  const sum = (key: "total" | "failed" | "succeeded" | "unconfirmed") =>
+    items.reduce((n, item) => n + (item[key] ?? 0), 0)
   return (
-    <>
-      <Heading title="Reports" />
+    <div className="grid gap-4">
+      {query.data && (
+        <SummaryCards
+          items={[
+            ["Operations", sum("total")],
+            ["Succeeded", sum("succeeded")],
+            ["Failed", sum("failed"), sum("failed") > 0],
+            ["Unconfirmed", sum("unconfirmed")],
+          ]}
+        />
+      )}
       <section className={panel}>
         <div className={row}>
           <h2 className="mr-auto font-semibold">Operations started</h2>
@@ -50,7 +62,8 @@ export function Reports() {
               Deployments {i.deployments} · Workspace actions {i.workspaces}
             </span>
             <span>
-              {i.succeeded} succeeded · {i.total - i.succeeded - i.failed - (i.unconfirmed??0)} running{ i.unconfirmed ? " · "+i.unconfirmed+" unconfirmed":"" }
+              {i.succeeded} succeeded · {i.total - i.succeeded - i.failed - (i.unconfirmed ?? 0)} running
+              {i.unconfirmed ? " · " + i.unconfirmed + " unconfirmed" : ""}
             </span>
             <span className={i.failed ? "font-medium text-destructive" : "text-muted-foreground"}>
               {i.failed} failed
@@ -69,9 +82,6 @@ export function Reports() {
           </div>
         ))}
       </section>
-      <h2 className="font-semibold">Current capacity</h2>
-      <Planner />
-      <FilesystemUsage />
-    </>
+    </div>
   )
 }

@@ -1,3 +1,6 @@
+import { SummaryCards } from "@/components/common/summary-cards"
+import { ViewTabs } from "@/components/common/view-tabs"
+import { Tabs, TabsTrigger, TabsContent } from "@/components/ui/tabs"
 import { operationLabels } from "@/components/operations/labels"
 import { QuotaMeter } from "@/components/common/resource-meter"
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
@@ -325,47 +328,47 @@ export function ProjectTable({
             : true),
     )
   }, [preview, projects.items, projects.demo, prefs.data, scope, user])
+  const table = (
+    <DataTable<ProjectRow>
+      server={
+        !preview && !projects.demo && projects.page
+          ? { page: projects.page, total: projects.total!, statuses: Object.keys(projects.counts!) }
+          : undefined
+      }
+      key={scope}
+      data={data}
+      columns={columns}
+      noun="projects"
+      preview={preview}
+      extraStatuses={["attention"]}
+      secondaryColumns={secondaryColumns}
+    />
+  )
+  if (projects.demo || preview || !user) return table
+  const views = [
+    ["all", "All projects"],
+    ["favorites", "Favorites"],
+    ...(user.admin ? [["mine", "My projects"]] : []),
+  ]
+  const active = views.some(([key]) => key === scope) ? scope : "all"
   return (
-    <>
-      {!projects.demo && !preview && user && (
-        <div className="flex flex-wrap items-center gap-2">
-          {[
-            ["all", "All projects"],
-            ["favorites", "Favorites"],
-            ...(user.admin ? [["mine", "My projects"]] : []),
-          ].map(([key, label]) => (
-            <Button
-              key={key}
-              size="sm"
-              variant={scope === key ? "secondary" : "ghost"}
-              aria-pressed={scope === key}
-              onClick={() => setScope(key)}
-            >
-              {label}
-            </Button>
-          ))}
-          {prefs.isError && (
-            <span role="status" className="text-sm text-destructive">
-              Preferences unavailable
-            </span>
-          )}
-        </div>
+    <Tabs value={active} onValueChange={setScope} className="min-w-0 gap-4">
+      <ViewTabs label="Project views" value={active}>
+        {views.map(([key, label]) => (
+          <TabsTrigger key={key} value={key}>
+            {label}
+          </TabsTrigger>
+        ))}
+      </ViewTabs>
+      {prefs.isError && (
+        <span role="status" className="text-sm text-destructive">
+          Preferences unavailable
+        </span>
       )}
-      <DataTable<ProjectRow>
-        server={
-          !preview && !projects.demo && projects.page
-            ? { page: projects.page, total: projects.total!, statuses: Object.keys(projects.counts!) }
-            : undefined
-        }
-        key={scope}
-        data={data}
-        columns={columns}
-        noun="projects"
-        preview={preview}
-        extraStatuses={["attention"]}
-        secondaryColumns={secondaryColumns}
-      />
-    </>
+      <TabsContent className="min-w-0" value={active}>
+        {table}
+      </TabsContent>
+    </Tabs>
   )
 }
 
@@ -443,8 +446,8 @@ export function Projects() {
       <QueryFeedback query={query} />
 
       {projects && !projects.demo && (
-        <dl className="grid grid-cols-2 gap-3 @2xl/main:grid-cols-4">
-          {[
+        <SummaryCards
+          items={[
             ["Total projects", total],
             [
               "Healthy projects",
@@ -462,13 +465,8 @@ export function Projects() {
                 ? Array.from(attentionStatuses).reduce((n, s) => n + (counts[s] ?? 0), 0)
                 : projects.items.filter((p) => attentionStatuses.has(p.status)).length,
             ],
-          ].map(([label, value]) => (
-            <div key={label} className="rounded-xl border bg-card p-4">
-              <dt className="text-sm text-muted-foreground">{label}</dt>
-              <dd className="mt-1 text-2xl font-semibold tabular-nums">{value}</dd>
-            </div>
-          ))}
-        </dl>
+          ]}
+        />
       )}
       {operator && <RecentOperations />}
       {projects && !total && (

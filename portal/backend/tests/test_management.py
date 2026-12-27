@@ -97,6 +97,12 @@ def test_management():
             assert logs[0]["changes"] == {"operation": str(oid), "environment": env, "state": "verified"}
             result = (await client.get("/activity?operation=" + str(oid))).json()["items"][0]
             assert result["environment"] == env and result["action"] == action
+        history = "/admin/audit?category=pipeline&size=2"
+        first = (await client.get(history)).json()
+        second = (await client.get(history + "&page=2")).json()
+        assert first["more"] and not second["more"]
+        assert first["items"] + second["items"] == logs
+        assert (await client.get("/admin/audit?size=51")).status_code == 422
         filtered = "/admin/audit?category=pipeline&project=" + PROJECT + "&env=dev"
         result = (await client.get(filtered)).json()
         assert [i["action"] for i in result["items"]] == ["pause"]

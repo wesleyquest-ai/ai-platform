@@ -1,3 +1,7 @@
+import {ResourceHeader} from "@/components/common/page-toolbar"
+import {CopyButton} from "@/components/operations/copy-button"
+import {PageToolbar} from "@/components/common/page-toolbar"
+import {EnvironmentBadge} from "@/components/common/environment-badge"
 import {PortalRollout} from "./portal-rollout"
 import {useDashboardQuery} from "@/lib/dashboard-query"
 import {apiQuery} from "@/lib/api"
@@ -9,14 +13,15 @@ import { Choice, SearchField, ClearFilters } from "@/components/common/filters"
 import { MetricHelp } from "./metric-help"
 import { useUrlFilter } from "@/hooks/use-url-filter"
 import { useSearchParams } from "react-router"
-import { useState } from "react"
+import { ResourcePage, useResourceNavigation } from "@/components/common/resource-page"
+import { SummaryCards } from "@/components/common/summary-cards"
 import { ChevronRight, ExternalLink } from "lucide-react"
 import { Card, CardDescription, CardTitle } from "@/components/ui/card"
 import { UsageCharts } from "@/components/charts/usage-charts"
 import { StatusBadge } from "@/components/common/status-badge"
 import { percentage } from "@/lib/format-compute"
 import type { InfrastructureSnapshot, NamespaceMetrics } from "./api"
-import { platformRows, platformTotals, useServiceHistory } from "./platform"
+import { platformRows, useServiceHistory } from "./platform"
 import { metrics } from "./utilization"
 
 function Meter({ row, metric }: { row: NamespaceMetrics; metric: typeof metrics[number] }) {
@@ -52,7 +57,7 @@ function ServiceDetail({row, dashboard}: {row: NamespaceMetrics; dashboard?: str
   const points = history.data?.namespaces[row.namespace]?.map(p => ({time:p.timestamp,cpu:p.cpu_cores,memory:p.memory_bytes}))
   const link = dashboard ? new URL(dashboard) : null
   link?.searchParams.set("var-namespace", row.namespace)
-  return <div className="space-y-4 border-t bg-muted/20 p-5 text-sm">
+  return <div className="space-y-4 border-t pt-4 text-sm">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-medium">Usage · Last hour</h3>
       {link && <a className="focus-ring inline-flex items-center gap-1 underline underline-offset-4" href={link.href} target="_blank" rel="noreferrer">
@@ -85,16 +90,17 @@ function ServiceDetail({row, dashboard}: {row: NamespaceMetrics; dashboard?: str
           <span className="flex items-center gap-2 text-xs text-muted-foreground">{pod.restarts!=null&&<span className={pod.restarts?"text-warning":""}>{pod.restarts} restarts</span>}{pod.phase}
             <StatusBadge status={pod.ready == null ? "Unknown" : pod.ready ? "Ready" : "Not Ready"}/></span>
         </li>)}
-      </ul> : <p className="text-muted-foreground">No active pod metrics.</p>}
+      </ul> : <p className="text-muted-foreground">{row.pods ? "No active pods." : "Pod metrics unavailable."}</p>}
     </section>
   </div>
 }
 
 export function Services({data}: {data: InfrastructureSnapshot}) {
   const rows = platformRows(data)
-  const [open, setOpen] = useState<string | null>(null)
+  const {id,open,close} = useResourceNavigation("service",[])
   const [, reset] = useSearchParams()
   const [search, setSearch] = useUrlFilter("q")
+  const [environment,setEnvironment]=useUrlFilter("env")
   const [filter, setFilter] = useUrlFilter("status", "all")
   const [sort, setSort] = useUrlFilter("sort", "name")
   const term = search.trim().toLowerCase()
@@ -103,8 +109,9 @@ export function Services({data}: {data: InfrastructureSnapshot}) {
     const count = row.pods?.length
     const status = !count ? "Unknown" : ready === count ? "Ready" :
       row.pods?.some(p => p.ready === false || p.phase !== "Running") ? "Needs attention" : "Unknown"
-    return { row, ready, count, status }
-  }).filter(({ row, status }) => (filter === "all" || filter === status)
+    const env=row.namespace.match(/-(dev|prod)$/)?.[1]
+    return { row, ready, count, status, env }
+  }).filter(({ row, status, env }) => (!environment || environment===env) && (filter === "all" || filter === status)
     && [row.namespace, row.service ?? "", row.service?.replaceAll("-", " ") ?? ""]
       .some(value => value.toLowerCase().includes(term)))
     .sort(({row: a}, {row: b}) => {
@@ -114,58 +121,70 @@ export function Services({data}: {data: InfrastructureSnapshot}) {
       }
       return (a.service ?? a.namespace).localeCompare(b.service ?? b.namespace)
     })
+  if(id) {
+    const row = rows.find(item=>item.namespace===id)
+    return <ResourcePage name="Service" back="Platform services" close={close}>
+      {row ? <>
+        <ResourceHeader name={row.service ?? row.namespace} actions={<CopyButton text={row.namespace} label="Copy namespace"/>}>{row.namespace}</ResourceHeader>
+        <div className="grid gap-4 py-4 @xl:grid-cols-2">{metrics.map(metric=><Meter key={metric.key} row={row} metric={metric}/>)}</div>
+        <ServiceDetail row={row} dashboard={data.grafana_namespace_dashboard}/>
+      </> : <p role="alert">Service unavailable.</p>}
+    </ResourcePage>
+  }
   if (!rows.length) return <Card className="p-5 text-sm shadow-none">{data.metrics_available === false
     ? "Service metrics unavailable." : "No platform namespaces registered."}</Card>
-  const running = rows.every(row => row.pods != null) ?
-    rows.flatMap(row => row.pods ?? []).filter(pod => pod.phase === "Running").length : null
-  const counts = [
-    ["Platform services", rows.length],
-    ...metrics.map(({key,title,format}) => {
-      const {usage} = platformTotals(rows,key)
-      return [title + " usage", usage == null ? "No data" : format(usage)]
-    }),
-    ["Running pods", running ?? "No data"],
-  ] as const
+  function measured(label:string, values:(number|null|undefined)[], format:(n:number)=>string) {
+    const known = values.filter(v=>v!=null)
+    const value = known.length ? format(known.reduce((a,b)=>a+b,0)) : null
+    const note = known.length && known.length < rows.length ? `Partial · ${known.length}/${rows.length} services` : undefined
+    return [label,value,false,note] as const
+  }
   return <div className="grid min-w-0 gap-4">
-    <dl className="grid grid-cols-2 gap-3 @2xl/main:grid-cols-4">
-      {counts.map(([label,value]) => <div key={label} className="rounded-xl border bg-card p-4">
-        <dt className="text-sm text-muted-foreground">{label}</dt>
-        <dd className="mt-2 text-xl font-semibold tabular-nums">{value}</dd>
-      </div>)}
-    </dl>
+    <SummaryCards items={[
+      ["Platform services",rows.length],
+      ...metrics.map(({key,title,format})=>measured(title+" usage",rows.map(r=>r.usage[key]),format)),
+      measured("Running pods",rows.map(r=>r.pods?.filter(p=>p.phase==="Running").length),String)
+    ]}/>
     <Card className="min-w-0 gap-0 divide-y overflow-hidden py-0 shadow-none">
       <div className="p-5">
         <CardTitle><h2>Platform services</h2></CardTitle>
         <CardDescription className="mt-1">One service per namespace · Ready / active pods · Usage / requests</CardDescription>
-        <div className="mt-4 flex flex-wrap gap-2">
+        <PageToolbar className="mt-4">
           <SearchField label="Search services or namespaces" value={search} onChange={setSearch}/>
+          <Choice label="Environment" value={environment} onChange={setEnvironment} options={[["","All environments"],["dev","Development"],["prod","Production"]]}/>
           <Choice label="Service status" value={filter} onChange={setFilter}
             options={[["all","All statuses"],["Ready","Ready"],["Needs attention","Needs attention"],["Unknown","Unknown"]]}/>
           <Choice label="Sort services" value={sort} onChange={setSort}
             options={[["name","Name A–Z"],["cpu_cores","Highest CPU usage"],["memory_bytes","Highest memory usage"]]}/>
-          {(search || filter!=="all" || sort!=="name") && <ClearFilters clear={()=>reset({})}/>}
-        </div>
+          {(search || environment || filter!=="all" || sort!=="name") && <ClearFilters clear={()=>reset({})}/>}
+        </PageToolbar>
+        {rows.some(r=>r.pods==null || r.usage.cpu_cores==null || r.usage.memory_bytes==null) && <details className="mt-3 text-xs">
+          <summary className="cursor-pointer font-medium text-warning">Missing measurements</summary>
+          {rows.map(r=>{
+            const missing=[...metrics.filter(m=>r.usage[m.key]==null).map(m=>m.title),...(r.pods==null?["Pods"]:[])]
+            return missing.length?<p key={r.namespace} className="mt-2 break-all">{r.namespace} · {missing.join(", ")}</p>:null
+          })}
+          <p className="mt-2">Check active containers and kubelet metrics for resource usage. Check kube-state-metrics for pod status.</p>
+        </details>}
         {!data.service_labels_available && <p className="mt-2 text-xs text-muted-foreground">Using configured namespaces. Service labels unavailable.</p>}
       </div>
       {!visible.length && <p className="p-5 text-sm text-muted-foreground">No matching services.</p>}
-      {visible.map(({ row, ready, count, status }) => {
-        const expanded = open === row.namespace
+      {visible.map(({ row, ready, count, status, env }) => {
         return <div key={row.namespace} className="min-w-0">
           <button type="button" className="focus-ring grid w-full cursor-pointer items-center gap-4 p-5 text-left text-sm tabular-nums hover:bg-muted/40 @3xl/main:grid-cols-[1.3fr_1fr_1fr] @3xl/main:gap-8"
-            aria-expanded={expanded} onClick={()=>setOpen(expanded ? null : row.namespace)}>
+            data-resource-key={row.namespace} onClick={()=>open(row.namespace)}>
             <span className="flex min-w-0 items-center gap-2">
-              <ChevronRight size={16} aria-hidden className={expanded ? "shrink-0 rotate-90" : "shrink-0"} />
+              <ChevronRight size={16} aria-hidden className="shrink-0" />
               <span className="grid min-w-0 flex-1 gap-1 [overflow-wrap:anywhere]">
                 <span className="font-semibold capitalize">{(row.service ?? row.namespace).replaceAll("-", " ")}</span>
-                <span className="text-xs text-muted-foreground">{row.namespace}</span>
+                <span className="text-xs text-muted-foreground">{row.namespace} {env&&<EnvironmentBadge environment={env}/>}</span>
               </span>
               <span className="grid justify-items-end gap-1"><StatusBadge status={status}/>
-                <span className="text-xs text-muted-foreground">{count ? `${row.pods?.some(p => p.ready == null) ? "?" : ready} / ${count} pods` : "No pod data"}</span>
+                <span className="text-xs text-muted-foreground">{count ? `${row.pods?.some(p => p.ready == null) ? "?" : ready} / ${count} pods`  : count === 0 ? "0 active pods" : "No pod data"}</span>
               </span>
             </span>
             {metrics.map(metric => <Meter key={metric.key} row={row} metric={metric}/>)}
           </button>
-          {expanded && <ServiceDetail row={row} dashboard={data.grafana_namespace_dashboard}/>}
         </div>
       })}
       <p className="px-5 py-3 text-xs text-muted-foreground">Usage can exceed requests. <MetricHelp label="How service usage is measured">CPU is averaged over 5 minutes. Memory shows the working set. A dash indicates a missing value or ratio.</MetricHelp></p>

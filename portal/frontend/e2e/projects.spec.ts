@@ -246,6 +246,7 @@ test("mobile dark administration pages and placement handle missing node metrics
   responses["/admin/report"] = {
     items: [{ project: "alpha", total: 4, succeeded: 3, failed: 1, deployments: 3, workspaces: 1 }],
   }
+  responses["/infrastructure"] = {status:"live",nodes:[],usage_groups:[],metrics_available:true}
   responses["/infrastructure/placement"] = {
     nodes: [
       { name: "node-1", cpu: 4, memory: 8589934592, gpu: 1, total_gpu: 2, fits: true, reasons: [] },
@@ -269,14 +270,14 @@ test("mobile dark administration pages and placement handle missing node metrics
   }
   await page.setViewportSize({ width: 320, height: 740 })
   for (const [path, label] of [
-    ["reports", "Fits up to 4"],
+    ["infrastructure/allocation", "Fits up to 4"],
     ["directory", "researcher"],
     ["audit", "group · create"],
   ]) {
     await page.goto("/" + path)
     await page.evaluate(() => document.documentElement.classList.add("dark"))
     await expect(page.getByText(label, { exact: true })).toBeVisible()
-    if (path === "reports") await expect(page.getByText("Unknown", { exact: true })).toBeVisible()
+    if (path === "infrastructure/allocation") await expect(page.getByText("Unknown", { exact: true }).first()).toBeVisible()
     if (path === "directory") {
       await page.getByRole("button", { name: "New group" }).click()
       await page.getByLabel("Group name").fill("team")
@@ -312,4 +313,51 @@ test("project quotas distinguish exhausted, unknown and remaining capacity", asy
   await expect(page.getByText("Usage unavailable", { exact: true })).toBeVisible()
   await expect(page.getByText("3 available", { exact: true })).toBeVisible()
   await expect(page.getByRole("progressbar", { name: "Development GPU allocated" })).toHaveCount(0)
+})
+
+test("service cards distinguish partial measurements, idle pods and missing data", async ({ page }) => {
+  const { responses } = await mockPortal(page)
+  responses["/auth/session"]={...session,user:{...session.user,admin:true}}
+  const usage = {cpu_cores: 1, memory_bytes:null}
+  const namespaces = [
+    {namespace:"idle",usage,pods:[]},
+    {namespace:"missing",usage:{cpu_cores:null,memory_bytes:null},pods:null},
+  ]
+  responses["/infrastructure"] = {
+    status:"live", evaluated_at:new Date().toISOString(), metrics_available:true,service_labels_available:true,
+    usage, nodes:[], usage_groups:[{name:"platform",usage,namespaces}],
+  }
+  responses["/infrastructure/services/gitops"] = {}
+  responses["/infrastructure/services/history"] = {namespaces:{}}
+  await page.goto("/infrastructure/services?q=idle")
+  const cards = page.locator("main dl")
+  await expect(cards).toContainText("1 core")
+  await expect(cards).toContainText("Memory usageNo data")
+  await expect(cards).toContainText("Running pods0Partial")
+  await expect(cards.getByText("Partial · 1/2 services")).toHaveCount(2)
+  const trigger = page.getByRole("button",{name:/idle.*0 active pods/i})
+  await trigger.click()
+  await expect(page.getByText("No active pods.")).toBeVisible()
+  await page.getByRole("button",{name:"Back to Platform services"}).click()
+  await expect(trigger).toBeFocused()
+  await expect(page).toHaveURL(/services\?q=idle$/)
+})
+
+test("overview icons precede project labels and the project tabs support keyboard navigation", async ({page})=>{
+  const {responses}=await mockPortal(page)
+  responses["/auth/session"]={...session,user:{...session.user,admin:true}}
+  await page.goto("/")
+  const links = page.getByRole("region",{name:"Project summary"}).getByRole("link")
+  await expect(links).toHaveCount(3)
+  for(const link of await links.all()){
+    const icon=(await link.locator("svg").boundingBox())!
+    const text=(await link.locator("svg + span").boundingBox())!
+    expect(text.x-icon.x-icon.width).toBeGreaterThanOrEqual(8)
+  }
+  await links.first().click()
+  await page.getByRole("tab",{name:"All projects"}).press("ArrowRight")
+  await expect(page.getByRole("tab",{name:"Favorites"})).toHaveAttribute("aria-selected","true")
+  await expect(page).toHaveURL(/scope=favorites/)
+  await page.getByRole("tab",{name:"My projects"}).click()
+  await expect(page.getByRole("link",{name:/Alpha project/})).toBeVisible()
 })

@@ -70,6 +70,7 @@ async def test_infrastructure_groups_namespace_usage_and_preserves_missing_measu
         sample({"node": "node-b", "namespace": "project-b", "resource": "memory"}, 1024),
     ]
     for key, rows in {
+        "pending_reasons": [sample({"namespace": "project-a", "reason": "Unschedulable"}, 1)],
         "active_pods": [
             sample({"namespace": "pipelines", "pod": "scheduler", "uid": "x", "phase": "Running"}, 1)
         ],
@@ -83,8 +84,8 @@ async def test_infrastructure_groups_namespace_usage_and_preserves_missing_measu
         "limits": [sample({"node": "node-b", "namespace": "monitoring", "resource": "cpu"}, 4)],
         "host_cpu": [sample({"nodename": "node-b"}, 3)],
         "pressure": [sample({"node": "node-b", "condition": "MemoryPressure"}, 1)],
-        "namespaces": [sample({"namespace": "empty"}, 1)],
-        "pods": [sample({"phase": "Pending"}, 0), sample({"phase": "Running"}, 4)],
+        "namespaces": [sample({"namespace": name}, 1) for name in ("empty", "argocd")],
+        "pods": [sample({"phase": "Pending"}, 1), sample({"phase": "Running"}, 4)],
     }.items():
         query = infrastructure.DETAIL_QUERIES[key][0]
         if key in {"active_pods", "pod_ready", "images", "restarts"}:
@@ -129,7 +130,8 @@ async def test_infrastructure_groups_namespace_usage_and_preserves_missing_measu
     }
     assert [n["cordoned"] for n in result["nodes"]] == [False, True]
     assert len(requests) == 7 + len(infrastructure.DETAIL_QUERIES)
-    assert result["running_pods"] == 4 and result["pending_pods"] == 0
+    assert result["running_pods"] == 4 and result["pending_pods"] == 1
+    assert result["pending_reasons"] == {"project-a": {"Unschedulable": 1}}
     assert result["requests"] == {"cpu_cores": 3, "memory_bytes": 1024}
     assert result["limits"]["cpu_cores"] == 4
     node = result["nodes"][1]
@@ -155,6 +157,8 @@ async def test_infrastructure_groups_namespace_usage_and_preserves_missing_measu
         "other": 0.125,
     }
     monitoring = next(row for row in groups["platform"]["namespaces"] if row["namespace"] == "monitoring")
+    idle = next(row for row in groups["platform"]["namespaces"] if row["namespace"] == "argocd")
+    assert idle["pods"] == []
     assert monitoring["service"] == "monitoring" and monitoring["pods"] is None
     added = next(row for row in groups["platform"]["namespaces"] if row["namespace"] == "pipelines")
     assert added["service"] == "airflow"
@@ -277,3 +281,22 @@ def test_platform_sync_only_returns_operational_fields(monkeypatch):
             )
         ]
     }
+
+
+async def test_nfs_history_preserves_gaps_and_rejects_multiple_collectors(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.integrations import nfs_usage
+
+    monkeypatch.setattr(nfs_usage, "time", SimpleNamespace(time=lambda: 720000))
+    row = SimpleNamespace(values=[(712800, 0), (716400, float("nan")), (720000, 123.0)])
+    read = AsyncMock(return_value=[row])
+    monkeypatch.setattr(nfs_usage.prometheus, "query_range", read)
+    points = await nfs_usage.history("http://prometheus.test", "7d")
+    assert len(points) == 169 and list(points.values())[-3:] == [0, None, 123.0]
+    _, query, start, end, step = read.await_args.args
+    assert step == 3600 and end - start == 7 * 86400
+    assert "platform_nfs_scan_timestamp_seconds" in query
+    read.return_value = [row, row]
+    with pytest.raises(ValueError):
+        await nfs_usage.history("http://prometheus.test", "1h")

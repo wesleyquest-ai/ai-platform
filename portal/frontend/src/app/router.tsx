@@ -18,8 +18,6 @@ const ProjectDetail = lazy(async () => ({ default: (await import("@/features/pro
 const Projects = lazy(async () => ({ default: (await import("@/features/projects/projects")).Projects }))
 const Workspaces = lazy(async () => ({ default: (await import("@/features/workspaces/workspaces")).Workspaces }))
 
-const Reports = lazy(async () => ({ default: (await import("@/features/management/reports")).Reports }))
-
 const Directory = lazy(async () => ({ default: (await import("@/features/management/directory")).Directory }))
 
 const Audit = lazy(async () => ({ default: (await import("@/features/management/audit")).Audit }))
@@ -70,7 +68,7 @@ export const router = createBrowserRouter([{
     { path: "infrastructure/namespaces", element: <PlatformPage><Infrastructure /></PlatformPage> },
     { path: "infrastructure/allocation", element: <PlatformPage><Infrastructure /></PlatformPage> },
 
-    { path: "reports", element: <PlatformPage><Reports /></PlatformPage> },
+    { path: "reports", element: <PlatformPage><Navigate replace to="/activity?section=statistics" /></PlatformPage> },
     { path: "directory", element: <PlatformPage><Directory /></PlatformPage> },
     { path: "audit", element: <PlatformPage><Audit /></PlatformPage> },
     { path: "*", element: <PageHeading title="Page not found" description="This page could not be found."

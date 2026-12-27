@@ -1,3 +1,4 @@
+import {PageToolbar} from "@/components/common/page-toolbar"
 import { ChevronRight } from "lucide-react"
 import { useMutation } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
@@ -14,6 +15,8 @@ import { Heading, panel, row, useAdminFilters, useSearchTerm } from "./common"
 const categories = ["group", "membership", "project", "workspace", "pipeline", "deployment", "registry"]
 export function Audit() {
   const { params, q, update, page, go, reset } = useAdminFilters()
+  const size = ["10", "25", "50"].includes(params.get("size") ?? "") ? Number(params.get("size")) : 25
+  const offset = (page - 1) * size
   const days = params.get("days") ?? ""
   const actor = params.get("actor") ?? ""
   const category = params.get("category") ?? ""
@@ -26,6 +29,7 @@ export function Audit() {
   const filters = new URLSearchParams({
     q: term,
     page: String(page),
+    size: String(size),
     days,
     category,
     actor,
@@ -44,10 +48,15 @@ export function Audit() {
     ),
     refetchInterval: page === 1 ? dashboardRefreshMs : false,
   })
+  function navigate(target: number) {
+    go(target)
+    window.scrollTo(0, 0)
+  }
+  const controls = <Pagination page={page} more={!!query.data?.more && page < 100000} go={navigate} />
   return (
     <>
       <Heading title="Audit logs" />
-      <div className={row}>
+      <PageToolbar>
         <SearchField
           label="Search audit logs"
           placeholder="User, action, project or target"
@@ -105,7 +114,7 @@ export function Audit() {
         {(q || days || category || actor || project || env || eventId) && (
           <ClearFilters clear={() => reset()} />
         )}
-      </div>
+      </PageToolbar>
       {download.error && (
         <p role="alert" className="text-destructive">
           {download.error.message}
@@ -114,6 +123,42 @@ export function Audit() {
       <QueryFeedback query={query} />
       {query.data && (
         <section className={panel}>
+          {!eventId && (
+            <nav
+              aria-label="Audit pagination"
+              className="flex flex-wrap items-center justify-between gap-3 border-b pb-3"
+            >
+              <div className="flex flex-wrap items-center gap-3">
+                <span role="status" className="font-medium tabular-nums">
+                  {query.data.items.length
+                    ? offset + 1 + "–" + (offset + query.data.items.length) + " events"
+                    : "0 events"}
+                </span>
+                <Choice
+                  label="Events per page"
+                  value={String(size)}
+                  options={[
+                    ["10", "10 per page"],
+                    ["25", "25 per page"],
+                    ["50", "50 per page"],
+                  ]}
+                  onChange={(v) => update("size", v)}
+                />
+              </div>
+              <div className="flex items-center gap-3 tabular-nums">{controls}</div>
+            </nav>
+          )}
+          {!!query.data.items.length && (
+            <div
+              aria-hidden
+              className="hidden gap-2 px-2 text-xs font-medium text-muted-foreground @3xl/main:grid @3xl/main:grid-cols-[1fr_1.3fr_1fr_12rem]"
+            >
+              <span>Action</span>
+              <span>Target / project</span>
+              <span>Actor</span>
+              <span>Time</span>
+            </div>
+          )}
           {!query.data.items.length && <EmptyState message="No matching events." />}
           <div className="divide-y">
             {query.data.items.map((event) => (
@@ -125,7 +170,7 @@ export function Audit() {
                   }}
                   className="cursor-pointer list-none rounded-md px-2 py-3 hover:bg-muted/50 group-open:bg-muted/50"
                 >
-                  <span className="grid items-center gap-2 @3xl/main:grid-cols-[1fr_1.3fr_1fr_auto]">
+                  <span className="grid items-center gap-2 @3xl/main:grid-cols-[1fr_1.3fr_1fr_12rem]">
                     <strong
                       className={
                         "capitalize " +
@@ -153,7 +198,10 @@ export function Audit() {
                         <span className="block text-xs text-muted-foreground">{event.project}</span>
                       )}
                     </span>
-                    <span>{event.username}</span>
+                    <span>
+                      <span className="text-muted-foreground @3xl/main:hidden">By </span>
+                      {event.username}
+                    </span>
                     <span className="flex items-center gap-2 text-xs text-muted-foreground">
                       <time dateTime={event.occurred_at}>{new Date(event.occurred_at).toLocaleString()}</time>
                       <ChevronRight aria-hidden className="ml-auto size-4 shrink-0 group-open:rotate-90" />
@@ -173,10 +221,13 @@ export function Audit() {
               </details>
             ))}
           </div>
-          {(page > 1 || query.data.more) && (
-            <div className={row}>
-              <Pagination page={page} more={query.data.more} go={go} />
-            </div>
+          {!eventId && (page > 1 || query.data.more) && query.data.items.length >= 10 && (
+            <nav
+              aria-label="Audit pagination footer"
+              className="flex items-center justify-end gap-3 border-t pt-3 tabular-nums"
+            >
+              {controls}
+            </nav>
           )}
         </section>
       )}

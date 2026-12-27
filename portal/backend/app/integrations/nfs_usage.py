@@ -1,6 +1,7 @@
 """Only report measurements for current bound claims. NFS statfs is filesystem-wide."""
 
 import json
+import math
 import time
 
 import httpx
@@ -71,3 +72,21 @@ async def read(url, namespace=None, visible=None):
         return readings
     except (httpx.HTTPError, ValueError):
         return {}
+
+
+async def history(url, window: str) -> dict[int, float | None]:
+    duration, step = prometheus.WINDOWS[window]
+    end = int(time.time()) // step * step
+    selector = '{namespace="monitoring",service="nfs-usage"}'
+    capacity = "platform_nfs_capacity_bytes" + selector
+    available = "platform_nfs_available_bytes" + selector
+    stamp = "platform_nfs_scan_timestamp_seconds" + selector
+    query = f"({capacity} - {available}) and (time() - {stamp} >= 0) and (time() - {stamp} <= 900)"
+    async with httpx.AsyncClient(base_url=str(url).rstrip("/") + "/", timeout=10) as client:
+        rows = await prometheus.query_range(client, query, end - duration, end, step)
+    if len(rows) > 1:
+        raise ValueError("Multiple NFS collectors")
+    if not rows:
+        return {}
+    known = {t: v for t, v in rows[0].values if math.isfinite(v) and v >= 0}
+    return {t: known.get(t) for t in range(end - duration, end + 1, step)}

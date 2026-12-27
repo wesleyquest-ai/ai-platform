@@ -146,17 +146,21 @@ export function Overview() {
   const workspace = live && user && eligible.length > 0 &&
     <WorkspaceSummary query={personalWorkspaces} key={user.id} userId={user.id} eligible={eligible} managed={managed} />
 
+  const shortcuts = <>
+    {showSummary && user && <ContinueWorking pipeline={recentPipeline} user={user.id} deployments={deployments.isError ? undefined : deployments.data} mine={eligible.length && !personalWorkspaces.isError ? personalWorkspaces.data : undefined} />}
+    {live && projects.data && <Shortcuts projects={projects.data}/>}
+  </>
   return <>
-    <PageHeading title="Overview" description={personal ? "Welcome back" + (user?.name ? ", " + user.name : "") : undefined} demo={!!projects.data?.demo}
+    <PageHeading title="Overview" demo={!!projects.data?.demo}
       action={<Refresh updated={projects.dataUpdatedAt} />} />
     {showSummary && <OverviewAttention pipelines={pipelines} administrator={admin} workspaceIssues={workspaceIssues} projects={items ?? []} problemCount={attention}
       deployments={deployments.data} readings={personal ? data?.projects : undefined} />}
     {admin && <nav aria-label="Platform actions" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-medium">
-      <Link className="underline" to="/reports">Plan capacity</Link>
+      <Link className="underline" to="/infrastructure/allocation">Plan capacity</Link>
+      <Link className="underline" to="/activity?section=statistics">Statistics</Link>
       <Link className="underline" to="/audit">Audit logs</Link>
     </nav>}
-    {showSummary && user && <ContinueWorking pipeline={recentPipeline} user={user.id} deployments={deployments.isError ? undefined : deployments.data} mine={eligible.length && !personalWorkspaces.isError ? personalWorkspaces.data : undefined} />}
-    {live && projects.data && <Shortcuts projects={projects.data}/>}
+    {personal && shortcuts}
     {personal && workspace}
     {personal && !eligible.length && managed.length > 0 && <div><ProjectAction projects={managed} action="service" /></div>}
     {items && !personal && <section aria-label="Project summary" className="grid gap-2 sm:grid-cols-3 sm:gap-4">
@@ -165,7 +169,10 @@ export function Overview() {
         { icon:TriangleAlert, title: "Projects needing attention", path: "/projects?status=attention", count: attention },
         { icon:CircleCheck, title: "Healthy projects", path: "/projects?status=Healthy", count: items.filter(p => p.status === "Healthy").length },
       ].map(({ title, count, path, icon:Icon }) => <Link to={path} key={title} className="focus-ring flex items-center justify-between gap-2 rounded-xl border bg-card p-3 hover:bg-muted/50 sm:p-4">
-        <span className="flex items-center justify-between text-xs font-medium text-muted-foreground sm:text-sm">{title}<Icon aria-hidden className="hidden size-5 sm:block"/></span>
+        <span className="flex min-w-0 items-center gap-2.5 text-sm font-medium text-muted-foreground">
+          <Icon aria-hidden className="size-5 shrink-0" />
+          <span>{title}</span>
+        </span>
         <strong className={`text-2xl font-semibold tracking-tight sm:text-3xl ${Icon === TriangleAlert && count ? "text-warning" : ""}`}>{count}</strong>
       </Link>)}
     </section>}
@@ -184,6 +191,7 @@ export function Overview() {
       </section>
     </>}
 
+    {admin && shortcuts}
     {items?.length===0 ? <Card className="gap-2 p-5 shadow-none">
       <CardTitle>{admin?"No projects yet":"No assigned projects"}</CardTitle>
       {admin?<Link className="text-sm text-primary underline" to="/projects/new">Create a project</Link>

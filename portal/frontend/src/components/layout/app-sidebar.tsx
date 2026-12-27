@@ -1,3 +1,4 @@
+import {useListLinks} from "@/hooks/use-list-links"
 import { useQuery } from "@tanstack/react-query"
 import { sessionQuery } from "@/features/auth/api"
 import { Layers3 } from "lucide-react"
@@ -18,6 +19,7 @@ import {
 
 export function AppSidebar({ running }: { running?: number }) {
   const user = useQuery(sessionQuery).data?.user
+  const listLink=useListLinks(user?.id)
   const { isMobile, setOpenMobile } = useSidebar()
   function closeMobileMenu() {
     if (isMobile) setOpenMobile(false)
@@ -64,7 +66,7 @@ export function AppSidebar({ running }: { running?: number }) {
                       tooltip={label}
                       className="relative group-data-[collapsible=icon]:size-10! group-data-[collapsible=icon]:justify-center [&>svg]:size-[18px] h-9 gap-2.5 text-sidebar-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-semibold aria-[current=page]:text-sidebar-accent-foreground"
                     >
-                      <NavLink to={href} end={href === "/"} onClick={closeMobileMenu}>
+                      <NavLink to={listLink(href)} end={href === "/"} onClick={closeMobileMenu}>
                         <Icon aria-hidden="true" />
                         <span className="group-data-[collapsible=icon]:sr-only">{label}</span>
                         {href === "/activity" && !!running && (

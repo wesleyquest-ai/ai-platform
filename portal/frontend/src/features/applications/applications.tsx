@@ -1,3 +1,4 @@
+import {PageToolbar} from "@/components/common/page-toolbar"
 import { ServiceIcon } from "./service-icon"
 import { EnvironmentBadge } from "@/components/common/environment-badge"
 import { useState } from "react"
@@ -30,6 +31,7 @@ function ApplicationCard({
   const projects = [...new Set(app.connections.filter((c) => c.count > 0).map((c) => c.project))]
   const [scope, setScope] = useState("")
   const selected = projects.length === 1 ? projects[0] : projects.includes(scope) ? scope : ""
+  const launches = Object.entries(app.launch_urls ?? {}).sort(([a], [b]) => a.localeCompare(b))
   const target = new URLSearchParams()
   if (selected) {
     target.set("project", selected)
@@ -60,24 +62,28 @@ function ApplicationCard({
               (c) => (!selected || c.project === selected) && (c.environment ?? "dev") === env,
             )
             if (!connections.length) return null
+            const count = connections.reduce((n, c) => n + c.count, 0)
             return (
               <span key={env} className="flex items-center gap-1">
                 <EnvironmentBadge environment={env} />
                 {connections.some((c) => c.status === "Unavailable")
                   ? "Check access"
-                  : connections.reduce((n, c) => n + c.count, 0) + " pipelines"}
+                  : count === 1
+                    ? "1 pipeline"
+                    : count + " pipelines"}
               </span>
             )
           })}
         </div>
       )}
-      {(app.url || app.path || Object.keys(app.launch_urls ?? {}).length > 0) && (
-        <div className="mt-auto flex flex-wrap items-center gap-2">
+      {(app.url || app.path || launches.length > 0) && (
+        <div className="mt-auto grid gap-2">
           {app.path && projects.length > 1 && (
             <Choice
               searchable
               value={selected}
               onChange={setScope}
+              className="w-full"
               label="Airflow project"
               options={[["", "All projects"], ...projects.map((key) => [key, key] as const)]}
             />
@@ -90,23 +96,28 @@ function ApplicationCard({
               </Link>
             </Button>
           )}
-          {Object.keys(app.launch_urls ?? {}).length
-            ? Object.entries(app.launch_urls ?? {}).map(([env, url]) => (
+          {launches.length ? (
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,6.5rem),1fr))] gap-2">
+              {launches.map(([env, url]) => (
                 <Button key={env} size="sm" variant="outline" asChild>
                   <a onClick={visit} target="_blank" rel="noopener noreferrer" href={url}>
-                    Open {app.id === "airflow" ? "Airflow" : app.name} {env.toUpperCase()}
+                    Open <span className="sr-only">{app.id === "airflow" ? "Airflow" : app.name} </span>
+                    {env.toUpperCase()}
                     <ExternalLink />
                   </a>
                 </Button>
-              ))
-            : app.url && (
-                <Button size="sm" variant="outline" asChild>
-                  <a onClick={visit} target="_blank" rel="noopener noreferrer" href={app.url}>
-                    Open {app.name}
-                    <ExternalLink />
-                  </a>
-                </Button>
-              )}
+              ))}
+            </div>
+          ) : (
+            app.url && (
+              <Button size="sm" variant="outline" asChild>
+                <a onClick={visit} target="_blank" rel="noopener noreferrer" href={app.url}>
+                  Open {app.name}
+                  <ExternalLink />
+                </a>
+              </Button>
+            )
+          )}
         </div>
       )}
     </Card>
@@ -142,7 +153,7 @@ export default function Applications() {
     <>
       <PageHeading title="Applications" demo={false} action={<Refresh updated={query.dataUpdatedAt} />} />
       {(items.length > 3 || q || category) && (
-        <div className="flex flex-wrap gap-2">
+        <PageToolbar>
           <SearchField
             label="Search applications"
             value={q}
@@ -164,7 +175,7 @@ export default function Applications() {
               }}
             />
           )}
-        </div>
+        </PageToolbar>
       )}
       <QueryFeedback query={query} />
       {query.data && !rows.length && (

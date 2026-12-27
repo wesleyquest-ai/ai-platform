@@ -1,15 +1,18 @@
-import { Connections } from "../applications/connections"
+import { UsageHistory } from "@/components/charts/usage-history"
+import {podSummary} from "@/components/common/pod-issue"
+import { ConnectionList, useConnections } from "../applications/connections"
 import { Planner } from "./planner"
 import { FilesystemUsage } from "./filesystem"
 import { dashboardRefreshMs, useDashboardQuery } from "@/lib/dashboard-query"
 import { QueryFeedback } from "@/components/common/feedback"
 import { StackedBar } from "@/components/charts/stacked-bar"
-import { useEffect, useRef } from "react"
+import { ViewTabs } from "@/components/common/view-tabs"
+import { SummaryCards } from "@/components/common/summary-cards"
 import { Services } from "./services"
 import { Allocation } from "./allocation"
 import { Link, useLocation, useNavigate } from "react-router"
 import { PageHeading } from "@/components/common/page-heading"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs, TabsContent, TabsTrigger } from "@/components/ui/tabs"
 import { Refresh } from "@/components/common/refresh"
 import { Card, CardContent, CardDescription, CardTitle } from "@/components/ui/card"
 import { Namespaces } from "./namespaces"
@@ -22,7 +25,6 @@ import {
 
 import { metrics, UsageShare, Utilization } from "./utilization"
 
-const timestamp = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "medium" })
 const missingResources: ComputeResources = { cpu_cores: null, memory_bytes: null }
 
 function ComputeValue({ value, format }: { value: number | null; format: (amount: number) => string }) {
@@ -83,6 +85,7 @@ function Summary({ data }: { data: InfrastructureSnapshot }) {
     </section>
     <FilesystemUsage />
     <Distribution groups={data.usage_groups} total={data.usage} />
+    {data.metrics_available !== false && <UsageHistory storage/>}
   </>
 }
 
@@ -90,25 +93,15 @@ function InfrastructureViews({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate()
   const path = useLocation().pathname
   const tab = path.split("/")[2] || "overview"
-  const tabs = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const list = tabs.current
-    const active = list?.querySelector('[aria-selected="true"]')
-    if (!list || !active) return
-    const bounds = list.getBoundingClientRect()
-    const item = active.getBoundingClientRect()
-    if (item.right > bounds.right) list.scrollLeft += item.right - bounds.right + 4
-    else if (item.left < bounds.left) list.scrollLeft -= bounds.left - item.left + 4
-  }, [tab])
   return <Tabs value={tab} onValueChange={value => navigate(value === "overview" ? "/infrastructure" : "/infrastructure/" + value)} className="min-w-0 gap-4">
-    <TabsList ref={tabs} variant="line" aria-label="Infrastructure views" className="max-w-full flex-nowrap justify-start overflow-x-auto [&_button]:flex-none group-data-[orientation=horizontal]/tabs:h-auto [&_button]:h-9">
+    <ViewTabs label="Infrastructure views" value={tab}>
       <TabsTrigger value="overview">Overview</TabsTrigger>
       <TabsTrigger value="nodes">Nodes</TabsTrigger>
       <TabsTrigger value="services">Platform services</TabsTrigger>
       <TabsTrigger value="connections">Connections</TabsTrigger>
       <TabsTrigger value="namespaces">Namespaces</TabsTrigger>
       <TabsTrigger value="allocation">Allocation</TabsTrigger>
-    </TabsList>
+    </ViewTabs>
     {children}
   </Tabs>
 }
@@ -123,17 +116,20 @@ function ClusterMetrics({ data }: { data: InfrastructureSnapshot }) {
   ] as const
   return <>
     <TabsContent value="overview" className="grid min-w-0 gap-4">
-      <dl className="grid grid-cols-2 gap-3 @2xl/main:grid-cols-4">
-        {counts.map(([label, count, warning]) => <div key={label} className="rounded-xl border bg-card p-4">
-          <dt className="text-sm text-muted-foreground">{label}</dt>
-          <dd className="mt-2 flex items-center gap-2 text-2xl font-semibold tabular-nums">
-            {warning ? <span className="inline-flex items-center gap-2 text-warning">{count}<TriangleAlert aria-hidden className="size-4" /></span> : count ?? "No data"}</dd>
-        </div>)}
-      </dl>
+      <SummaryCards items={counts}/>
       {unhealthy.length>0 && <Link className="flex items-center gap-2 rounded-lg border border-warning/40 bg-warning-subtle p-3 text-sm font-medium text-warning hover:underline [overflow-wrap:anywhere]" to="/infrastructure/nodes">
         <TriangleAlert aria-hidden className="size-4 shrink-0" />
         Node readiness or resource pressure needs attention · {unhealthy.map(n=>n.name).join(", ")}
       </Link>}
+      {!!data.pending_pods && <section aria-label="Pending pod diagnostics" className="space-y-2 rounded-xl border border-warning/40 bg-warning-subtle p-4 text-sm">
+        <h2>Pending pods · {data.pending_pods}</h2>
+        {Object.entries(data.pending_reasons??{}).map(([ns,reasons])=>
+          <div key={ns} className="space-y-1 [overflow-wrap:anywhere]">
+            <Link className="font-medium underline" to={"/infrastructure/namespaces?namespace="+encodeURIComponent(ns)}>{ns}</Link>
+            {Object.entries(reasons).map(([reason,n])=><p key={reason}><strong>{reason} · {n}</strong> {podSummary(reason)}</p>)}
+          </div>)}
+        <p className="text-xs">A pod may have multiple reasons. Check pod events for missing details.</p>
+      </section>}
       <Summary data={data} />
     </TabsContent>
     <TabsContent value="nodes" className="min-w-0"><Nodes nodes={data.nodes} /></TabsContent>
@@ -151,21 +147,17 @@ export function Infrastructure() {
     refetchInterval: query => query.state.data?.status === "disabled" ? false : dashboardRefreshMs,
   })
   const data = query.data
+  const catalog = useConnections(undefined, connections)
   return <>
     <PageHeading title="Infrastructure" demo={false}
-      action={!connections && data?.status !== "disabled" && <Refresh updated={query.dataUpdatedAt} />} />
+      action={(connections || data?.status !== "disabled") && <Refresh compact updated={connections ? catalog.query.dataUpdatedAt : query.dataUpdatedAt} />} />
     <InfrastructureViews>
-      {connections ? (
-        <TabsContent value="connections" className="min-w-0"><Connections /></TabsContent>
-      ) : <>
+      {connections ? <TabsContent value="connections" className="min-w-0"><ConnectionList {...catalog}/></TabsContent> : <>
         <QueryFeedback query={query} />
         {data?.status === "disabled" && <Card className="shadow-none"><CardContent>
           <p className="text-sm text-muted-foreground">Live infrastructure metrics are disabled in this deployment.</p>
         </CardContent></Card>}
         {data?.status === "live" && <>
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
-            <span>Last evaluated <time dateTime={data.evaluated_at}>{timestamp.format(new Date(data.evaluated_at))}</time></span>
-          </div>
           {data.metrics_available === false && <p role="status" className="rounded-lg border p-3 text-sm">
             Prometheus is unavailable. Kubernetes capacity and project budgets are still available.
           </p>}

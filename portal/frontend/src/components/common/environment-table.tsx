@@ -21,7 +21,7 @@ export function EnvironmentTable({
   return (
     <div className="overflow-hidden rounded-xl border bg-card">
       <Table data-environments className="table-fixed @max-3xl/main:block [&_td]:whitespace-normal [&_td]:[overflow-wrap:anywhere]">
-        <TableHeader className="bg-muted/40 @max-3xl/main:sr-only">
+        <TableHeader className="@max-3xl/main:sr-only">
           <TableRow className="[&_th]:px-4 [&_th]:text-xs [&_th]:text-muted-foreground">
             <TableHead className="w-[26%]">{title}</TableHead>
             {columns.map((env) => (

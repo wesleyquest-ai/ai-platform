@@ -35,6 +35,10 @@ def test_server_groups_large_directory_and_retains_focus():
                   WHERE issuer=%s AND dag='task-09999'""",
                     (db.issuer,),
                 )
+            pinned = await page_of(
+                db, keys, "", "", "", 1, pins=["p-099/task-09999", "private/not-visible"]
+            )
+            assert [row["dag"] for row in pinned["items"][:2]] == ["task-09999"] * 2
             result = await page_of(*args, focus=("p-001", "task-00100"))
             assert (
                 result["total"] == 10000 and result["counts"]["Running"] == result["counts"]["Failed"] == 1

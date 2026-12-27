@@ -37,6 +37,7 @@ WITH catalog AS MATERIALIZED (
   FROM matches
 ), ranked AS (
   SELECT project,dag,row_number() OVER (ORDER BY
+    CASE WHEN %(sort)s='' THEN (project || '/' || dag) = ANY(%(pins)s::text[]) END DESC,
     CASE WHEN %(sort)s='failed' THEN failed END DESC,
     CASE WHEN %(sort)s='recent' THEN latest END DESC NULLS LAST,project COLLATE "C",dag COLLATE "C") AS pos
   FROM matches WHERE visible AND NOT %(overview)s
@@ -54,7 +55,7 @@ ORDER BY w.pos,w.environment
 """
 
 
-async def page_of(db, keys, q, status, sort, page, overview=False, focus=None):
+async def page_of(db, keys, q, status, sort, page, overview=False, focus=None, *, pins=()):
     async with db.pool.connection() as conn:
         issuer, projects, envs, uids, dags = await request_snapshots(conn, db, keys)
         source, dag = focus or (None, None)
@@ -69,6 +70,7 @@ async def page_of(db, keys, q, status, sort, page, overview=False, focus=None):
                 q=q.strip(),
                 status=status,
                 sort=sort,
+                pins=list(pins),
                 page=min(page, len(keys) + 1),
                 overview=overview,
                 source=source,
