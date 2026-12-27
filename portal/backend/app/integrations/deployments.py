@@ -65,7 +65,16 @@ def platform_sync(settings):
                     name=app["metadata"]["name"],
                     sync=sync.get("status") or "Unknown",
                     health=(status.get("health") or {}).get("status") or "Unknown",
-                    revision=sync.get("revision"),
+                    # Argo CD uses revisions for multi-source applications (Helm + Git).
+                    revision=sync.get("revision")
+                    or next(
+                        (
+                            rev
+                            for rev in sync.get("revisions") or []
+                            if re.fullmatch("[a-f0-9]{40}", rev or "")
+                        ),
+                        None,
+                    ),
                     checked=status.get("reconciledAt"),
                     started=(status.get("operationState") or {}).get("startedAt"),
                     deployed=max(

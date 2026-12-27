@@ -347,3 +347,34 @@ test("a branching DAG draws each dependency and failed task logs stay opt-in", a
   await expect(page.getByText("TEST_LOG")).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
 })
+
+test("pipeline controls protect the selected environment and require the exact name",async({page})=>{
+ const {responses:r}=await mockPortal(page)
+ r["/projects/alpha"]=alpha
+ r[base]={dags:["alpha-check"],can_run:true}
+ r[runs]={runs:[],paused:false,more:false}
+ const changes:string[]=[]
+ await page.route("**/api/v1/projects/alpha/pipeline-controls/dev/alpha-check/*",async route=>{
+   const action=route.request().url().split("/").pop()!
+   if(route.request().method()==="GET")return route.fulfill({json:{uid:"current",head:"head",target:"version"}})
+   expect(route.request().postDataJSON()).toEqual({confirmation:"alpha-check",uid:"current",head:"head",target:"version"})
+   changes.push(action)
+   r[runs]={runs:[],paused:true,more:false}
+   await route.fulfill({json:{operation:"id"}})
+ })
+ await page.goto(base+"?dag=alpha-check")
+ const more=page.getByRole("button",{name:"More",exact:true})
+ await more.click()
+ await expect(page.getByRole("menuitem",{name:"Pause before deleting"})).toHaveAttribute("aria-disabled","true")
+ await page.getByRole("menuitem",{name:"Pause schedule"}).click()
+ await page.getByRole("button",{name:"Pause schedule"}).click()
+ await expect(page.getByText(/Schedule updated/)).toBeVisible()
+ await more.click()
+ await page.getByRole("menuitem",{name:"Delete pipeline"}).click()
+ const button=page.getByRole("button",{name:"Delete pipeline"})
+ await expect(button).toBeDisabled()
+ await page.getByLabel("Type alpha-check to confirm").fill("alpha-check")
+ await button.click()
+ await expect(page.getByText(/Removal submitted/)).toBeVisible()
+ expect(changes).toEqual(["pause","delete"])
+})

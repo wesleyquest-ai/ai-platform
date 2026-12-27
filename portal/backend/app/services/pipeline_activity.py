@@ -48,6 +48,9 @@ async def submit(ctx, user, project, dag, request_id, cfg):
           SELECT %s,%s,%s,%s,%s,%s,%s,%s WHERE NOT EXISTS (
             SELECT 1 FROM pipeline_operations
             WHERE issuer=%s AND project=%s AND namespace_uid=%s AND dag=%s AND check_after IS NOT NULL
+          ) AND NOT EXISTS (
+            SELECT 1 FROM pipeline_releases
+            WHERE issuer=%s AND project=%s AND namespace_uid=%s AND dag=%s AND check_after IS NOT NULL
           ) ON CONFLICT DO NOTHING RETURNING id""",
             (
                 db.issuer,
@@ -58,6 +61,7 @@ async def submit(ctx, user, project, dag, request_id, cfg):
                 dag,
                 run,
                 cfg.get("environment", "dev"),
+                *scope,
                 *scope,
             ),
         )

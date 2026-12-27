@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { Link } from "react-router"
 import { ConfirmAction } from "@/components/common/confirm-action"
-import { Choice, choices } from "@/components/common/filters"
+import { Choice, choices, SearchField, ClearFilters } from "@/components/common/filters"
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
 import { Input } from "@/components/ui/input"
 import { Pagination } from "@/components/common/pagination"
@@ -10,21 +10,39 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { apiQuery, postApi } from "@/lib/api"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { projectsQuery } from "../projects/api"
-import { Heading, panel, row } from "./common"
+import { Heading, panel, row, useAdminFilters, useSearchTerm } from "./common"
 
 type Group = { project: string; name: string; subjects: string[]; role: string; revision?: string }
 type Account = { id: string; username: string; roles: Record<string, string> }
 const blank: Group = { project: "", name: "", role: "viewer", subjects: [] }
 
 export function Directory() {
-  const query = useDashboardQuery(directoryQuery("", 1))
-  const projects = useDashboardQuery(projectsQuery)
+  const { q, page, params, go, update, reset } = useAdminFilters()
+  const groups = params.get("view") === "groups"
+  const project = params.get("project") ?? ""
+  const role = groups && params.get("role") === "owner" ? "" : (params.get("role") ?? "")
+  const term = useSearchTerm(q)
+  const query = useDashboardQuery(
+    directoryQuery(groups ? "" : term, groups ? 1 : page, groups ? "" : project, groups ? "" : role, groups),
+  )
+  const visible =
+    query.data?.groups.filter(
+      (g) =>
+        (!project || g.project === project) &&
+        (!role || g.role === role) &&
+        g.name.toLowerCase().includes(q.trim().toLowerCase()),
+    ) ?? []
+  const projects = useDashboardQuery({ ...projectsQuery, staleTime: 30000, refetchInterval: false })
   const [draft, set] = useState<Group>()
   const [review, confirm] = useState<Group & { remove: boolean }>()
   const client = useQueryClient()
   const change = useMutation({
-    mutationFn: (group: Group & { remove: boolean }) => postApi("/admin/groups", group, "Could not update group."),
-    onSuccess: () => set(undefined),
+    mutationFn: (group: Group & { remove: boolean }) =>
+      postApi("/admin/groups", group, "Could not update group."),
+    onSuccess: () => {
+      set(undefined)
+      reset({ view: "groups" })
+    },
     onSettled: (_, __, group) =>
       Promise.all(
         [
@@ -36,9 +54,70 @@ export function Directory() {
         ].map((key) => client.invalidateQueries({ queryKey: [key] })),
       ),
   })
+  const original = query.data?.groups.find((g) => g.name === review?.name)
+  const added = review?.subjects.filter((id) => !original?.subjects.includes(id)).length ?? 0
+  const removed = original?.subjects.filter((id) => !review?.subjects.includes(id)).length ?? 0
   return (
     <>
       <Heading title="Users & groups" />
+      <div className={row}>
+        <div className="mr-auto flex gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Directory view">
+          {["Users", "Groups"].map((label, i) => (
+            <Button
+              disabled={!!draft}
+              size="sm"
+              key={label}
+              variant={groups === !!i ? "outline" : "ghost"}
+              aria-pressed={groups === !!i}
+              onClick={() => update("view", i ? "groups" : "")}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+        <Button
+          disabled={!!draft || !query.data}
+          onClick={() => {
+            change.reset()
+            set({ ...blank, project })
+          }}
+        >
+          New group
+        </Button>
+      </div>
+      {!draft && (
+        <div className={row}>
+          <SearchField
+            label={groups ? "Search groups" : "Search users"}
+            value={q}
+            onChange={(v) => update("q", v)}
+            maxLength={100}
+          />
+          <Choice
+            searchable
+            label="Filter project"
+            value={project}
+            onChange={(v) => update("project", v)}
+            options={[["", "All projects"], ...choices(projects.data?.items.map((p) => p.id) ?? [])]}
+          />
+          <Choice
+            label="Filter role"
+            value={role}
+            onChange={(v) => update("role", v)}
+            options={[
+              ["", "All roles"],
+              ...choices(groups ? ["developer", "viewer"] : ["owner", "developer", "viewer"]),
+            ]}
+          />
+          {(q || role || project) && (
+            <ClearFilters
+              clear={() => {
+                reset(groups ? { view: "groups" } : {})
+              }}
+            />
+          )}
+        </div>
+      )}
       <QueryFeedback query={query} />
       <QueryFeedback query={projects} />
       {change.error && (
@@ -50,23 +129,80 @@ export function Directory() {
       {query.data && (
         <>
           <section className={panel}>
-            <div className={row}>
-              <h2 className="mr-auto font-semibold">Project groups</h2>
-              <Button disabled={!!draft} onClick={() => set(blank)}>
-                New group
-              </Button>
-            </div>
-            {query.data.groups.map((g) => (
-              <div className={row} key={g.name}>
-                <strong>{g.name}</strong>
-                <span className="mr-auto">
-                  {g.project} · {g.role} · {g.subjects.length} members
-                </span>
-                <Button variant="outline" disabled={!!draft} onClick={() => set(g)}>
-                  Edit {g.name}
-                </Button>
-              </div>
-            ))}
+            {!draft && groups && (
+              <>
+                <h2 className="font-semibold">Project groups · {visible.length}</h2>
+                {!visible.length && <EmptyState message="No matching groups." />}
+                {visible.map((g) => (
+                  <div className={row + " border-t py-3"} key={g.name}>
+                    <div className="min-w-0 flex-1">
+                      <strong>{g.name}</strong>
+                      <p className="text-muted-foreground">
+                        {g.project} · {g.subjects.length} {g.subjects.length === 1 ? "member" : "members"}
+                      </p>
+                    </div>
+                    <span className="rounded-md bg-muted px-2 py-1">{g.role}</span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      aria-label={"Edit " + g.name}
+                      onClick={() => {
+                        change.reset()
+                        set(g)
+                      }}
+                    >
+                      Edit
+                    </Button>
+                  </div>
+                ))}
+              </>
+            )}
+            {!draft && !groups && (
+              <>
+                <h2 className="font-semibold">Users</h2>
+                {query.data.users.map((u) => (
+                  <div
+                    className="grid gap-2 border-t py-3 @2xl/main:grid-cols-[minmax(10rem,1fr)_2fr]"
+                    key={u.id}
+                  >
+                    <div>
+                      <strong>{u.username}</strong>
+                      <div className="text-xs text-muted-foreground">
+                        {Object.keys(u.roles).length}{" "}
+                        {Object.keys(u.roles).length === 1 ? "project" : "projects"}
+                      </div>
+                    </div>
+                    <div className={row}>
+                      {Object.entries(u.roles).map(([p, r]) => (
+                        <Link
+                          key={p}
+                          className="rounded-md bg-muted px-2 py-1 hover:underline"
+                          to={"/projects/" + encodeURIComponent(p) + "/members"}
+                        >
+                          {p} · {r}
+                        </Link>
+                      ))}
+                      {!Object.keys(u.roles).length && (
+                        <span className="text-muted-foreground">No project access</span>
+                      )}
+                      <Link
+                        aria-label={"Audit logs for " + u.username}
+                        className="ml-auto text-primary hover:underline"
+                        to={"/audit?" + new URLSearchParams({ actor: u.id })}
+                      >
+                        Audit logs
+                      </Link>
+                    </div>
+                  </div>
+                ))}
+                {!query.data.users.length && <EmptyState message="No matching users." />}
+                {(page > 1 || query.data.more) && (
+                  <div className={row}>
+                    <Pagination page={page} more={query.data.more} go={go} />
+                  </div>
+                )}
+              </>
+            )}
             {draft && (
               <form
                 className="space-y-3 border-t pt-3"
@@ -75,6 +211,7 @@ export function Directory() {
                   confirm({ ...draft, remove: false })
                 }}
               >
+                <h2 className="font-semibold">{draft.revision ? "Edit group" : "New group"}</h2>
                 <Input
                   required
                   pattern="[a-z][a-z0-9\-]{0,39}"
@@ -102,10 +239,13 @@ export function Directory() {
                 </div>
                 <fieldset className="max-h-56 space-y-1 overflow-auto">
                   <legend>Members · {draft.subjects.length}</legend>
-                  <Accounts draft={draft} set={set} />
+                  <MemberPicker draft={draft} set={set} />
                 </fieldset>
+                {draft.subjects.length > 500 && <p role="alert">Select up to 500 members.</p>}
                 <div className={row}>
-                  <Button disabled={!draft.project || change.isPending}>Save group</Button>
+                  <Button disabled={!draft.project || change.isPending || draft.subjects.length > 500}>
+                    Save group
+                  </Button>
                   <Button
                     type="button"
                     variant="outline"
@@ -128,17 +268,21 @@ export function Directory() {
               </form>
             )}
           </section>
-          <section className={panel}>
-            <h2 className="font-semibold">Users</h2>
-            <Accounts />
-          </section>
         </>
       )}
       {review && (
         <ConfirmAction
           title={review.remove ? "Revoke group access?" : "Apply group access?"}
           destructive={review.remove}
-          description={[review.name, review.project, review.role, review.subjects.length + " members"].join(" · ")}
+          requiredName={review.remove ? review.name : undefined}
+          description={[
+            review.name,
+            review.project,
+            original && original.role !== review.role ? original.role + " → " + review.role : review.role,
+            review.remove
+              ? "Revoke group access for " + (original?.subjects.length ?? 0) + " members"
+              : added + " added, " + removed + " removed",
+          ].join(" · ")}
           cancel={() => confirm(undefined)}
           confirm={() => {
             change.mutate(review)
@@ -150,19 +294,27 @@ export function Directory() {
   )
 }
 
-function directoryQuery(q: string, page: number) {
+function directoryQuery(q: string, page: number, project = "", role = "", groups = false) {
   const key = "/admin/directory"
   return apiQuery<{ users: Account[]; groups: Group[]; more: boolean }>(
-    key + "?" + new URLSearchParams({ q, page: String(page) }),
-    [key, q, page],
+    key +
+      "?" +
+      new URLSearchParams({
+        q,
+        include_groups: String(groups),
+        page: String(page),
+        ...(project ? { project } : {}),
+        ...(role ? { role } : {}),
+      }),
+    [key, q, page, project, role, groups],
   )
 }
 
-function Accounts({ draft, set }: { draft?: Group; set?: (g: Group) => void }) {
+function MemberPicker({ draft, set }: { draft: Group; set: (g: Group) => void }) {
   const [q, search] = useState("")
   const [page, go] = useState(1)
-  const query = useDashboardQuery(directoryQuery(q.trim(), page))
-  const label = draft ? "Find members" : "Search users"
+  const query = useDashboardQuery(directoryQuery(useSearchTerm(q), page))
+  const label = "Find members"
   return (
     <>
       <Input
@@ -181,34 +333,23 @@ function Accounts({ draft, set }: { draft?: Group; set?: (g: Group) => void }) {
         </div>
       )}
       <QueryFeedback query={query} />
-      {query.data?.users.map((u) =>
-        draft && set ? (
-          <label key={u.id} className={row}>
-            <input
-              type="checkbox"
-              checked={draft.subjects.includes(u.id)}
-              onChange={(e) =>
-                set({
-                  ...draft,
-                  subjects: e.target.checked
-                    ? [...draft.subjects, u.id]
-                    : draft.subjects.filter((id) => id !== u.id),
-                })
-              }
-            />
-            {u.username}
-          </label>
-        ) : (
-          <div className={row} key={u.id}>
-            <strong>{u.username}</strong>
-            {Object.entries(u.roles).map(([p, r]) => (
-              <Link key={p} className="underline" to={"/projects/" + p + "/members"}>
-                {p} · {r}
-              </Link>
-            ))}
-          </div>
-        ),
-      )}
+      {query.data?.users.map((u) => (
+        <label key={u.id} className={row}>
+          <input
+            type="checkbox"
+            checked={draft.subjects.includes(u.id)}
+            onChange={(e) =>
+              set({
+                ...draft,
+                subjects: e.target.checked
+                  ? [...draft.subjects, u.id]
+                  : draft.subjects.filter((id) => id !== u.id),
+              })
+            }
+          />
+          {u.username}
+        </label>
+      ))}
       {query.data?.users.length === 0 && <EmptyState message="No matching users." />}
     </>
   )

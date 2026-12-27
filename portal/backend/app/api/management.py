@@ -36,23 +36,42 @@ def router(ctx: Context):
 
     @api.get("/admin/directory")
     async def directory(
-        user: Viewer, page: int = Query(1, ge=1, le=100000), q: str = Query("", max_length=100)
+        user: Viewer,
+        page: int = Query(1, ge=1, le=100000),
+        q: str = Query("", max_length=100),
+        project: catalog.ProjectId | None = None,
+        role: Literal["viewer", "developer", "owner", ""] = "",
+        include_groups: bool = True,
     ):
         db = access(user)
         async with db.pool.connection() as conn:
             users = await conn.execute(
                 """WITH page AS (
-                   SELECT issuer,subject,username FROM portal_users WHERE issuer=%s
+                   SELECT issuer,subject,username FROM portal_users a WHERE issuer=%s
                      AND strpos(lower(username),lower(%s))>0
+                     AND (%s OR EXISTS (SELECT 1 FROM effective_members e
+                         WHERE e.issuer=a.issuer AND e.subject=a.subject AND (%s='' OR e.project=%s)
+                           AND (%s='' OR e.role=%s)))
                    ORDER BY username,subject LIMIT 51 OFFSET %s
                 )
                 SELECT u.subject AS id,u.username,
                 coalesce(jsonb_object_agg(m.project,m.role) FILTER (WHERE m.project IS NOT NULL),'{}') roles
                 FROM page u LEFT JOIN effective_members m USING(issuer,subject)
                 GROUP BY u.subject,u.username ORDER BY u.username,u.subject""",
-                (db.issuer, q.strip(), (page - 1) * 50),
+                (
+                    db.issuer,
+                    q.strip(),
+                    not project and not role,
+                    project or "",
+                    project or "",
+                    role,
+                    role,
+                    (page - 1) * 50,
+                ),
             )
             items = await users.fetchall()
+            if not include_groups:
+                return {"users": items[:50], "more": len(items) > 50, "groups": []}
             groups = await conn.execute(
                 """SELECT name,project,role,subjects,revision FROM portal_groups
                 WHERE issuer=%s ORDER BY name""",

@@ -94,6 +94,9 @@ def portal(tmp_path, monkeypatch):
             assert request.headers["authorization"] == "Bearer test-token"
         if request.url.path.endswith("/dagRuns") and request.method == "POST":
             return httpx.Response(200, json=ROW)
+        if request.method == "PATCH":
+            assert request.url.params["update_mask"] == "is_paused"
+            replies[DAG].update(json.loads(request.content))
         reply = replies[request.url.path.split("/")[-1]]
         if isinstance(reply, bytes):
             return httpx.Response(200, content=reply)
@@ -327,3 +330,45 @@ def test_directory_route_preserves_status_filter_and_focused_dag(portal, monkeyp
     assert args[2:] == ("", "Failed", "", 1, False, (PROJECT, DAG))
     assert client.get("/pipelines?health=true&view=overview").status_code == 200
     assert cached.await_args.args[-2:] == (True, None)
+
+
+def test_pause_and_resume_review_and_scope(portal, monkeypatch):
+    from app.services import pipeline_monitor
+
+    client, user, calls, replies, *_ = portal
+    monkeypatch.setattr(pipeline_monitor, "reserve", AsyncMock(return_value=uuid4()))
+    monkeypatch.setattr(pipeline_monitor, "record", AsyncMock())
+    base = f"/projects/{PROJECT}/pipeline-controls/"
+    assert client.get(base + f"prod/{DAG}/pause").status_code == 403
+    assert client.get(base + "dev/other/pause").status_code == 404
+    for action in ("pause", "resume"):
+        path = base + f"dev/{DAG}/" + action
+        review = client.get(path).json()
+        body = {k: review[k] for k in ("head", "uid", "target")}
+        body["confirmation"] = DAG
+        assert client.post(path, json=body).status_code == 403
+        assert client.post(path, json=dict(body, uid="old"), headers=HEADERS).status_code == 409
+        assert client.post(path, json=body, headers=HEADERS).status_code == 200
+        assert client.post(path, json=body, headers=HEADERS).status_code == 409
+        assert replies[DAG]["is_paused"] == (action == "pause")
+    assert len([r for r in calls if r.method == "PATCH"]) == 2
+
+
+def test_connection_health_is_scoped_and_reuses_cached_sample(portal, monkeypatch):
+    from app.services import pipeline_monitor
+
+    client, user, calls, *_ = portal
+    user.admin = True
+    read = AsyncMock(
+        return_value={
+            (PROJECT, "dev", DAG): dict(
+                checked="now", snapshot=None, previous={"at": "before"}, stale=False
+            )
+        }
+    )
+    monkeypatch.setattr(pipeline_monitor, "snapshots", read)
+    result = client.get("/integrations?health=true")
+    row = result.json()["items"][0]["connections"][0]
+    assert row["probe"] == "Check failed" and row["last_success"] == "before"
+    assert read.await_args.args[1] == [(PROJECT, "dev", "live", DAG)]
+    assert not calls

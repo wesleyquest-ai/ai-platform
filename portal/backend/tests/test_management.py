@@ -11,7 +11,7 @@ from test_releases import PROJECT, context
 from app import catalog
 from app.api import activity, management, registries
 from app.db import Memberships
-from app.services import operations
+from app.services import operations, pipeline_monitor
 
 
 @pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="requires dedicated test PostgreSQL")
@@ -50,7 +50,26 @@ def test_management():
         client.headers["origin"] = ctx.auth.origin
         assert (await client.post("/admin/groups", json=group)).status_code == 200
         assert (await client.post("/admin/groups", json=group)).status_code == 409
+        assert not (await client.get("/admin/directory?include_groups=false")).json()["groups"]
+        assert not (await client.get("/admin/audit?actor=unrelated")).json()["items"]
         saved = (await client.get("/admin/directory")).json()["groups"][0]
+        selection = await client.get(f"/admin/directory?project={PROJECT}&role=developer")
+        assert [u["id"] for u in selection.json()["users"]] == ["test"]
+        assert not (await client.get(f"/admin/directory?project={PROJECT}&role=owner&q=test")).json()[
+            "users"
+        ]
+        group_events = (await client.get("/admin/audit?category=group&days=1")).json()["items"]
+        assert group_events and all(e["category"] == "group" for e in group_events)
+        for env, action in (("dev", "pause"), ("prod", "resume"), ("prod", "delete")):
+            oid = await pipeline_monitor.reserve(
+                db, user, PROJECT, PROJECT + "-train", action, dict(uid=env, target="t", revision="r"), env
+            )
+            await pipeline_monitor.record(db, oid, "verified")
+            logs = (await client.get("/admin/audit?category=pipeline&days=7")).json()["items"]
+            assert logs[0]["action"] == action
+            assert logs[0]["changes"] == {"operation": str(oid), "environment": env, "state": "verified"}
+            result = (await client.get("/activity?operation=" + str(oid))).json()["items"][0]
+            assert result["environment"] == env and result["action"] == action
         assert (await db.members(PROJECT, 0))[0].indirect_only
         await registries.persist(db, 0, {}, user.id, "create", "private")
         assert (await client.get("/activity?resource=registry")).json()["items"][0]["service"] == "private"

@@ -147,13 +147,23 @@ async def refresh(ctx, batch=8):
     return len(rows)
 
 
-async def reserve(db, user, project, dag, action, review):
+async def reserve(db, user, project, dag, action, review, env="prod"):
     async with db.pool.connection() as conn:
+        scope = (db.issuer, project, review["uid"], dag)
+        await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", ("|".join(scope),))
+        if action != "pause":
+            pending = await conn.execute(
+                "SELECT 1 FROM pipeline_operations WHERE issuer=%s AND project=%s AND namespace_uid=%s "
+                "AND dag=%s AND check_after IS NOT NULL",
+                scope,
+            )
+            if await pending.fetchone():
+                raise HTTPException(409, "A run is pending. Check Activity.")
         cur = await conn.execute(
             """
           INSERT INTO pipeline_releases(issuer,actor,username,project,namespace_uid,dag,
-             action,target,revision)
-          VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING id
+             action,target,revision,environment)
+          VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING id
         """,
             (
                 db.issuer,
@@ -165,16 +175,24 @@ async def reserve(db, user, project, dag, action, review):
                 action,
                 review["target"],
                 review["revision"],
+                env,
             ),
         )
         row = await cur.fetchone()
         if not row:
-            raise HTTPException(409, "Another production release is pending. Check Activity.")
+            raise HTTPException(409, "Another pipeline change is pending. Check Activity.")
         return row["id"]
 
 
 async def record(db, oid, phase, commit=None, failure=None):
     async with db.pool.connection() as conn:
+        if phase == "verified":
+            await conn.execute(
+                """UPDATE pipeline_snapshots s SET snapshot=NULL,checked_at=NULL,check_after=now()
+                FROM pipeline_releases r WHERE r.issuer=%s AND r.id=%s AND
+                (s.issuer,s.project,s.environment,s.namespace_uid,s.dag)=(r.issuer,r.project,r.environment,r.namespace_uid,r.dag)""",
+                (db.issuer, oid),
+            )
         await conn.execute(
             """
           UPDATE pipeline_releases SET
@@ -199,7 +217,21 @@ async def record(db, oid, phase, commit=None, failure=None):
 
 
 def verify(ctx, row, sync):
-    cfg, _ = binding(ctx, row, "prod")
+    cfg, _ = binding(ctx, row, row.get("environment", "prod"))
+    if row.get("action") == "delete":
+        return (
+            "verified"
+            if row["dag"] not in cfg["dags"]
+            and any(
+                a["name"] == "onprem-airflow-" + row["environment"]
+                and a.get("revision") == row["git_commit"]
+                and a["sync"] == "Synced"
+                and a["health"] == "Healthy"
+                and a.get("operation") == "Succeeded"
+                for a in sync
+            )
+            else "syncing"
+        )
     if row["dag"] in cfg["dags"]:
         with airflow.session(cfg, row["dag"]) as client:
             info = client.request()
@@ -230,19 +262,23 @@ async def reconcile(ctx):
     if not rows:
         return
     try:
-        sync = (await asyncio.to_thread(deployments.platform_sync, ctx.settings)).get("airflow-prod", [])
+        sync = await asyncio.to_thread(deployments.platform_sync, ctx.settings)
     except Exception as exc:
         logger.warning("Argo CD status unavailable (%s)", type(exc).__name__)
-        sync = []
+        sync = {}
 
     async def check(row):
         if not row["git_commit"]:
+            system = "Airflow" if row["action"] in ("pause", "resume") else "GitOps"
             await record(
-                db, row["id"], "unconfirmed", failure="Submission uncertain. Check GitOps before retrying."
+                db,
+                row["id"],
+                "unconfirmed",
+                failure=f"Submission uncertain. Check {system} before retrying.",
             )
             return
         try:
-            phase = await asyncio.to_thread(verify, ctx, row, sync)
+            phase = await asyncio.to_thread(verify, ctx, row, sync.get("airflow-" + row["environment"], []))
         except HTTPException:
             phase = "checking"
         if phase != "verified" and row["expired"]:
@@ -250,7 +286,7 @@ async def reconcile(ctx):
                 db,
                 row["id"],
                 "unconfirmed",
-                failure="Production revision not confirmed. Check GitOps and Airflow.",
+                failure="Pipeline change not confirmed. Check GitOps and Airflow.",
             )
         else:
             await record(db, row["id"], phase)

@@ -1,9 +1,11 @@
+import asyncio
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 
 from ..catalog import ProjectId
 from ..integrations import airflow
+from ..services import pipeline_monitor
 from ..services.applications import catalog
 from .dependencies import Context
 from .pipeline_access import router as access_router
@@ -30,9 +32,36 @@ def router(ctx: Context):
         return catalog(ctx, user)
 
     @api.get("/integrations")
-    def integrations(user: Viewer, project: ProjectId | None = None):
+    async def integrations(user: Viewer, project: ProjectId | None = None, health: bool = False):
         manager(user, project)
-        return catalog(ctx, user, manage=True, project=project)
+        probes = [] if health else None
+        data = await asyncio.to_thread(catalog, ctx, user, manage=True, project=project, probes=probes)
+        if probes:
+            states = await pipeline_monitor.snapshots(ctx.auth.memberships, probes)
+            lookup = {(key, env): states.get((key, env, dag)) for key, env, _, dag in probes}
+            for app in data["items"]:
+                if app["integration"] != "airflow":
+                    continue
+                for row in app["connections"]:
+                    state = lookup.get((row["project"], row["environment"]))
+                    if state:
+                        current = state["snapshot"]
+                        row["checked"] = state["checked"]
+                        row["last_success"] = (
+                            (state.get("previous") or {}).get("at") if not current else state["checked"]
+                        )
+                        row["probe"] = (
+                            "Import error"
+                            if current and current.get("broken")
+                            else "Reachable"
+                            if current
+                            else "Stale"
+                            if state["stale"]
+                            else "Check failed"
+                            if state["checked"]
+                            else "Checking"
+                        )
+        return data
 
     @api.get("/projects/{project}/integrations/airflow/check")
     def check(project: ProjectId, user: Viewer, env: Literal["dev", "prod"] = "dev"):

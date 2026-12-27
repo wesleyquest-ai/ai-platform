@@ -32,7 +32,11 @@ export function ChangeGuidance({ op, now }: { op: Operation; now: number }) {
   const hint = pipeline
     ? op.action === "run"
       ? "Check the run and task logs in Pipelines."
-      : "Check the production DAG version and GitOps sync."
+      : op.action === "pause" || op.action === "resume"
+        ? "Check the schedule in Airflow."
+        : op.action === "delete"
+          ? "Check the environment catalog and Airflow sync."
+          : "Check the production DAG version and GitOps sync."
     : ["compare", "commit"].includes(op.phase)
       ? "Check the GitOps revision and sync status."
       : "Check deployment events and pod readiness."

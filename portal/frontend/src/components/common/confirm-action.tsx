@@ -1,4 +1,5 @@
-import { useRef } from "react"
+import { Input } from "@/components/ui/input"
+import { useRef, useState } from "react"
 import { AlertDialog } from "radix-ui"
 import { Button } from "@/components/ui/button"
 
@@ -8,13 +9,16 @@ export function ConfirmAction({
   cancel,
   confirm,
   destructive = false,
+  requiredName,
 }: {
   title: string
   description: string
   cancel: () => void
   confirm: () => void
   destructive?: boolean
+  requiredName?: string
 }) {
+  const [typed, setTyped] = useState("")
   const accepted = useRef(false)
   return (
     <AlertDialog.Root
@@ -30,12 +34,32 @@ export function ConfirmAction({
           <AlertDialog.Description className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
             {description}
           </AlertDialog.Description>
+          {requiredName && (
+            <label className="block break-all text-sm">
+              Type <strong>{requiredName}</strong> to confirm
+              <Input
+                autoComplete="off"
+                className="mt-2"
+                value={typed}
+                onChange={(e) => setTyped(e.target.value)}
+              />
+            </label>
+          )}
           <div className="flex justify-end gap-2">
             <AlertDialog.Cancel asChild>
               <Button variant="outline">Cancel</Button>
             </AlertDialog.Cancel>
             <AlertDialog.Action asChild>
-              <Button variant={destructive ? "destructive" : "default"} onClick={() => { accepted.current = true; confirm() }}>
+              <Button
+                disabled={!!requiredName && typed !== requiredName}
+                variant={destructive ? "destructive" : "default"}
+                onClick={() => {
+                  if (!accepted.current) {
+                    accepted.current = true
+                    confirm()
+                  }
+                }}
+              >
                 {title}
               </Button>
             </AlertDialog.Action>

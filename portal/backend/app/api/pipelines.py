@@ -13,6 +13,7 @@ from ..integrations import airflow
 from ..services import pipeline_activity, pipeline_monitor
 from ..services.applications import connections, public_link
 from ..services.pipeline_directory import page_of
+from . import pipeline_controls
 from .dependencies import Context
 from .pipeline_releases import release_router
 
@@ -44,6 +45,8 @@ def router(ctx: Context):
                 return None, None
             return airflow.connection(ctx.settings, project, env)
         return airflow.connection(ctx.settings, project)
+
+    pipeline_controls.register(api, ctx, access)
 
     @api.get("/pipelines")
     async def directory(

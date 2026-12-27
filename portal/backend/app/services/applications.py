@@ -16,6 +16,8 @@ class Application:
     description: str
     path: str | None = None
     integration: str | None = None
+    check: bool = False
+    configure: bool = False
 
 
 CATALOG = (
@@ -26,6 +28,8 @@ CATALOG = (
         "Run and inspect development and production pipelines.",
         "/pipelines",
         "airflow",
+        check=True,
+        configure=True,
     ),
     Application("grafana", "Grafana", "Operations", "Explore namespace metrics and dashboards."),
     Application("argocd", "Argo CD", "Operations", "Inspect GitOps deployments and sync history."),
@@ -73,7 +77,7 @@ def connections(ctx, user, project=None, env="dev"):
             yield key, None, "Not connected"
 
 
-def catalog(ctx, user, *, manage=False, project=None):
+def catalog(ctx, user, *, manage=False, project=None, probes=None):
     settings = ctx.settings
     urls = {
         "grafana": settings.grafana_namespace_dashboard,
@@ -96,6 +100,8 @@ def catalog(ctx, user, *, manage=False, project=None):
                 for key, cfg, status in connections(ctx, user, project, env):
                     if not cfg and status == "Not connected" and env == "prod":
                         continue
+                    if probes is not None and cfg and cfg["dags"] and app.check:
+                        probes.append((key, env, cfg["uid"], sorted(cfg["dags"])[0]))
                     links.append(
                         dict(
                             project=key,
@@ -132,8 +138,8 @@ def catalog(ctx, user, *, manage=False, project=None):
                     for key, enabled in (
                         ("launch", bool(available and app.path)),
                         ("external", bool(url or direct)),
-                        ("check", bool(manage and app.integration and available)),
-                        ("configure", bool(manage and project and user.admin and app.integration)),
+                        ("check", bool(manage and app.check and available)),
+                        ("configure", bool(manage and project and user.admin and app.configure)),
                     )
                     if enabled
                 ],

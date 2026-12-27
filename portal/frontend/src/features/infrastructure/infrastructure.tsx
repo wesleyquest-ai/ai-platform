@@ -1,3 +1,4 @@
+import { Connections } from "../applications/connections"
 import { Planner } from "./planner"
 import { FilesystemUsage } from "./filesystem"
 import { dashboardRefreshMs, useDashboardQuery } from "@/lib/dashboard-query"
@@ -85,7 +86,7 @@ function Summary({ data }: { data: InfrastructureSnapshot }) {
   </>
 }
 
-function ClusterMetrics({ data }: { data: InfrastructureSnapshot }) {
+function InfrastructureViews({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate()
   const path = useLocation().pathname
   const tab = path.split("/")[2] || "overview"
@@ -99,6 +100,20 @@ function ClusterMetrics({ data }: { data: InfrastructureSnapshot }) {
     if (item.right > bounds.right) list.scrollLeft += item.right - bounds.right + 4
     else if (item.left < bounds.left) list.scrollLeft -= bounds.left - item.left + 4
   }, [tab])
+  return <Tabs value={tab} onValueChange={value => navigate(value === "overview" ? "/infrastructure" : "/infrastructure/" + value)} className="min-w-0 gap-4">
+    <TabsList ref={tabs} variant="line" aria-label="Infrastructure views" className="max-w-full flex-nowrap justify-start overflow-x-auto [&_button]:flex-none group-data-[orientation=horizontal]/tabs:h-auto [&_button]:h-9">
+      <TabsTrigger value="overview">Overview</TabsTrigger>
+      <TabsTrigger value="nodes">Nodes</TabsTrigger>
+      <TabsTrigger value="services">Platform services</TabsTrigger>
+      <TabsTrigger value="connections">Connections</TabsTrigger>
+      <TabsTrigger value="namespaces">Namespaces</TabsTrigger>
+      <TabsTrigger value="allocation">Allocation</TabsTrigger>
+    </TabsList>
+    {children}
+  </Tabs>
+}
+
+function ClusterMetrics({ data }: { data: InfrastructureSnapshot }) {
   const unhealthy=data.nodes.filter(n=>n.ready===false || n.memory_pressure || n.disk_pressure)
   const counts = [
     ["Ready nodes", data.nodes.length ? `${data.nodes.filter(node => node.ready).length} / ${data.nodes.length}` : null, unhealthy.length > 0],
@@ -106,14 +121,7 @@ function ClusterMetrics({ data }: { data: InfrastructureSnapshot }) {
     ["Running pods", data.running_pods],
     ["Pending pods", data.pending_pods, (data.pending_pods ?? 0) > 0],
   ] as const
-  return <Tabs value={tab} onValueChange={value => navigate(value === "overview" ? "/infrastructure" : "/infrastructure/" + value)} className="min-w-0 gap-4">
-    <TabsList ref={tabs} variant="line" aria-label="Infrastructure views" className="max-w-full flex-nowrap justify-start overflow-x-auto [&_button]:flex-none group-data-[orientation=horizontal]/tabs:h-auto [&_button]:h-9">
-      <TabsTrigger value="overview">Overview</TabsTrigger>
-      <TabsTrigger value="nodes">Nodes</TabsTrigger>
-      <TabsTrigger value="services">Platform services</TabsTrigger>
-      <TabsTrigger value="namespaces">Namespaces</TabsTrigger>
-      <TabsTrigger value="allocation">Allocation</TabsTrigger>
-    </TabsList>
+  return <>
     <TabsContent value="overview" className="grid min-w-0 gap-4">
       <dl className="grid grid-cols-2 gap-3 @2xl/main:grid-cols-4">
         {counts.map(([label, count, warning]) => <div key={label} className="rounded-xl border bg-card p-4">
@@ -132,30 +140,38 @@ function ClusterMetrics({ data }: { data: InfrastructureSnapshot }) {
     <TabsContent value="services" className="min-w-0"><Services data={data} /></TabsContent>
     <TabsContent value="namespaces" className="min-w-0"><Namespaces total={data.usage} groups={data.usage_groups} /></TabsContent>
     <TabsContent value="allocation" className="min-w-0 space-y-4"><Planner/><Allocation data={data} /></TabsContent>
-  </Tabs>
+  </>
 }
 
 export function Infrastructure() {
+  const connections = useLocation().pathname.split("/")[2] === "connections"
   const query = useDashboardQuery({
     ...infrastructureQuery(),
+    enabled: !connections,
     refetchInterval: query => query.state.data?.status === "disabled" ? false : dashboardRefreshMs,
   })
   const data = query.data
   return <>
     <PageHeading title="Infrastructure" demo={false}
-      action={data?.status !== "disabled" && <Refresh updated={query.dataUpdatedAt} />} />
-    <QueryFeedback query={query} />
-    {data?.status === "disabled" && <Card className="shadow-none"><CardContent>
-      <p className="text-sm text-muted-foreground">Live infrastructure metrics are disabled in this deployment.</p>
-    </CardContent></Card>}
-    {data?.status === "live" && <>
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
-        <span>Last evaluated <time dateTime={data.evaluated_at}>{timestamp.format(new Date(data.evaluated_at))}</time></span>
-      </div>
-      {data.metrics_available === false && <p role="status" className="rounded-lg border p-3 text-sm">
-        Prometheus is unavailable. Kubernetes capacity and project budgets are still available.
-      </p>}
-      <ClusterMetrics data={data} />
-    </>}
+      action={!connections && data?.status !== "disabled" && <Refresh updated={query.dataUpdatedAt} />} />
+    <InfrastructureViews>
+      {connections ? (
+        <TabsContent value="connections" className="min-w-0"><Connections /></TabsContent>
+      ) : <>
+        <QueryFeedback query={query} />
+        {data?.status === "disabled" && <Card className="shadow-none"><CardContent>
+          <p className="text-sm text-muted-foreground">Live infrastructure metrics are disabled in this deployment.</p>
+        </CardContent></Card>}
+        {data?.status === "live" && <>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+            <span>Last evaluated <time dateTime={data.evaluated_at}>{timestamp.format(new Date(data.evaluated_at))}</time></span>
+          </div>
+          {data.metrics_available === false && <p role="status" className="rounded-lg border p-3 text-sm">
+            Prometheus is unavailable. Kubernetes capacity and project budgets are still available.
+          </p>}
+          <ClusterMetrics data={data} />
+        </>}
+      </>}
+    </InfrastructureViews>
   </>
 }

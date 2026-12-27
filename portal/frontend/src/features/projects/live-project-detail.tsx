@@ -1,4 +1,3 @@
-import Applications from "../applications/applications"
 import {useEffect,useRef} from "react"
 import {Activity} from "../activity/activity"
 import {PipelineLinks} from "../pipelines/pipeline-links"
@@ -37,7 +36,8 @@ export function LiveProjectDetail({ data, updated }: {
   data: KubernetesProjectDetail; updated: number
 }) {
   const navigate = useNavigate()
-  const [, , , section, child] = useLocation().pathname.split("/")
+  const {pathname, hash} = useLocation()
+  const [, , , section, child] = pathname.split("/")
   const tab = section || "overview"
   const [params,setParams] = useSearchParams()
   const {path,remember}=useProjectEnvironment()
@@ -52,7 +52,8 @@ export function LiveProjectDetail({ data, updated }: {
   const info=prefs.data?.[data.id]
   const admin = session.data?.user?.admin
   const manager = canManageServices(user,data.id)
-  const managing=tab==="members"||tab==="integrations"||tab==="settings"
+  const managing=tab==="members"||tab==="settings"
+  if (tab==="integrations") return <Navigate replace to={{pathname:base+"/settings", search:"?section=connections",hash}}/>
   if(!session.isPending && (managing||tab==="workspaces") && !canOpenSection(user,data.id,tab))return <Navigate replace to={base}/>
   if (["development","production","storage","workloads"].includes(tab)) {
     const next = new URLSearchParams(params)
@@ -72,10 +73,13 @@ export function LiveProjectDetail({ data, updated }: {
       {managing && <h2 className="font-semibold capitalize">{tab}</h2>}
       <TabsContent value="activity" className="grid min-w-0 gap-4"><Activity scope={data.id}/></TabsContent>
       <TabsContent value="pipelines"><Pipelines key={data.id} project={data.id} /></TabsContent>
-      {manager&&<TabsContent className="grid gap-3" value="integrations"><Applications manage key={data.id} project={data.id}/></TabsContent>}
-      {admin && <TabsContent value="settings"><ProjectRegistry key={data.id} project={data.id} /><ProjectSettings id={data.id} /></TabsContent>}
+      {manager && <TabsContent value="settings" className="grid min-w-0 gap-3">
+        {admin && params.get("section") !== "connections" && <ProjectRegistry key={data.id} project={data.id} />}
+        <ProjectSettings id={data.id} admin={!!admin} />
+      </TabsContent>}
       {manager && <TabsContent value="members"><Members admin={!!admin} key={data.id} id={data.id} /></TabsContent>}
       <TabsContent value="overview" className="grid min-w-0 gap-4 @2xl/main:grid-cols-2">
+        <PipelineLinks project={data.id}/>
         <Card className="min-w-0 gap-4 p-5 shadow-none @2xl/main:col-span-2">
           <CardTitle>Project information</CardTitle>
           <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{info?.description || (info?"No description provided.":prefs.isPending?"Loading…":"Project information unavailable.")}</p>
@@ -85,7 +89,6 @@ export function LiveProjectDetail({ data, updated }: {
               <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 break-all font-medium capitalize">{label==="Project ID"?<code className="normal-case">{value}</code>:value}</dd></div>)}
           </dl>
         </Card>
-        <PipelineLinks project={data.id}/>
         <EnvironmentCard id={data.id} data={data} admin={!!admin}/>
         <QueryFeedback query={production} />
         {production.data && <EnvironmentCard id={data.id} production admin={!!admin} data={production.data.configured ? {
@@ -93,8 +96,8 @@ export function LiveProjectDetail({ data, updated }: {
             status:production.data.state==="Active" ? production.data.status : production.data.state
           }:null}/>}
         {canWork && data.native_workspaces && <div className="col-span-full"><Workspaces project={data.id} compact/></div>}
-        <div className="col-span-full"><RecentDeployments project={data.id}/></div>
-        <div className="col-span-full"><RecentOperations project={data.id}/></div>
+        <RecentDeployments project={data.id}/>
+        <RecentOperations project={data.id}/>
       </TabsContent>
       {canWork && <TabsContent value="workspaces"><Development data={data}/></TabsContent>}
       <TabsContent value="deployments" className="grid min-w-0 gap-4">

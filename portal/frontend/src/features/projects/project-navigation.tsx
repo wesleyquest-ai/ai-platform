@@ -22,9 +22,9 @@ export function ProjectMenu({ admin, base, section }: { admin: boolean; base: st
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {(admin ? ["members", "integrations", "settings"] : ["members", "integrations"]).map((key) => (
+        {["members", "settings"].map((key) => (
           <DropdownMenuItem key={key} asChild>
-            <Link aria-current={section === key ? "page" : undefined} className="capitalize" to={base + "/" + key}>
+            <Link aria-current={section === key ? "page" : undefined} className="capitalize" to={base + "/" + key + (!admin && key === "settings" ? "?section=connections" : "")}>
               {key}
             </Link>
           </DropdownMenuItem>

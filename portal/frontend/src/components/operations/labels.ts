@@ -3,11 +3,27 @@ import type { Operation } from "./api"
 export function operationStatus(op: Operation) {
   return op.kind === "pipeline" && op.phase === "unconfirmed" ? "Unconfirmed" : op.status
 }
+const pipelineTitles: Record<string, string> = {
+  run: "Run pipeline",
+  promote: "Promote pipeline",
+  rollback: "Roll back pipeline",
+  pause: "Pause pipeline",
+  resume: "Resume pipeline",
+  delete: "Delete pipeline",
+}
 export function operationLabels(op: Operation) {
-  if (op.kind === "pipeline") return { title: op.action==="promote"?"Promote pipeline":op.action==="rollback"?"Roll back pipeline":"Run pipeline", target:[op.service??op.project,op.environment?.toUpperCase()].filter(Boolean).join(" · ") }
+  if (op.kind === "pipeline")
+    return {
+      title: pipelineTitles[op.action ?? "run"] ?? "Pipeline change",
+      target: [op.service ?? op.project, op.environment?.toUpperCase()].filter(Boolean).join(" · "),
+    }
   if (op.kind === "registry") {
     const title =
-      op.action === "assign" ? "Assign registry" : op.action === "create" ? "Create registry" : "Update registry"
+      op.action === "assign"
+        ? "Assign registry"
+        : op.action === "create"
+          ? "Create registry"
+          : "Update registry"
     return { title, target: [op.service, op.project].filter(Boolean).join(" · ") }
   }
   const noun = op.kind === "service" || op.kind === "workspace" ? op.kind : "project"

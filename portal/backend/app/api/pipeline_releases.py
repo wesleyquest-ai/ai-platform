@@ -195,7 +195,7 @@ def release_router(ctx):
         )
         s = ctx.settings
         prod = await asyncio.to_thread(airflow.connection, s, project, "prod")
-        require(prod[0], "Ask an administrator to enable Production in project Integrations → Airflow.")
+        require(prod[0], "Ask an administrator to enable Production in project Settings → Connections.")
         dev = None
         paths = [LIVE, PREVIOUS, PORTAL, PUBLISHERS]
         if action == "promote":
@@ -253,6 +253,7 @@ def release_router(ctx):
             rows = await conn.execute(
                 """SELECT id,action,revision,git_commit,phase,started_at,failure FROM pipeline_releases
               WHERE issuer=%s AND project=%s AND namespace_uid=%s AND dag=%s
+              AND action IN ('promote','rollback')
               ORDER BY started_at DESC LIMIT 5""",
                 (db.issuer, project, cfg["uid"], dag),
             )

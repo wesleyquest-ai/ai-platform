@@ -1,16 +1,11 @@
 import { useRecentResource } from "@/hooks/use-recent-resource"
-import { Link } from "react-router"
+import { WorkloadActions } from "@/components/common/workload-actions"
 import { useDraftGuard } from "@/components/common/unsaved-changes"
 import { canManageServices, canOperateRelease } from "@/config/navigation"
 import { useState } from "react"
-import { ChevronDown, Settings } from "lucide-react"
+import { Settings } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { EnvironmentBadge } from "@/components/common/environment-badge"
 import { RelativeTime } from "@/components/common/refresh"
 import { imageVersion } from "./release-status"
@@ -80,7 +75,9 @@ function ServiceAccess({ row }: { row: Detail }) {
             {row.environment === "prod" ? (
               <p>Production is isolated from development workspaces.</p>
             ) : !endpoint.workspace ? (
-              <p>Workspace access is unavailable for this service. Check its pod label and network policies.</p>
+              <p>
+                Workspace access is unavailable for this service. Check its pod label and network policies.
+              </p>
             ) : (
               <>
                 <p>
@@ -102,13 +99,18 @@ function ServiceAccess({ row }: { row: Detail }) {
 
 export function DeploymentDetail({ release, initialTab }: { release: Release; initialTab: string | null }) {
   const guard = useDraftGuard()
-  const [tab, setTab] = useState(initialTab === "logs" ? "Logs" : initialTab === "events" ? "Events" : "Overview")
+  const [tab, setTab] = useState(
+    initialTab === "logs" ? "Logs" : initialTab === "events" ? "Events" : "Overview",
+  )
   const [logPod, setLogPod] = useState<string>()
   const user = useQuery(sessionQuery).data?.user
-  useRecentResource("deployment",release.application)
+  useRecentResource("deployment", release.application)
   const permitted = canOperateRelease(user, release.project, release.environment)
   const params = new URLSearchParams({ project: release.project, application: release.application })
-  const query = useDashboardQuery({ ...deploymentDetailsQuery<Detail>(params), refetchInterval: refreshInterval })
+  const query = useDashboardQuery({
+    ...deploymentDetailsQuery<Detail>(params),
+    refetchInterval: refreshInterval,
+  })
   const row = query.data?.find((r) => r.application === release.application)
   const manage = row?.managed && canManageServices(user, release.project)
   const live = row?.rollout
@@ -180,36 +182,23 @@ export function DeploymentDetail({ release, initialTab }: { release: Release; in
                   </TabsTrigger>
                 )}
               </TabsList>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button size="sm" variant="ghost" aria-label="More" className="mt-0.5 px-1.5 text-xs">
-                    <span className="max-[380px]:sr-only">More</span>
-                    <ChevronDown />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem asChild>
-                    <Link
-                      to={
-                        "/activity?" +
-                        new URLSearchParams({
-                          resource: "deployment",
-                          project: release.project,
-                          service: release.service,
-                          environment: release.environment,
-                        })
-                      }
-                    >
-                      Activity
-                    </Link>
+              <WorkloadActions
+                activity={
+                  "/activity?" +
+                  new URLSearchParams({
+                    resource: "deployment",
+                    project: release.project,
+                    service: release.service,
+                    environment: release.environment,
+                  })
+                }
+              >
+                {secondary.map((name) => (
+                  <DropdownMenuItem key={name} onSelect={() => show(name)}>
+                    {name}
                   </DropdownMenuItem>
-                  {secondary.map((name) => (
-                    <DropdownMenuItem key={name} onSelect={() => show(name)}>
-                      {name}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
+                ))}
+              </WorkloadActions>
             </div>
             <TabsContent value="Overview" className={content}>
               <DeploymentDiagnosis
@@ -237,7 +226,8 @@ export function DeploymentDetail({ release, initialTab }: { release: Release; in
                     <div key={label} className="text-xs text-muted-foreground">
                       {label}
                       <div className="mt-1 tabular-nums">
-                        <strong className="text-lg text-foreground">{value ?? "—"}</strong> / {row.desired ?? "—"}
+                        <strong className="text-lg text-foreground">{value ?? "—"}</strong> /{" "}
+                        {row.desired ?? "—"}
                       </div>
                     </div>
                   ))}

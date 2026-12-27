@@ -1,3 +1,4 @@
+import { Connections } from "../applications/connections"
 import {activityKey} from "@/components/operations/api"
 import { useDraftGuard } from "@/components/common/unsaved-changes"
 import { useDevelopmentQuota } from "./use-development-quota"
@@ -313,19 +314,20 @@ export function CreateProject() {
   </div>
 }
 
-export function ProjectSettings({ id }: { id: string }) {
+export function ProjectSettings({ id, admin }: { id: string; admin: boolean }) {
   const [params,setParams] = useSearchParams()
   const navigate = useNavigate()
   const section = params.get("section")
-  const mode = section === "production" || section === "resources" || section === "delete" ? section : "edit"
+  if (!admin) return <><h3 className="font-medium">Connections</h3><Connections key={id} project={id} /></>
+  const mode = section === "connections" || section === "production" || section === "resources" || section === "delete" ? section : "edit"
   return <div className="grid items-start gap-4 @3xl/main:grid-cols-[12rem_minmax(0,1fr)]">
     <nav aria-label="Project settings" className="flex flex-wrap gap-1 @3xl/main:flex-col">
-      {(["edit","resources","production","delete"] as const).map(key =>
+      {(["edit","resources","production","connections","delete"] as const).map(key =>
         <Button key={key} variant={mode === key ? "secondary" : "ghost"} className="justify-start"
           aria-current={mode === key ? "page" : undefined} onClick={() => setParams({section:key})}>
-          {{edit:"General",resources:"Development",production:"Production",delete:"Danger zone"}[key]}
+          {{edit:"General",resources:"Development",production:"Production",connections:"Connections",delete:"Danger zone"}[key]}
         </Button>)}
     </nav>
-    <ProjectManager key={id+mode} editor={{id, mode}} close={() => navigate("/projects")} />
+    {mode === "connections" ? <Connections key={id} project={id} /> : <ProjectManager key={id+mode} editor={{id, mode}} close={() => navigate("/projects")} />}
   </div>
 }

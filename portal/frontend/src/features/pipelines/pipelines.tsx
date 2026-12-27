@@ -1,3 +1,4 @@
+import { PipelineControls } from "./pipeline-controls"
 import { useRecentResource } from "@/hooks/use-recent-resource"
 import { PipelineRelease } from "./pipeline-release"
 import { Link, useSearchParams } from "react-router"
@@ -72,6 +73,7 @@ export function PipelineDetail({ item }: { item: PipelineItem }) {
               )}
             </div>
             <Runs
+              key={base + dag}
               project={project}
               path={base + "/" + encodeURIComponent(dag) + "/runs"}
               canRun={catalog.data.can_run}
@@ -192,7 +194,10 @@ function Runs({
             technical={history.error?.message}
           >
             {(user?.admin || user?.roles?.[project] === "owner") && (
-              <Link className="underline" to={"/projects/" + project + "/integrations#airflow"}>
+              <Link
+                className="underline"
+                to={"/projects/" + project + "/settings?section=connections#airflow"}
+              >
                 Check Airflow connection
               </Link>
             )}
@@ -246,6 +251,16 @@ function Runs({
             {launch.isPending ? "Submitting…" : "Run"}
           </Button>
         )}
+        <PipelineControls
+          project={project}
+          env={prod ? "prod" : "dev"}
+          dag={dag}
+          paused={data.paused}
+          active={data.runs.some((r) => active(r.state))}
+          disabled={!!data.broken || pendingCheck || launch.isPending || offset > 0}
+          canRun={canRun}
+          refresh={() => history.refetch()}
+        />
       </header>
       {confirm && canRun && prod && (
         <div

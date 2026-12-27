@@ -57,7 +57,7 @@ export function OverviewAttention({
       pipelines.data?.unavailable.length ||
       states.options.some((o) => o.value === "Unavailable" && o.count))
   )
-    links.push({ to: "/pipelines", label: "Check pipeline connections" })
+    links.push({ to: administrator?"/infrastructure/connections":"/pipelines", label: "Check pipeline connections" })
   const count = failures.data?.counts?.failed
   if (count)
     links.push({

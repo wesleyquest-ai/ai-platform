@@ -23,11 +23,17 @@ test("applications launch through the portal and keep direct links for admins", 
   r["/auth/session"] = { ...session, user: { ...session.user, admin: true } }
   r["/integrations"] = { items: [{ ...airflow, url: "https://airflow.example.test" }] }
   r["/projects/alpha/integrations/airflow/check"] = { dag: "alpha-check", paused: false }
-  await page.goto("/integrations")
+  r["/applications"] = r["/integrations"]
+  await page.goto("/applications")
+  await expect(page.getByRole("button", { name: "Check connection" })).toHaveCount(0)
   await expect(page.getByRole("link", { name: "Open Apache Airflow" })).toHaveAttribute(
     "href",
     "https://airflow.example.test",
   )
+  await page.goto("/integrations?q=alpha#airflow")
+  await expect(page).toHaveURL(/infrastructure\/connections\?q=alpha#airflow$/)
+  await expect(page.getByRole("link", { name: "Integrations" })).toHaveCount(0)
+  await expect(page.getByRole("link", { name: "Open Apache Airflow" })).toHaveCount(0)
   await page.getByRole("button", { name: "Check connection" }).click()
   await expect(page.getByText(/alpha-check · Reachable/)).toBeVisible()
 })
@@ -40,8 +46,10 @@ test("owner can check project integrations and open the final mobile resource se
   await page.goto("/projects/alpha/resources?section=events")
   await expect(page.getByRole("link", { name: /^events$/i })).toBeInViewport({ ratio: 0.99 })
   await page.getByRole("button", { name: "Manage" }).click()
-  await expect(page.getByRole("menuitem", { name: /settings/i })).toHaveCount(0)
-  await page.getByRole("menuitem", { name: /integrations/i }).click()
+  await page.getByRole("menuitem", { name: /settings/i }).click()
+  await expect(page).toHaveURL(/settings\?section=connections$/)
+  await expect(page.getByRole("heading", { name: "Connections" })).toBeVisible()
+  await expect(page.getByText("Danger zone")).toHaveCount(0)
   await expect(page.getByRole("button", { name: "Check connection" })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
 })
@@ -141,7 +149,9 @@ test("administrator enables Airflow for a project with selected images", async (
     r[path] = { dev: { uid, status: "Enabled", count: 0 } }
     await route.fulfill({ json: { commit: "abababab" } })
   })
-  await page.goto("/projects/alpha/integrations")
+  await page.goto("/projects/alpha/integrations#airflow")
+  await expect(page).toHaveURL(/settings\?section=connections#airflow$/)
+  await expect(page.getByRole("button", { name: "Connections" })).toHaveAttribute("aria-current", "page")
   await page.getByRole("button", { name: "Enable Development" }).click()
   await expect(page.getByRole("checkbox", { name: /Private/ })).not.toBeChecked()
   await page.getByRole("button", { name: "Confirm Development" }).click()
@@ -161,13 +171,31 @@ test("integration checks and launch URLs select the right Airflow instance", asy
     ],
   }
   r["/projects/alpha/integrations/airflow/check"] = { dag: "alpha-prod", paused: false }
-  await page.goto("/integrations")
+  r["/applications"] = r["/integrations"]
+  await page.goto("/applications")
+  await expect(page.getByRole("button", { name: "Check connection" })).toHaveCount(0)
   await expect(page.getByRole("link", { name: "Open Airflow PROD" })).toHaveAttribute(
     "href",
     "https://prod.example.test",
   )
+  await page.goto("/infrastructure")
+  await page.getByRole("tab", { name: "Platform services" }).focus()
+  await page.keyboard.press("ArrowRight")
+  await expect(page.getByRole("tab", { name: "Connections" })).toBeFocused()
+  await expect(page).toHaveURL(/infrastructure\/connections$/)
   const check = page.waitForRequest((req) => req.url().includes("/airflow/check?env=prod"))
   await page.getByRole("button", { name: "Check connection" }).last().click()
   await check
   await expect(page.getByText(/alpha-prod · Reachable/)).toBeVisible()
+})
+
+test("developers cannot open connection management through direct links", async ({ page }) => {
+  const { responses: r, calls } = await mockPortal(page)
+  r["/projects/alpha"] = alpha
+  r["/auth/session"] = { ...session, user: { ...session.user, admin: false, roles: { alpha: "developer" } } }
+  await page.goto("/projects/alpha/settings?section=connections")
+  await expect(page).toHaveURL(/projects\/alpha$/)
+  await page.goto("/infrastructure/connections")
+  await expect(page).toHaveURL("/")
+  expect(calls["/integrations"] ?? 0).toBe(0)
 })

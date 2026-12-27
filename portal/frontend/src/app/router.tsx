@@ -1,6 +1,6 @@
 import { ErrorState } from "@/components/common/feedback"
 import { lazy } from "react"
-import { Link, Navigate, createBrowserRouter } from "react-router"
+import { Link, Navigate, useLocation, createBrowserRouter } from "react-router"
 import { PageHeading } from "@/components/common/page-heading"
 import { AppLayout } from "@/components/layout/app-layout"
 import { useQuery } from "@tanstack/react-query"
@@ -24,6 +24,11 @@ const Directory = lazy(async () => ({ default: (await import("@/features/managem
 
 const Audit = lazy(async () => ({ default: (await import("@/features/management/audit")).Audit }))
 
+function LegacyIntegrations() {
+  const {search, hash} = useLocation()
+  return <Navigate replace to={{pathname:"/infrastructure/connections", search, hash}} />
+}
+
 function PlatformPage({ children }: { children: React.ReactNode }) {
   const session = useQuery(sessionQuery)
   return session.data?.user?.admin ? children : <Navigate replace to="/" />
@@ -39,7 +44,7 @@ export const router = createBrowserRouter([{
     { index: true, element: <Overview /> },
     { path: "deployments", element: <Deployments /> },
     {path:"applications",element:<Applications/>},
-    {path:"integrations",element:<PlatformPage><Applications manage/></PlatformPage>},
+    {path:"integrations",element:<PlatformPage><LegacyIntegrations/></PlatformPage>},
     {path:"pipelines",element:<PipelineDirectory/>},
     { path: "activity", element: <Activity /> },
     { path: "projects", children: [
@@ -59,6 +64,7 @@ export const router = createBrowserRouter([{
     { path: "workspaces", element: <Workspaces /> },
     { path: "registries", element: <PlatformPage><Registries /></PlatformPage> },
     { path: "infrastructure", element: <PlatformPage><Infrastructure /></PlatformPage> },
+    { path: "infrastructure/connections", element: <PlatformPage><Infrastructure /></PlatformPage> },
     { path: "infrastructure/nodes", element: <PlatformPage><Infrastructure /></PlatformPage> },
     { path: "infrastructure/services", element: <PlatformPage><Infrastructure /></PlatformPage> },
     { path: "infrastructure/namespaces", element: <PlatformPage><Infrastructure /></PlatformPage> },

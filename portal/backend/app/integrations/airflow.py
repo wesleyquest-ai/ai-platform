@@ -124,8 +124,8 @@ class Pipeline:
         self.client = client
         self.path = "/api/v2/dags/" + dag
 
-    def request(self, suffix="", *, params=None, body=None):
-        method = "GET" if body is None else "POST"
+    def request(self, suffix="", *, params=None, body=None, patch=False):
+        method = "PATCH" if patch else "GET" if body is None else "POST"
         with self.client.stream(method, self.path + suffix, params=params, json=body) as response:
             if response.status_code == 404:
                 raise HTTPException(404, "Pipeline, run or task unavailable.")
