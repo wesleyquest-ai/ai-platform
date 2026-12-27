@@ -1,10 +1,12 @@
+import { EnvironmentTable, EnvironmentValue, Comparison, envs } from "@/components/common/environment-table"
 import { ArrowUpRight, Box, ChevronRight } from "lucide-react"
+import { RelativeTime } from "@/components/common/refresh"
 import { Pin } from "@/components/common/pin"
 import { usePins } from "@/hooks/use-preference"
 import { Link } from "react-router"
-import { EnvironmentBadge } from "@/components/common/environment-badge"
+
 import { Button } from "@/components/ui/button"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { TableCell, TableRow } from "@/components/ui/table"
 import { attention, progressing, type Release } from "./api"
 import { Promote } from "./promotion"
 import { imageVersion, ReleaseStatus } from "./release-status"
@@ -35,6 +37,9 @@ function EnvironmentCell({ row, select }: { row: Release; select: Select }) {
         className="focus-ring flex min-h-9 min-w-0 flex-1 flex-col items-start gap-1 rounded text-left hover:underline"
       >
         <ReleaseStatus row={row} />
+        {row.history[0]?.deployed && (
+          <RelativeTime prefix="Deployed " time={Date.parse(row.history[0].deployed)} />
+        )}
         <span className="flex w-full min-w-0 gap-2 text-xs text-muted-foreground">
           <span title={row.images.join(", ")} className="min-w-0 truncate font-mono">
             {version}
@@ -86,21 +91,25 @@ function RowAction({ group, visible, select }: { group: Group; visible: Group; s
     prod &&
     dev.images.length > 0 &&
     dev.images.length === prod.images.length &&
-    dev.images.every((image, i) => image === prod.images[i]) &&
+    dev.images.slice().sort().join(",") === prod.images.slice().sort().join(",") &&
     prod.health === "Healthy"
   ) {
-    return <span className="text-xs text-muted-foreground">Same image</span>
+    return visible.dev && visible.prod ? null : (
+      <span className="text-xs text-muted-foreground">Same image</span>
+    )
   }
   return dev ? <Promote row={dev} /> : null
 }
 
 export function ServiceTable({
   rows,
+  sort,
   all,
   select,
   project,
   environment,
 }: {
+  sort: string
   rows: Release[]
   all: Release[]
   select: Select
@@ -108,92 +117,73 @@ export function ServiceTable({
   environment: string
 }) {
   const { pins, toggle } = usePins("service-pins")
-  const { groups, complete, sorted } = groupServices(rows, all, pins)
-  const columns = (["dev", "prod"] as const).filter((env) => !environment || env === environment)
+  const { groups, complete, sorted } = groupServices(rows, all, pins, sort)
+  const columns = envs.filter((env) => !environment || env === environment)
   return (
     <>
-      <div className="overflow-hidden rounded-xl border bg-card">
-        <Table className="table-fixed @max-3xl/main:block [&_td]:whitespace-normal [&_td]:[overflow-wrap:anywhere]">
-          <TableHeader className="bg-muted/40 @max-3xl/main:sr-only">
-            <TableRow className="[&_th]:px-4 [&_th]:text-xs [&_th]:text-muted-foreground">
-              <TableHead className="w-[26%]">Service</TableHead>
-              {columns.map((env) => (
-                <TableHead key={env}>
-                  <span className="flex items-center gap-2">
-                    <EnvironmentBadge environment={env} />
+      <EnvironmentTable title="Service" columns={columns} actions>
+        {sorted.map(([key, group]) => {
+          const service = complete.get(key) ?? group
+          const row = primary(service)
+          return (
+            <TableRow
+              key={key}
+              className={
+                "@max-3xl/main:grid @max-3xl/main:grid-cols-[minmax(0,1fr)_auto] @max-3xl/main:p-3 [&_td]:p-0 @3xl/main:[&_td]:p-4 " +
+                (attention(row) ? "bg-destructive-subtle/50 shadow-[inset_3px_0_var(--destructive)]" : "")
+              }
+            >
+              <TableCell className="min-w-0">
+                <div className="flex items-center gap-3">
+                  <span className="hidden size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground @4xl/main:grid">
+                    <Box className="size-4" />
                   </span>
-                </TableHead>
-              ))}
-              <TableHead className="w-40 text-right">Action</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody className="@max-3xl/main:block">
-            {sorted.map(([key, group]) => {
-              const service = complete.get(key) ?? group
-              const row = primary(service)
-              return (
-                <TableRow
-                  key={key}
-                  className={
-                    "@max-3xl/main:grid @max-3xl/main:grid-cols-[minmax(0,1fr)_auto] @max-3xl/main:p-3 [&_td]:p-0 @3xl/main:[&_td]:p-4 " +
-                    (attention(row) ? "bg-destructive-subtle/50 shadow-[inset_3px_0_var(--destructive)]" : "")
-                  }
-                >
-                  <TableCell className="min-w-0">
-                    <div className="flex items-center gap-3">
-                      <span className="hidden size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground @4xl/main:grid">
-                        <Box className="size-4" />
+                  <div className="min-w-0">
+                    <Pin label={row.service} pinned={pins.has(key)} toggle={() => toggle(key)} />
+                    <button
+                      className="focus-ring text-left font-semibold hover:text-primary hover:underline"
+                      onClick={() => select(primary(group))}
+                    >
+                      {row.service}
+                    </button>
+                    {!project && (
+                      <Link
+                        className="mt-0.5 block text-xs text-muted-foreground hover:underline"
+                        to={"/projects/" + row.project + "/deployments"}
+                      >
+                        {row.project}
+                      </Link>
+                    )}
+                    {!environment && (service.prod || service.dev?.production_configured) && (
+                      <Comparison
+                        dev={service.dev?.images.slice().sort().join(", ")}
+                        prod={service.prod?.images.slice().sort().join(", ")}
+                        first={!service.prod && !!service.dev?.production_configured}
+                      />
+                    )}
+                  </div>
+                </div>
+              </TableCell>
+              {columns.map((env) => (
+                <TableCell key={env} className="min-w-0 @max-3xl/main:col-span-2">
+                  <EnvironmentValue env={env}>
+                    {group[env] ? (
+                      <EnvironmentCell row={group[env]} select={select} />
+                    ) : (
+                      <span className="text-xs text-muted-foreground">
+                        {service[env] ? "Filtered out" : "Not deployed"}
                       </span>
-                      <div className="min-w-0">
-                        <Pin label={row.service} pinned={pins.has(key)} toggle={() => toggle(key)} />
-                        <button
-                          className="focus-ring text-left font-semibold hover:text-primary hover:underline"
-                          onClick={() => select(primary(group))}
-                        >
-                          {row.service}
-                        </button>
-                        {service.dev?.images.length &&
-                        service.prod?.images.length &&
-                        !environment &&
-                        [...service.dev.images].sort().join(",") !== [...service.prod.images].sort().join(",") ? (
-                          <p className="text-xs text-muted-foreground">DEV and PROD images differ</p>
-                        ) : null}
-                        {!project && (
-                          <Link
-                            className="mt-0.5 block text-xs text-muted-foreground hover:underline"
-                            to={"/projects/" + row.project + "/deployments"}
-                          >
-                            {row.project}
-                          </Link>
-                        )}
-                      </div>
-                    </div>
-                  </TableCell>
-                  {columns.map((env) => (
-                    <TableCell key={env} className="min-w-0 @max-3xl/main:col-span-2">
-                      <div className="min-w-0 @max-3xl/main:mt-2 @max-3xl/main:grid @max-3xl/main:grid-cols-[3.5rem_minmax(0,1fr)] @max-3xl/main:items-center">
-                        <span className="@3xl/main:hidden">
-                          <EnvironmentBadge environment={env} />
-                        </span>
-                        {group[env] ? (
-                          <EnvironmentCell row={group[env]} select={select} />
-                        ) : (
-                          <span className="text-xs text-muted-foreground">
-                            {service[env] ? "Filtered out" : "Not deployed"}
-                          </span>
-                        )}
-                      </div>
-                    </TableCell>
-                  ))}
-                  <TableCell className="text-right @max-3xl/main:col-start-2 @max-3xl/main:row-start-1">
-                    <RowAction group={service} visible={group} select={select} />
-                  </TableCell>
-                </TableRow>
-              )
-            })}
-          </TableBody>
-        </Table>
-      </div>
+                    )}
+                  </EnvironmentValue>
+                </TableCell>
+              ))}
+              <TableCell data-row-action className="text-right @max-3xl/main:col-start-2 @max-3xl/main:row-start-1">
+                <RowAction group={service} visible={group} select={select} />
+              </TableCell>
+            </TableRow>
+          )
+        })}
+      </EnvironmentTable>
       <p role="status" className="text-xs text-muted-foreground">
         {groups.size} {groups.size === 1 ? "service" : "services"} · {rows.length}{" "}
         {rows.length === 1 ? "deployment" : "deployments"}

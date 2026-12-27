@@ -1,6 +1,7 @@
 import { useQueryClient, useMutation } from "@tanstack/react-query"
 import { apiQuery, postApi } from "@/lib/api"
-import { Link } from "react-router"
+import { Link, useSearchParams } from "react-router"
+import { useEffect, useRef } from "react"
 import { ArrowRight } from "lucide-react"
 import { useDashboardQuery, runningRefreshMs, dashboardRefreshMs } from "@/lib/dashboard-query"
 import { activityKey } from "@/components/operations/api"
@@ -64,7 +65,9 @@ function ImageChange({ action, image }: { action: string; image: string }) {
   return (
     <details className="min-w-0 text-xs">
       <summary className="cursor-pointer break-all">
-        <span className={action === "Remove" ? "text-muted-foreground" : action === "Use" ? "text-success" : ""}>
+        <span
+          className={action === "Remove" ? "text-muted-foreground" : action === "Use" ? "text-success" : ""}
+        >
           {action}
         </span>{" "}
         · {repository} <code>{digest.slice(0, 12)}</code>
@@ -97,6 +100,21 @@ export function PipelineRelease({ project, dag, prod }: { project: string; dag: 
       void client.invalidateQueries({ queryKey: activityKey })
     },
   })
+  const [params] = useSearchParams()
+  const reviewed = useRef(false)
+  const { mutate } = review
+  useEffect(() => {
+    if (
+      !prod &&
+      params.get("review") === "promote" &&
+      !reviewed.current &&
+      history.isSuccess &&
+      !(latest && pending(latest))
+    ) {
+      reviewed.current = true
+      mutate()
+    }
+  }, [prod, params, history.isSuccess, latest, mutate])
   const data = review.data
   const submitted = submit.data && !history.data?.items.some((r) => r.id === submit.data?.operation)
   return (
@@ -133,11 +151,14 @@ export function PipelineRelease({ project, dag, prod }: { project: string; dag: 
           <strong className="break-all">
             {label} · {dag}
           </strong>
-          <p className="flex flex-wrap items-center gap-2">
-            Production · <code>{data.current?.slice(0, 8) ?? "First release"}</code>
-            <ArrowRight className="size-4" aria-label="to" />
-            <code>{data.revision.slice(0, 8)}</code>
-          </p>
+          <div className="space-y-2 rounded-lg border border-environment-prod/40 bg-environment-prod-subtle p-3">
+            <p className="font-medium text-environment-prod">Production change</p>
+            <p className="flex flex-wrap items-center gap-2">
+              Revision · <code>{data.current?.slice(0, 8) ?? "First release"}</code>
+              <ArrowRight className="size-4" aria-label="to" />
+              <code>{data.revision.slice(0, 8)}</code>
+            </p>
+          </div>
           {[...new Set(data.previous_images)]
             .filter((image) => !data.images.includes(image))
             .map((image) => (
@@ -154,7 +175,11 @@ export function PipelineRelease({ project, dag, prod }: { project: string; dag: 
             <p>New pipelines start enabled. Check production access and the schedule before promoting.</p>
           )}
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" disabled={submit.isPending || submit.isError} onClick={() => submit.mutate(data)}>
+            <Button
+              size="sm"
+              disabled={submit.isPending || submit.isError}
+              onClick={() => submit.mutate(data)}
+            >
               {submit.isPending ? "Submitting…" : prod ? "Confirm rollback" : "Confirm promotion"}
             </Button>
             <Button

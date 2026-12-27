@@ -1,3 +1,4 @@
+import { attention, type Release } from "../deployments/api"
 import { QuotaMeter } from "@/components/common/resource-meter"
 import { ArrowRight, Star } from "lucide-react"
 import { Link } from "react-router"
@@ -7,7 +8,8 @@ import { metrics } from "../infrastructure/utilization"
 import type { ComputeResources } from "../infrastructure/api"
 import type { ProjectDirectory } from "../projects/api"
 
-export function MyProjects({ projects, resources }: {
+export function MyProjects({ projects, resources, deployments }: {
+  deployments?:Release[]
   projects: ProjectDirectory
   resources?: Record<string, { usage: ComputeResources; limits: ComputeResources }>
 }) {
@@ -24,6 +26,8 @@ export function MyProjects({ projects, resources }: {
     <div className={rows.length > 1 ? "grid gap-3 @2xl/main:grid-cols-2" : "grid"}>
       {rows.map(project => {
         const values = resources?.[project.id]
+        const releases=deployments?.filter(r=>r.project===project.id)
+        const issues=releases?.filter(attention).length
         return <Link key={project.id} to={"/projects/" + encodeURIComponent(project.id)}
           className="focus-ring min-w-0 space-y-3 rounded-xl border bg-card p-5 transition-colors hover:border-primary/50">
           <div className="flex flex-wrap items-center gap-2">
@@ -31,6 +35,7 @@ export function MyProjects({ projects, resources }: {
             <strong className="mr-auto min-w-0 font-semibold [overflow-wrap:anywhere]">{project.name}</strong>
             <StatusBadge status={project.status} />
           </div>
+          {releases && <p className="text-xs text-muted-foreground">{releases.length} {releases.length===1?"deployment":"deployments"}{issues ? <span className="font-medium text-warning"> · {issues} {issues===1?"needs":"need"} attention</span> : null}</p>}
           {values ? <>
             <p className="text-xs text-muted-foreground">Development · Usage / limit</p>
             {metrics.map(({key, title, format}) => {

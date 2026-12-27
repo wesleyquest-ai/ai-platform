@@ -3,6 +3,7 @@ import { EnvironmentBadge } from "@/components/common/environment-badge"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { deploymentQuery, refreshInterval, releaseState } from "../deployments/api"
 import { envs, usePipelineHealth } from "./pipeline-api"
+import { PendingChanges } from "../projects/pending-changes"
 import { matches } from "./pipeline-filters"
 
 export function PipelineLinks({ project }: { project: string }) {
@@ -30,7 +31,9 @@ export function PipelineLinks({ project }: { project: string }) {
     >
       {columns.map((env) => {
         const rows = query.data?.items.filter((i) => (i.environment ?? "dev") === env) ?? []
-        const status = ["Failed", "Unavailable", "Running", "Paused"].find((v) => rows.some((i) => matches(i, v)))
+        const status = ["Failed", "Unavailable", "Running", "Paused"].find((v) =>
+          rows.some((i) => matches(i, v)),
+        )
         const count = status ? rows.filter((i) => matches(i, status)).length : rows.length
         const binding = query.data?.bindings?.find((b) => b.environment === env)?.status
         const releases = apps.data?.filter((r) => r.environment === env) ?? []
@@ -78,6 +81,18 @@ export function PipelineLinks({ project }: { project: string }) {
           </div>
         )
       })}
+      {((query.data && !query.error) || (apps.data && !apps.error)) && (
+        <PendingChanges
+          project={project}
+          items={query.error ? [] : (query.data?.items ?? [])}
+          releases={apps.error ? [] : (apps.data ?? [])}
+          production={
+            query.data?.bindings?.some(
+              (b) => b.environment === "prod" && ["Configured", "No pipelines"].includes(b.status),
+            ) ?? false
+          }
+        />
+      )}
     </section>
   )
 }

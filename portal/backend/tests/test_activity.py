@@ -227,6 +227,18 @@ def test_pipeline_shared_status_and_release_history(monkeypatch):
             assert sorted(reads) == ["dev", "prod"]
             states = await monitor.snapshots(db, keys)
             assert states[PROJECT, "prod", dag]["snapshot"]["runs"][0]["type"] == "scheduled"
+            async with db.pool.connection() as conn:
+                await conn.execute(
+                    "UPDATE pipeline_snapshots SET check_after=now() WHERE environment='prod'"
+                    " AND issuer=%s",
+                    (db.issuer,),
+                )
+            monkeypatch.setattr(monitor.airflow, "recent", Mock(side_effect=HTTPException(503)))
+            await monitor.refresh(ctx)
+            states = await monitor.snapshots(db, keys)
+            latest = states[PROJECT, "prod", dag]
+            assert latest["snapshot"] is None and latest["previous"]["state"] == "failed"
+            assert states[PROJECT, "dev", dag]["snapshot"]["runs"][0]["state"] == "failed"
             new = await monitor.snapshots(db, [(PROJECT, "dev", "new", dag)])
             assert new[PROJECT, "dev", dag]["snapshot"] is None
             review = dict(uid="prod-uid", target="stamp", revision="abc")
@@ -234,6 +246,7 @@ def test_pipeline_shared_status_and_release_history(monkeypatch):
             with pytest.raises(HTTPException):
                 await monitor.reserve(db, user, PROJECT, dag, "rollback", review)
             await monitor.record(db, oid, "syncing", commit="commit")
+            await monitor.record(db, oid, "syncing")
             monkeypatch.setattr(monitor, "binding", lambda *_: ({"dags": [dag]}, None))
             api = Mock()
             monkeypatch.setattr(monitor.airflow, "session", lambda *_: nullcontext(api))
@@ -247,6 +260,10 @@ def test_pipeline_shared_status_and_release_history(monkeypatch):
                 await conn.execute("UPDATE pipeline_releases SET check_after=now() WHERE id=%s", (oid,))
             await monitor.reconcile(ctx)
             async with db.pool.connection() as conn:
+                cur = await conn.execute("SELECT milestones FROM pipeline_releases WHERE id=%s", (oid,))
+                milestones = (await cur.fetchone())["milestones"]
+                assert [e["phase"] for e in milestones] == ["syncing", "verified"]
+                assert milestones[0]["revision"] == "commit"
                 cur = await conn.execute("SELECT * FROM activity_feed WHERE id=%s", (oid,))
                 event = await cur.fetchone()
                 assert (event["phase"], event["action"], event["environment"]) == (
@@ -254,6 +271,17 @@ def test_pipeline_shared_status_and_release_history(monkeypatch):
                     "promote",
                     "prod",
                 )
+            app = FastAPI()
+            app.include_router(activity.router(ctx))
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url=ctx.auth.origin
+            ) as client:
+                response = await client.get("/activity", params={"operation": str(oid)})
+                assert response.json()["items"][0]["milestones"] == milestones
+                user.projects = []
+                user.roles = {}
+                hidden = await client.get("/activity", params={"operation": str(oid)})
+                assert hidden.json()["items"] == []
         finally:
             await db.pool.close()
 

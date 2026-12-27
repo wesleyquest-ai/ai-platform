@@ -119,6 +119,19 @@ def router(ctx: Context):
             if not distinguish_unknown and status != "Unconfirmed":
                 counts.pop("unconfirmed")
             items = counts.pop("items") or []
+            releases = {
+                r["id"]: r
+                for r in items[:15]
+                if r["kind"] == "pipeline" and r["action"] in ("promote", "rollback")
+            }
+            if releases:
+                history = await conn.execute(
+                    """SELECT id,milestones FROM pipeline_releases
+                       WHERE issuer=%s AND id=ANY(%s::uuid[])""",
+                    (db.issuer, list(releases)),
+                )
+                for record in await history.fetchall():
+                    releases[str(record["id"])]["milestones"] = record["milestones"]
             configured = {
                 r["id"]: r for r in items[:15] if r["kind"] == "workspace" and r["action"] == "configure"
             }

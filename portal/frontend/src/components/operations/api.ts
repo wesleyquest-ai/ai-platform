@@ -6,6 +6,7 @@ export type Operation = {
   id: string
   project: string
   kind: "create" | "update" | "delete" | "service" | "workspace" | "pipeline" | "registry"
+  milestones?: Pick<Entry,"phase"|"occurred_at"|"revision">[]
   run_id?:string
   own?: boolean
   workspace?: string

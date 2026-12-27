@@ -8,7 +8,7 @@ import { sessionQuery } from "@/features/auth/api"
 
 const Deployments = lazy(async () => ({ default: (await import("@/features/deployments/deployments")).Deployments }))
 const Applications=lazy(()=>import("@/features/applications/applications"))
-const PipelineDirectory=lazy(()=>import("@/features/projects/pipeline-directory"))
+const PipelineDirectory=lazy(()=>import("@/features/pipelines/pipeline-directory"))
 const Activity = lazy(async () => ({ default: (await import("@/features/activity/activity")).Activity }))
 const Registries = lazy(async () => ({ default: (await import("@/features/registries/registries")).Registries }))
 const Infrastructure = lazy(async () => ({ default: (await import("@/features/infrastructure/infrastructure")).Infrastructure }))

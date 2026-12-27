@@ -1,3 +1,4 @@
+import {PortalRollout} from "./portal-rollout"
 import {useDashboardQuery} from "@/lib/dashboard-query"
 import {apiQuery} from "@/lib/api"
 import {RelativeTime} from "@/components/common/refresh"
@@ -43,8 +44,11 @@ function Meter({ row, metric }: { row: NamespaceMetrics; metric: typeof metrics[
 
 function ServiceDetail({row, dashboard}: {row: NamespaceMetrics; dashboard?: string | null}) {
   const history = useServiceHistory(true)
-  const gitops=useDashboardQuery({...apiQuery<Record<string,{name:string;sync:string;health:string;revision?:string;checked?:string}[]>>("/infrastructure/services/gitops"),staleTime:30000,retry:false})
+  const gitops=useDashboardQuery({...apiQuery<Record<string,{name:string;sync:string;health:string;revision?:string;started?:string;checked?:string;deployed?:string;operation?:string}[]>>("/infrastructure/services/gitops"),staleTime:30000,retry:false})
   const apps=gitops.data?.[row.namespace]
+  const rolling = !gitops.isError && apps?.find(a=>a.operation==="Running" ||
+    (a.health==="Progressing" && a.operation!=="Failed" && a.operation!=="Error"))
+  const delayed = !!rolling && !!rolling.started && gitops.dataUpdatedAt-Date.parse(rolling.started)>=15*60*1000
   const points = history.data?.namespaces[row.namespace]?.map(p => ({time:p.timestamp,cpu:p.cpu_cores,memory:p.memory_bytes}))
   const link = dashboard ? new URL(dashboard) : null
   link?.searchParams.set("var-namespace", row.namespace)
@@ -63,12 +67,15 @@ function ServiceDetail({row, dashboard}: {row: NamespaceMetrics; dashboard?: str
         return <span key={key}>{title} · {value == null ? "No data" : format(value)}</span>
       })}
     </div>
+    {(row.service==="portal"||row.namespace.startsWith("portal-")||row.pods?.some(p=>/^portal-(frontend|backend)-/.test(p.name)))&&<PortalRollout row={row} syncing={!!rolling} delayed={delayed}/>}
     <section className="space-y-2"><h3 className="font-medium">GitOps</h3>
  {gitops.isError?<p className="text-xs text-muted-foreground">GitOps status unavailable.</p>:gitops.isPending?"Loading…":!apps?.length?<p className="text-xs text-muted-foreground">No matching application.</p>:apps.map(a=>
  <div key={a.name} className="flex flex-wrap items-center gap-3 rounded-md border bg-card p-3"><span className="mr-auto break-all">{a.name}</span>
  <StatusBadge status={a.sync}/><StatusBadge status={a.health}/>
  {a.revision&&<code title={a.revision} className="text-xs">{a.revision.slice(0,12)}</code>}
- {a.checked&&<RelativeTime time={Date.parse(a.checked)}/>}</div>)}</section>
+ {a.operation&&["Running","Error","Failed"].includes(a.operation)&&<StatusBadge status={a.operation}/>}
+ {a.deployed&&<RelativeTime prefix="Last sync " time={Date.parse(a.deployed)}/>}
+ {a.checked&&<RelativeTime prefix="Checked " time={Date.parse(a.checked)}/>}</div>)}</section>
     <section className="space-y-2"><h3 className="font-medium">Active pods</h3>
       {row.pods?.length ? <ul className="max-h-64 divide-y overflow-auto rounded-md border bg-card">
         {row.pods.map(pod => <li key={pod.name} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">

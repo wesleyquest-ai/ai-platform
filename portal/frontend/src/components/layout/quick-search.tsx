@@ -10,7 +10,7 @@ import { projectOrder, usePreferences } from "@/features/projects/preferences"
 import { projectsQuery } from "@/features/projects/api"
 import { mineQuery } from "@/features/workspaces/api"
 import {catalogQuery} from "@/features/applications/api"
-import {pipelineDirectory,pipelineLink} from "@/features/projects/pipeline-api"
+import {pipelineDirectory,pipelineLink} from "@/features/pipelines/pipeline-api"
 import { deploymentQuery } from "@/features/deployments/api"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 

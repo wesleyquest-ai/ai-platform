@@ -310,3 +310,20 @@ def test_health_only_uses_authorized_catalog_bindings(portal, monkeypatch):
     assert client.get(RUNS).json()["next_run"] == ROW["run_after"]
     replies[DAG]["is_paused"] = True
     assert client.get(RUNS).json()["next_run"] is None
+
+
+def test_directory_route_preserves_status_filter_and_focused_dag(portal, monkeypatch):
+    from app.api import pipelines
+
+    client, _, _, _, _, path = portal
+    other = PROJECT + "-zz"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "dags": [DAG, other]}))
+    cached = AsyncMock(return_value={"items": []})
+    monkeypatch.setattr(pipelines, "page_of", cached)
+    base = "/pipelines?health=true&env=all&view=list"
+    assert client.get(base + "&status=Failed&source=" + PROJECT + "&dag=" + DAG).status_code == 200
+    args = cached.await_args.args
+    assert args[1] == [(PROJECT, "dev", "live", dag) for dag in (DAG, other)]
+    assert args[2:] == ("", "Failed", "", 1, False, (PROJECT, DAG))
+    assert client.get("/pipelines?health=true&view=overview").status_code == 200
+    assert cached.await_args.args[-2:] == (True, None)

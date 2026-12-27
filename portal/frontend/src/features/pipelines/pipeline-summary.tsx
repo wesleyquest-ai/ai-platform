@@ -1,31 +1,31 @@
-import { apiQuery } from "@/lib/api"
-import { useDashboardQuery, runningRefreshMs, dashboardRefreshMs } from "@/lib/dashboard-query"
 import { RelativeTime } from "@/components/common/refresh"
 import { State, active, elapsed } from "./pipeline-state"
-import type { Env, Snapshot } from "./pipeline-api"
-import type { Group } from "./pipeline-filters"
-export function useSummary(rows: Group[], env: Env) {
-  const items = rows.flatMap((row) => (row[env] && row[env].health === undefined ? [row[env]] : []))
-  const params = new URLSearchParams({ env })
-  for (const i of items) params.append("item", i.project + ":" + i.dag)
-  const query = useDashboardQuery({
-    ...apiQuery<{ items: (Snapshot | null)[] }>("/pipelines/summary?" + params, [
-      "pipeline-summary",
-      params.toString(),
-    ]),
-    enabled: !!items.length,
-    retry: false,
-    staleTime: 5000,
-    refetchInterval: (q) =>
-      q.state.data?.items.some((s) => s?.runs.some((r) => active(r.state)))
-        ? runningRefreshMs
-        : dashboardRefreshMs,
-  })
-  return { query, items: new Map(items.map((item, i) => [item, query.data?.items[i]])) }
-}
-export function SnapshotView({ data, loading }: { data?: Snapshot | null; loading: boolean }) {
+import type { Snapshot, Health } from "./pipeline-api"
+export function SnapshotView({
+  data,
+  loading,
+  previous,
+  stale,
+  checked,
+}: {
+  data?: Snapshot | null
+  previous?: Health["previous"]
+  stale?: boolean | null
+  loading: boolean
+  checked?: string | null
+}) {
   if (loading) return <span className="text-xs text-muted-foreground">Loading…</span>
-  if (!data) return <span className="text-xs text-warning">Status unavailable</span>
+  if (!data)
+    return (
+      <span className="grid gap-1 text-xs text-warning">
+        <span>{stale ? "Outdated · Refresh pending" : "Status unavailable"}</span>
+        {previous && (
+          <span className="text-muted-foreground">
+            Last observed · {previous.state ?? "No runs"} · <RelativeTime time={Date.parse(previous.at)} />
+          </span>
+        )}
+      </span>
+    )
   if (data.broken) return <span className="text-xs text-destructive">Import error or stale DAG</span>
   const run = data.runs[0]
   const completed = data.runs.filter((r) => ["failed", "success"].includes(r.state))
@@ -37,6 +37,11 @@ export function SnapshotView({ data, loading }: { data?: Snapshot | null; loadin
       <span className="flex flex-wrap items-center gap-2">
         {run ? <State state={run.state} /> : <span className="text-xs">No runs yet</span>}
         {data.paused && <span className="text-xs text-warning">Paused</span>}
+        {checked && (
+          <span className="ml-auto hidden text-muted-foreground @3xl/main:inline">
+            <RelativeTime time={Date.parse(checked)} prefix="Checked " />
+          </span>
+        )}
       </span>
       {run && (
         <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">

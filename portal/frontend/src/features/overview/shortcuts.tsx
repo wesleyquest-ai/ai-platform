@@ -61,7 +61,8 @@ export function Shortcuts({ projects }: { projects: ProjectDirectory }) {
 export function ServiceSummary() {
   const query = useDashboardQuery(infrastructureQuery())
   const live = query.data?.status === "live" ? query.data : null
-  const rows = live ? platformRows(live) : []
+  const problem = (row: ReturnType<typeof platformRows>[number])=>row.pods?.some(p=>p.ready===false)
+  const rows = live ? [...platformRows(live)].sort((a,b)=>Number(!!problem(b))-Number(!!problem(a))) : []
   const nodes = live?.nodes ?? []
   const issues = [
     nodes.some((node) => node.ready === false) && "Not ready",

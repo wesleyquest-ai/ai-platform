@@ -12,6 +12,7 @@ from ..schemas import (
     ServiceHistory,
 )
 from ..services.allocation import placement, project_namespaces, read_infrastructure
+from ..services.portal_status import PortalStatus
 from .dependencies import Context
 
 
@@ -41,6 +42,15 @@ def router(ctx: Context) -> APIRouter:
     ):
         ctx.require_operator(user)
         return {"nodes": await placement(settings, cpu, memory, gpu)}
+
+    status = PortalStatus(ctx)
+
+    @api.get("/infrastructure/services/portal")
+    async def portal_status(user: Viewer):
+        ctx.require_operator(user)
+        if not settings.infrastructure_enabled:
+            raise HTTPException(404, "Infrastructure disabled.")
+        return await status.read()
 
     @api.get("/infrastructure/services/gitops")
     def service_sync(user: Viewer):

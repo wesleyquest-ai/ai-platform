@@ -1,3 +1,6 @@
+import { useQuery } from "@tanstack/react-query"
+import { sessionQuery } from "../auth/api"
+import { recentWorkspace } from "./use-workspace-change"
 import { podSummary } from "@/components/common/pod-issue"
 import { usePins, usePreference } from "@/hooks/use-preference"
 import { RelativeTime } from "@/components/common/refresh"
@@ -69,12 +72,21 @@ export function WorkspaceRows({
     const right = key === "used" ? used?.[b.id] : b[key]
     return compareValues(left, right, desc)
   }
-  const ordered = [...items].sort((a, b) => Number(pinned.has(b.id)) - Number(pinned.has(a.id)) || compare(a, b))
+  const user = useQuery(sessionQuery).data?.user
+  const last = compact && user ? recentWorkspace(user.id) : null
+  const recent = (w: Workspace) => last === project + "/" + w.id
+  const ordered = [...items].sort(
+    (a, b) =>
+      Number(recent(b)) - Number(recent(a)) ||
+      Number(pinned.has(b.id)) - Number(pinned.has(a.id)) ||
+      compare(a, b),
+  )
   function name(w: Workspace) {
     const started = w.pods?.find((p) => p.started_at)?.started_at
     const path = "/projects/" + encodeURIComponent(project) + "/workspaces"
     return (
       <div className="min-w-0 space-y-1 text-left [overflow-wrap:anywhere]">
+        {recent(w) && !featured && <span className="block text-xs text-muted-foreground">Recently opened</span>}
         {!compact && <Pin label={w.name} pinned={pinned.has(w.id)} toggle={() => toggle(w.id)} />}
         {compact ? (
           <Link className="focus-ring text-base font-semibold hover:underline" to={path}>

@@ -1,5 +1,5 @@
-import { usePipelineHealth } from "../projects/pipeline-api"
-import { pipelineRows } from "../projects/pipeline-filters"
+import { usePipelineHealth } from "../pipelines/pipeline-api"
+import { pipelineRows } from "../pipelines/pipeline-filters"
 import { activityQuery } from "@/components/operations/api"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { TriangleAlert } from "lucide-react"
@@ -12,25 +12,27 @@ type Project = { id: string; name: string }
 type Reading = { usage: ComputeResources; limits: ComputeResources }
 
 export function OverviewAttention({
+  administrator,
   workspaceIssues,
   projects,
   problemCount,
   deployments,
   readings,
 }: {
+  administrator: boolean
   workspaceIssues: number
   projects: Project[]
   problemCount: number
   deployments?: Release[]
   readings?: Record<string, Reading>
 }) {
-  const pipelines = usePipelineHealth()
+  const pipelines = usePipelineHealth("", "", true, "overview")
   const failures = useDashboardQuery({
     ...activityQuery("resource=pipeline&hours=24&status=Failed"),
     retry: false,
   })
   const issues = deployments?.filter(attention) ?? []
-  const links: { to: string; label: string }[] = []
+  const links: { to: string; label: string; production?: number }[] = []
   if (workspaceIssues)
     links.push({
       to: "/workspaces?state=attention",
@@ -41,12 +43,20 @@ export function OverviewAttention({
         " attention · Troubleshoot",
     })
   const states = pipelineRows(pipelines.data?.items ?? [], "", "", "", "Failed", "")
-  if (states.rows.length)
+  const failedCount = pipelines.data?.counts?.Failed ?? states.rows.length
+  if (pipelines.isError) links.push({ to: "/pipelines", label: "Pipeline status unavailable" })
+  else if (failedCount)
     links.push({
       to: "/pipelines?status=Failed",
-      label: states.rows.length + (states.rows.length === 1 ? " pipeline" : " pipelines") + " · Latest run failed",
+      production: pipelines.data?.prod_failed,
+      label: failedCount + (failedCount === 1 ? " pipeline" : " pipelines") + " · Latest run failed",
     })
-  if (pipelines.data?.unavailable.length || states.options.some((o) => o.value === "Unavailable" && o.count))
+  if (
+    !pipelines.isError &&
+    (pipelines.data?.counts?.Unavailable ||
+      pipelines.data?.unavailable.length ||
+      states.options.some((o) => o.value === "Unavailable" && o.count))
+  )
     links.push({ to: "/pipelines", label: "Check pipeline connections" })
   const count = failures.data?.counts?.failed
   if (count)
@@ -54,7 +64,7 @@ export function OverviewAttention({
       to: "/activity?resource=pipeline&hours=24&status=Failed",
       label: count + " failed portal pipeline " + (count === 1 ? "operation" : "operations") + " · Last 24h",
     })
-  if (problemCount)
+  if (problemCount && !administrator)
     links.push({
       to: "/projects?status=attention",
       label: problemCount === 1 ? "Review 1 project" : "Review " + problemCount + " projects",
@@ -69,11 +79,16 @@ export function OverviewAttention({
           ? "Not all replicas ready"
           : release.health
     links.push({
+      production: Number(release.environment === "prod"),
       to: "/deployments?" + new URLSearchParams({ env: release.environment, release: release.application }),
-      label: [release.project, release.service, release.environment, reason].join(" · "),
+      label: [release.project, release.service, release.environment==="prod" ? null : release.environment, reason].filter(Boolean).join(" · "),
     })
   } else if (issues.length) {
-    links.push({ to: "/deployments?status=attention", label: "Review " + issues.length + " deployments" })
+    links.push({
+      production: issues.filter((r) => r.environment === "prod").length,
+      to: "/deployments?status=attention",
+      label: "Review " + issues.length + " deployments",
+    })
   }
   for (const project of projects) {
     const reading = readings?.[project.id]
@@ -93,6 +108,7 @@ export function OverviewAttention({
           " at limit · Review usage",
       })
   }
+  links.sort((a, b) => Number(!!b.production) - Number(!!a.production))
   if (!links.length) return null
   return (
     <section
@@ -111,6 +127,9 @@ export function OverviewAttention({
             to={link.to}
           >
             {link.label}
+            {!!link.production && (
+              <strong className="ml-1 rounded bg-environment-prod-subtle px-1.5 py-0.5 text-xs text-environment-prod">{link.production} in PROD</strong>
+            )}
           </Link>
         ))}
       </div>

@@ -12,6 +12,7 @@ from ..catalog import ProjectId
 from ..integrations import airflow
 from ..services import pipeline_activity, pipeline_monitor
 from ..services.applications import connections, public_link
+from ..services.pipeline_directory import page_of
 from .dependencies import Context
 from .pipeline_releases import release_router
 
@@ -50,33 +51,49 @@ def router(ctx: Context):
         env: Literal["dev", "prod", "all"] = "dev",
         project: ProjectId | None = None,
         health: bool = False,
+        view: Literal["full", "list", "overview"] = "full",
+        q: str = Query("", max_length=200),
+        status: Literal["", "Failed", "Running", "Paused", "Unavailable"] = "",
+        sort: Literal["", "recent", "failed"] = "",
+        page: int = Query(1, ge=1),
+        source: ProjectId | None = None,
+        dag: str | None = Query(None, max_length=250),
     ):
         if not user:
             raise HTTPException(401, "Sign in required.")
+        focus = (source or project, dag) if dag and (source or project) else None
         items = []
         unavailable = []
         bindings = []
         keys = []
         for target in ("dev", "prod") if env == "all" else (env,):
             rows = await asyncio.to_thread(lambda e=target: list(connections(ctx, user, project, e)))
-            for key, cfg, status in rows:
-                bindings.append(dict(project=key, environment=target, status=status))
+            for key, cfg, binding_status in rows:
+                bindings.append(dict(project=key, environment=target, status=binding_status))
                 if cfg:
-                    for dag in sorted(set(cfg["dags"])):
-                        item = {"project": key, "dag": dag}
-                        if env != "dev" or health:
-                            item["environment"] = target
-                        items.append(item)
-                        keys.append((key, target, cfg["uid"], dag))
-                elif status == "Unavailable":
+                    for dag_id in sorted(set(cfg["dags"])):
+                        if not health or view == "full":
+                            item = {"project": key, "dag": dag_id}
+                            if env != "dev" or health:
+                                item["environment"] = target
+                            items.append(item)
+                        if health:
+                            keys.append((key, target, cfg["uid"], dag_id))
+                elif binding_status == "Unavailable":
                     unavailable.append(key + " · " + target.upper())
         if not health:
             return {"items": items, "unavailable": unavailable}
-        states = await pipeline_monitor.snapshots(ctx.auth.memberships, keys)
-        for item in items:
-            item["health"] = states.get((item["project"], item["environment"], item["dag"]))
+        if view == "full":
+            states = await pipeline_monitor.snapshots(ctx.auth.memberships, keys)
+            for item in items:
+                item["health"] = states.get((item["project"], item["environment"], item["dag"]))
+            payload = {"items": items}
+        else:
+            payload = await page_of(
+                ctx.auth.memberships, keys, q, status, sort, page, view == "overview", focus
+            )
         return dict(
-            items=items,
+            **payload,
             bindings=bindings,
             projects=sorted(k for k in ctx.definitions() if user.can_read(k)),
             unavailable=unavailable,

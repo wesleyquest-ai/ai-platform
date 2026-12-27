@@ -1,3 +1,4 @@
+import { environmentFilter } from "@/components/common/environment-table"
 import { canManageServices } from "@/config/navigation"
 import { filterParams } from "@/lib/filter-params"
 import { useQuery } from "@tanstack/react-query"
@@ -7,7 +8,7 @@ import { projectsQuery } from "../projects/api"
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { CircleAlert, LoaderCircle } from "lucide-react"
-import { ScopeFilters, SearchField, ClearFilters } from "@/components/common/filters"
+import { Choice, ScopeFilters, SearchField, ClearFilters } from "@/components/common/filters"
 import { ServiceTable } from "./service-table"
 import { ServiceOperations } from "./service-operations"
 import { useLocation, useNavigate, useSearchParams } from "react-router"
@@ -46,15 +47,15 @@ export function Deployments({project,canRegister,production}: {project?: string;
       state: key === "release" && value && (!params.has("release") || location.state?.openedRelease) ? { openedRelease: true } : null,
     })
   }
-  const env = params.get("env")
-  const environment = env==="dev" || env==="prod" ? env : ""
+  const environment=environmentFilter(params)
   const rows = (query.data ?? []).filter(row=>!environment || row.environment===environment)
   const search = params.get("q") ?? ""
   const filter = params.get("status") ?? ""
   const selected = project ?? params.get("project")
   const scoped = rows.filter(r => (!selected || r.project === selected) &&
     [r.project,r.service,r.environment,...r.images,...r.history.map(h=>h.revision)].join(" ").toLowerCase().includes(search.trim().toLowerCase()))
-  const filtering=environment || filter || search || (!project && selected)
+  const sort=["recent","name"].find(s=>s===params.get("sort"))??""
+  const filtering=sort || environment || filter || search || (!project && selected)
   const activity = <ServiceOperations key={selected} project={selected ?? undefined} />
   const groups = [
     {label:"All deployments", value:"", count:scoped.length},
@@ -79,9 +80,10 @@ export function Deployments({project,canRegister,production}: {project?: string;
         <div className="flex flex-wrap gap-2">
           <SearchField label="Search deployments" placeholder="Search service, image or revision" value={search} onChange={v=>update("q",v)}/>
           <ScopeFilters environment={environment} project={selected??""} projects={project?undefined:query.data.map(row=>row.project)} change={update}/>
+          <Choice label="Sort deployments" value={sort} options={[["","Attention first"],["name","Name"],["recent","Most recent"]]} onChange={v=>update("sort",v)}/>
           {filtering && <ClearFilters clear={()=>setParams(prev=>{
             const next = new URLSearchParams(prev)
-            for (const key of ["q","project","env","status","release","tab"]) next.delete(key)
+            for (const key of ["q","project","env","status","sort","release","tab"]) next.delete(key)
             return next
           })}/>}
         </div>
@@ -89,7 +91,7 @@ export function Deployments({project,canRegister,production}: {project?: string;
           detail={detail && <DeploymentDetail key={detail.application} release={detail} initialTab={params.get("tab")}/>}
           summary={detail && <DeploymentList rows={visible} selected={detail} select={id=>update("release",id)}/>}>
           {!visible.length ? <EmptyState message={filtering ? "No deployments match these filters." : "No service deployments registered yet."} /> :
-            <ServiceTable rows={visible} all={query.data} environment={environment} project={project} select={r=>update("release",r.application)}/>}
+            <ServiceTable sort={sort} rows={visible} all={query.data} environment={environment} project={project} select={r=>update("release",r.application)}/>}
         </SplitView>
       </div>}
   </>

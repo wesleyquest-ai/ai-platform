@@ -250,5 +250,16 @@ def test_platform_sync_only_returns_operational_fields(monkeypatch):
     monkeypatch.setattr(deployments, "applications", listing)
     result = deployments.platform_sync(SimpleNamespace(kubernetes_mode="in-cluster", kubeconfig=None))
     assert result == {
-        "portal-dev": [dict(name="portal", sync="Synced", health="Healthy", revision="abc", checked=None)]
+        "portal-dev": [
+            dict(
+                name="portal",
+                sync="Synced",
+                health="Healthy",
+                revision="abc",
+                checked=None,
+                started=None,
+                deployed=None,
+                operation=None,
+            )
+        ]
     }

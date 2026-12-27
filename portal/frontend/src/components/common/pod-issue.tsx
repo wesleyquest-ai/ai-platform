@@ -1,3 +1,5 @@
+import { Diagnosis } from "./diagnosis"
+
 const messages: Record<string, string> = {
   Unschedulable: "Waiting for a suitable node. Check project events for scheduling constraints.",
   ImagePullBackOff: "The image could not be downloaded. Check its version and registry access.",
@@ -32,11 +34,5 @@ export function PodIssue({ reason, causes, canViewLogs = true }: { reason?: stri
     ? "The application keeps restarting. Review events or ask a project owner to check previous logs."
     : podSummary(reason??"", causes) ?? "Check pod events for the latest failure."
 
-  return <div className="space-y-1 text-xs">
-    <p>{help}</p>
-    <details className="text-muted-foreground">
-      <summary className="cursor-pointer">Technical details</summary>
-      <code className="break-all">{[reason,...(causes??[])].filter(Boolean).join(" · ")}</code>
-    </details>
-  </div>
+  return <Diagnosis help={help} technical={[reason,...(causes??[])].filter(Boolean).join(" · ")}/>
 }

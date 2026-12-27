@@ -99,7 +99,9 @@ test("DEV and PROD for the same DAG share a row but keep history, graph and priv
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
 })
 
-test("global directory keeps a production-only DAG on production and confirms before POST", async ({ page }) => {
+test("global directory keeps a production-only DAG on production and confirms before POST", async ({
+  page,
+}) => {
   const { responses: r, calls } = await mockPortal(page)
   r["/pipelines"] = { items: [{ project: "alpha", dag: "serve", environment: "prod" }], unavailable: [] }
   r["/pipelines/summary"] = { items: [{ paused: false, runs: [] }] }
@@ -112,7 +114,10 @@ test("global directory keeps a production-only DAG on production and confirms be
     await route.fulfill({ json: run })
   })
   await page.goto("/pipelines")
-  await expect(page.getByRole("link", { name: "serve" })).toHaveAttribute("href", base + "?dag=serve&env=prod")
+  await expect(page.getByRole("link", { name: "serve" })).toHaveAttribute(
+    "href",
+    base + "?dag=serve&env=prod",
+  )
   await page.getByRole("button", { name: "serve prod details" }).click()
   await page.getByRole("button", { name: "Run", exact: true }).click()
   expect(count).toBe(0)
@@ -121,7 +126,9 @@ test("global directory keeps a production-only DAG on production and confirms be
   expect(calls[base]).toBeUndefined()
 })
 
-test("Overview finds scheduled failures beyond page one and links to grouped status filters", async ({ page }) => {
+test("Overview finds scheduled failures beyond page one and links to grouped status filters", async ({
+  page,
+}) => {
   const { responses: r, calls } = await mockPortal(page)
   const items = Array.from({ length: 10 }, (_, i) => ({
     project: "alpha",
@@ -130,7 +137,10 @@ test("Overview finds scheduled failures beyond page one and links to grouped sta
     health: {
       checked: run.time,
       stale: false,
-      snapshot: { paused: false, runs: [{ ...run, type: "scheduled", state: i === 9 ? "failed" : "success" }] },
+      snapshot: {
+        paused: false,
+        runs: [{ ...run, type: "scheduled", state: i === 9 ? "failed" : "success" }],
+      },
     },
   }))
   r["/pipelines"] = {
@@ -196,7 +206,10 @@ test("release comparison and verification persist across page reload", async ({ 
   r[path] = { items: [{ ...row, phase: "verified" }] }
   await page.reload()
   await expect(page.getByText("Verified in Airflow")).toBeVisible()
-  await expect(page.getByRole("link", { name: /Promotion ·/ })).toHaveAttribute("href", "/activity?operation=op-1")
+  await expect(page.getByRole("link", { name: /Promotion ·/ })).toHaveAttribute(
+    "href",
+    "/activity?operation=op-1",
+  )
 })
 
 test("Airflow history waits for discovery without submitting a run", async ({ page }) => {
@@ -204,7 +217,7 @@ test("Airflow history waits for discovery without submitting a run", async ({ pa
   responses["/projects/alpha"] = alpha
   responses[base] = { dags: ["alpha-check"], can_run: true }
   let checks = 0
-  await page.route("**/api/v1" + runs + "?*", async route => {
+  await page.route("**/api/v1" + runs + "?*", async (route) => {
     expect(route.request().method()).toBe("GET")
     if (++checks === 1) await route.fulfill({ status: 424, json: { detail: "Waiting for Airflow" } })
     else await route.fulfill({ json: { runs: [], paused: false, more: false } })
@@ -214,4 +227,123 @@ test("Airflow history waits for discovery without submitting a run", async ({ pa
   await expect(page.getByRole("button", { name: "Run", exact: true })).toHaveCount(0)
   await expect(page.getByText("Run history")).toBeVisible({ timeout: 12000 })
   expect(checks).toBe(2)
+})
+
+test("project links compare verified DAG identities and open review without submitting", async ({ page }) => {
+  const { responses: r } = await mockPortal(page)
+  r["/auth/session"] = { ...session, user: { ...session.user, roles: { alpha: "owner" } } }
+  r["/projects/alpha"] = alpha
+  const items = ["dev", "prod"].map((environment, i) => ({
+    environment,
+    project: "alpha",
+    dag: "alpha-check",
+    health: { checked: run.time, snapshot: { runs: [run], stamp: (i ? "b" : "a").repeat(64) } },
+  }))
+  r["/pipelines"] = {
+    items,
+    bindings: items.map(({ project, environment }) => ({ project, environment, status: "Configured" })),
+    unavailable: [],
+  }
+  r[base] = { dags: ["alpha-check"], can_run: true, health: { "alpha-check": items[0].health } }
+  r[base + "-prod"] = { dags: ["alpha-check"], can_run: true, health: { "alpha-check": items[1].health } }
+  r[runs] = { runs: [run, { ...run, id: "old", state: "failed" }], paused: false, more: false }
+  r[runs + "/" + encodeURIComponent(run.id) + "/tasks"] = { tasks: [task] }
+  const release = "/projects/alpha/pipeline-releases/alpha-check"
+  r[release] = { items: [] }
+  await page.route("**/api/v1" + release + "/promote", async (route) => {
+    expect(route.request().method()).toBe("GET")
+    await route.fulfill({ json: { images: ["candidate"], current: "old", revision: "new" } })
+  })
+  await page.goto("/projects/alpha")
+  await page.getByText(/Production changes to review/).click()
+  await page.getByRole("link", { name: "Review promotion" }).click()
+  await expect(page.getByRole("button", { name: "Confirm promotion" })).toBeVisible()
+  await expect(page.getByText(/Last 2 completed/)).toBeVisible()
+  await page.goto(base)
+  await expect(page.getByText("Versions differ")).toBeVisible()
+})
+
+test("portal rollout distinguishes target, running, database and degraded sync", async ({ page }) => {
+  const { responses: r } = await mockPortal(page)
+  r["/auth/session"] = { ...session, user: { ...session.user, admin: true } }
+  const usage = { cpu_cores: 1, memory_bytes: 2 ** 30 }
+  const row = {
+    usage,
+    limits: usage,
+    requests: usage,
+    service: "portal",
+    namespace: "portal-dev",
+    pods: [{ name: "portal-backend-a", ready: true, phase: "Running", images: ["test/portal-backend:old"] }],
+  }
+  r["/infrastructure"] = {
+    status: "live",
+    evaluated_at: new Date().toISOString(),
+    metrics_available: true,
+    service_labels_available: true,
+    usage,
+    nodes: [],
+    usage_groups: [{ name: "platform", usage, namespaces: [row] }],
+  }
+  r["/infrastructure/services/portal"] = {
+    desired: { namespace: "portal-dev", images: { "portal-backend": "test/portal-backend:new" } },
+    schema: { missing: 1, latest: "019" },
+    replicas: { "portal-backend": { desired: 2, ready: 1, updated: 1 } },
+  }
+  r["/infrastructure/services/gitops"] = {
+    "portal-dev": [{ name: "portal", sync: "OutOfSync", health: "Degraded", operation: "Failed" }],
+  }
+  r["/infrastructure/services/history"] = { namespaces: {} }
+  await page.goto("/infrastructure/services")
+  await page.getByRole("button", { name: /portal-dev/i }).click()
+  await expect(page.getByText("Version differs")).toBeVisible()
+  await expect(page.getByText("1 / 2 ready")).toBeVisible()
+  await expect(page.getByText(/migration.*missing/)).toBeVisible()
+  await expect(page.getByText("Degraded")).toBeVisible()
+  const app = {
+    name: "portal",
+    operation: "Running",
+    health: "Progressing",
+    sync: "OutOfSync",
+    started: new Date().toISOString(),
+  }
+  r["/infrastructure/services/gitops"] = { "portal-dev": [app] }
+  await page.getByRole("button", { name: "Refresh", exact: true }).click()
+  await expect(page.getByText("Rolling out", { exact: true })).toBeVisible()
+  app.started = new Date(Date.now() - 16 * 60 * 1000).toISOString()
+  await page.getByRole("button", { name: "Refresh", exact: true }).click()
+  await expect(page.getByText("Rollout over 15 min")).toBeVisible()
+})
+
+test("a branching DAG draws each dependency and failed task logs stay opt-in", async ({ page }) => {
+  const { responses: r, calls } = await mockPortal(page)
+  r["/projects/alpha"] = alpha
+  r[base] = { dags: ["alpha-check"], can_run: true }
+  r[base + "-prod"] = { dags: [], can_run: false }
+  r[runs] = { runs: [{ ...run, id: "bad", state: "failed" }], paused: false, more: false }
+  r[runs + "/bad/tasks"] = {
+    tasks: ["start", "left", "right", "join"].map((id) => ({
+      ...task,
+      id,
+      state: id === "right" ? "failed" : "success",
+    })),
+  }
+  r[base + "/alpha-check/graph"] = {
+    nodes: [
+      { id: "start", next: ["left", "right"] },
+      { id: "left", next: ["join"] },
+      { id: "right", next: ["join"] },
+      { id: "join", next: [] },
+    ],
+  }
+  r[runs + "/bad/logs"] = { text: "TEST_LOG" }
+  await page.setViewportSize({ width: 360, height: 740 })
+  await page.goto(base)
+  await page.getByRole("button", { name: "Task flow" }).click()
+  const graph = page.getByRole("region", { name: "DAG dependencies" })
+  await expect(graph.locator("path[marker-end]")).toHaveCount(4)
+  await expect(graph.getByText("join", { exact: true })).toHaveCount(1)
+  expect(calls[runs + "/bad/logs"]).toBeUndefined()
+  await page.getByRole("button", { name: "Inspect first failure" }).click()
+  await expect(page.getByText("TEST_LOG")).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
 })

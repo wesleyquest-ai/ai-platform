@@ -26,6 +26,7 @@ export async function mockPortal(page: Page) {
     "/me/projects": {},
     "/overview/usage": { status: "disabled" },
     "/deployments": [deployment],
+    "/pipelines": { items: [], unavailable: [] },
     "/activity": { items: [] },
     "/activity/running": { running: 0 },
     "/workspaces/mine": { enabled: true, projects: {} },

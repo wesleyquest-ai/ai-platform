@@ -55,6 +55,12 @@ def platform_sync(settings):
                     health=(status.get("health") or {}).get("status") or "Unknown",
                     revision=sync.get("revision"),
                     checked=status.get("reconciledAt"),
+                    started=(status.get("operationState") or {}).get("startedAt"),
+                    deployed=max(
+                        (h["deployedAt"] for h in status.get("history") or [] if h.get("deployedAt")),
+                        default=None,
+                    ),
+                    operation=(status.get("operationState") or {}).get("phase"),
                 )
             )
     return results

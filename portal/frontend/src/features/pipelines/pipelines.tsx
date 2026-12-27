@@ -1,8 +1,12 @@
+import { useRecentResource } from "@/hooks/use-recent-resource"
 import { PipelineRelease } from "./pipeline-release"
 import { Link, useSearchParams } from "react-router"
 import { EnvironmentBadge } from "@/components/common/environment-badge"
-import { pipelineBase, type PipelineItem } from "./pipeline-api"
-import { TaskGraph } from "./task-graph"
+import { pipelineBase, pipelineLink, type PipelineItem } from "./pipeline-api"
+import { Tasks } from "./pipeline-tasks"
+import { RunTrend } from "./run-trend"
+import { RelativeTime } from "@/components/common/refresh"
+import { Diagnosis } from "@/components/common/diagnosis"
 import { activityKey } from "@/components/operations/api"
 import { sessionQuery } from "@/features/auth/api"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -25,7 +29,6 @@ type History = {
   runs: Run[]
   more: boolean
 }
-type Task = { id: string; state: string; attempt: number; index: number; duration: number | null }
 function waitingForAirflow(error: Error | null) {
   return error instanceof ApiError && error.status === 424
 }
@@ -34,6 +37,7 @@ export function PipelineDetail({ item }: { item: PipelineItem }) {
   const user = useQuery(sessionQuery).data?.user
   const { project, dag, environment = "dev" } = item
   const prod = environment === "prod"
+  useRecentResource("pipeline", pipelineLink(item))
   const base = pipelineBase(project, environment)
   const catalog = useCatalog(project, environment)
   return (
@@ -43,6 +47,10 @@ export function PipelineDetail({ item }: { item: PipelineItem }) {
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <EnvironmentBadge environment={environment} />
           {project}
+          {item.health?.checked && <RelativeTime time={Date.parse(item.health.checked)} prefix="Checked " />}
+          {item.health?.snapshot?.stamp && (
+            <code title={item.health.snapshot.stamp}>DAG {item.health.snapshot.stamp.slice(0, 10)}</code>
+          )}
         </div>
       </div>
       <QueryFeedback query={catalog} />
@@ -87,7 +95,13 @@ export function useCatalog(project: string | undefined, env: string) {
       url?: string
       connected?: boolean
       health?: Record<string, Health>
-    }>(base + "?health=true", ["pipeline-summary", base, user?.id, user?.admin, user?.roles?.[project ?? ""]]),
+    }>(base + "?health=true", [
+      "pipeline-summary",
+      base,
+      user?.id,
+      user?.admin,
+      user?.roles?.[project ?? ""],
+    ]),
     enabled: !!project,
     refetchInterval: (q) => healthInterval(Object.values(q.state.data?.health ?? {})),
     staleTime: 15000,
@@ -108,6 +122,7 @@ function Runs({
   prod: boolean
   dag: string
 }) {
+  const user = useQuery(sessionQuery).data?.user
   const [confirm, setConfirm] = useState(false)
   const [params, setParams] = useSearchParams()
   const client = useQueryClient()
@@ -162,8 +177,29 @@ function Runs({
   const pendingCheck = uncertain && !recovered
   const data = history.data
   if (history.isFetching && waitingForAirflow(history.failureReason))
-    return <p role="status" className="p-3 text-sm text-muted-foreground">Preparing pipeline… Checking again in 5 seconds.</p>
-  if (!data || history.error) return <QueryFeedback query={history} />
+    return (
+      <p role="status" className="p-3 text-sm text-muted-foreground">
+        Preparing pipeline… Checking again in 5 seconds.
+      </p>
+    )
+  if (!data || history.error)
+    return (
+      <>
+        <QueryFeedback query={history} />
+        {waitingForAirflow(history.error) && (
+          <Diagnosis
+            help="Check DAG registration, import errors and project permissions. Refresh after Airflow syncs."
+            technical={history.error?.message}
+          >
+            {(user?.admin || user?.roles?.[project] === "owner") && (
+              <Link className="underline" to={"/projects/" + project + "/integrations#airflow"}>
+                Check Airflow connection
+              </Link>
+            )}
+          </Diagnosis>
+        )}
+      </>
+    )
   const run = requested
     ? (data.runs.find((item) => item.id === requested) ?? (specific.error ? undefined : specific.data))
     : (data.runs.find((item) => item.id === selected) ?? data.runs[0])
@@ -246,7 +282,12 @@ function Runs({
             Activity
           </Link>{" "}
           and refresh runs before starting another run.
-          <Button className="ml-2" variant="outline" size="sm" onClick={() => launch.mutate(launch.variables)}>
+          <Button
+            className="ml-2"
+            variant="outline"
+            size="sm"
+            onClick={() => launch.mutate(launch.variables)}
+          >
             Retry same request
           </Button>
         </p>
@@ -263,11 +304,12 @@ function Runs({
           </Button>
         </div>
       )}
+      {!offset && <RunTrend runs={data.runs} />}
       {run && delta != null && (
         <div className="border-b px-4 py-2 text-xs text-muted-foreground">
           {elapsed(run.duration)} ·{" "}
-          {delta === 0 ? "Same duration" : elapsed(Math.abs(delta)) + (delta > 0 ? " longer" : " shorter")} than
-          previous completed run
+          {delta === 0 ? "Same duration" : elapsed(Math.abs(delta)) + (delta > 0 ? " longer" : " shorter")}{" "}
+          than previous completed run
         </div>
       )}
       {!run ? (
@@ -333,101 +375,5 @@ function Runs({
         </div>
       )}
     </Card>
-  )
-}
-
-function Tasks({ path, run, canRun }: { path: string; run: Run; canRun: boolean }) {
-  const query = useDashboardQuery({
-    ...apiQuery<{ tasks: Task[]; more: boolean }>(path + "/tasks", [path, "tasks", run.state]),
-    refetchInterval: active(run.state) ? runningRefreshMs : false,
-  })
-  const [selected, select] = useState("")
-  const tasks = query.data?.tasks ?? []
-  const key = (task: Task) => task.id + ":" + task.index
-  const task = tasks.find((t) => key(t) === selected)
-  return (
-    <section aria-label="Tasks" className="min-w-0 space-y-3 p-4">
-      <div className="flex flex-wrap justify-between gap-2 text-sm font-semibold">
-        <h3>Tasks</h3>
-        <span>
-          {tasks.filter((t) => t.state === "success").length} / {tasks.length} succeeded
-        </span>
-      </div>
-      <p className="break-all font-mono text-xs text-muted-foreground">{run.id}</p>
-      <TaskGraph base={path.split("/runs/")[0]} tasks={tasks} />
-      <QueryFeedback query={query} />
-      {!query.error &&
-        [...tasks]
-          .sort((a, b) => Number(b.state === "failed") - Number(a.state === "failed"))
-          .map((item) => (
-            <div key={key(item)} className="flex flex-wrap items-center gap-3 border-t pt-3 text-sm">
-              <span className="mr-auto break-all font-medium">
-                {item.id}
-                {item.index >= 0 && " [" + item.index + "]"}
-              </span>
-              <State state={item.state} />
-              <span className="text-xs text-muted-foreground">{elapsed(item.duration)}</span>
-              {canRun && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={!item.attempt}
-                  aria-expanded={key(item) === selected}
-                  aria-label={"Logs for " + item.id}
-                  onClick={() => select(key(item) === selected ? "" : key(item))}
-                >
-                  Logs
-                </Button>
-              )}
-            </div>
-          ))}
-      {query.data?.more && <p className="text-xs text-muted-foreground">Showing the first 100 tasks.</p>}
-      {task && canRun && !query.error && <Logs key={selected + ":" + task.attempt} task={task} path={path} />}
-    </section>
-  )
-}
-
-function Logs({ path, task }: { path: string; task: Task }) {
-  const [attempt, change] = useState(task.attempt)
-  const params = new URLSearchParams({ task: task.id, attempt: String(attempt), index: String(task.index) })
-  const query = useDashboardQuery({
-    ...apiQuery<{ text: string; truncated: boolean }>(path + "/logs?" + params, [
-      path,
-      "logs",
-      params.toString(),
-      task.state,
-    ]),
-    gcTime: 0,
-    retry: false,
-    refetchInterval: active(task.state) && attempt === task.attempt ? runningRefreshMs : false,
-  })
-  return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        <strong className="mr-auto break-all">{task.id}</strong>
-        <select
-          className="rounded border bg-card p-1"
-          aria-label="Attempt"
-          value={attempt}
-          onChange={(event) => change(Number(event.target.value))}
-        >
-          {Array.from({ length: task.attempt }, (_, i) => (
-            <option key={i} value={i + 1}>
-              Attempt {i + 1}
-            </option>
-          ))}
-        </select>
-        <Button variant="ghost" size="sm" aria-label="Refresh logs" onClick={() => void query.refetch()}>
-          <RotateCw />
-        </Button>
-      </div>
-      <QueryFeedback query={query} />
-      {query.data && !query.error && (
-        <pre className="max-h-96 overflow-auto rounded-md bg-zinc-950 p-3 font-mono text-xs leading-5 whitespace-pre-wrap break-all text-zinc-100">
-          {query.data.text || "No logs yet."}
-          {query.data.truncated && "\n… Log truncated"}
-        </pre>
-      )}
-    </div>
   )
 }

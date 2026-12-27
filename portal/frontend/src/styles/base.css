@@ -52,3 +52,8 @@
     background: currentColor;
   }
 }
+
+/* Keep the environment columns aligned when no row offers an action. */
+table[data-environments]:not(:has(td[data-row-action]:not(:empty))) [data-row-action] {
+  display: none;
+}

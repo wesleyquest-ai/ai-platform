@@ -1,3 +1,5 @@
+import { useQuery } from "@tanstack/react-query"
+import { sessionQuery } from "../auth/api"
 import { Link } from "react-router"
 import { Terminal } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -29,6 +31,7 @@ export function DeploymentDiagnosis({
   viewEvents: () => void
   viewMetrics: () => void
 }) {
+  const admin = useQuery(sessionQuery).data?.user?.admin
   const live = row.rollout
   const condition = row.conditions[0] || live?.issues[0]
   if (!attention(row) && !issue && !condition) return <ReleaseStatus row={row} />
@@ -65,6 +68,16 @@ export function DeploymentDiagnosis({
         <p>{condition || warning?.hint || hint}</p>
       )}
       <div className="flex flex-wrap gap-2">
+        {admin && issue?.reason === "Unschedulable" && (
+          <Button size="sm" variant="outline" asChild>
+            <Link to="/infrastructure/allocation">Node capacity</Link>
+          </Button>
+        )}
+        {admin && ["ImagePullBackOff", "ErrImagePull", "InvalidImageName"].includes(issue?.reason ?? "") && (
+          <Button size="sm" variant="outline" asChild>
+            <Link to="/registries">Check registries</Link>
+          </Button>
+        )}
         {storage && (
           <Button size="sm" variant="outline" asChild>
             <Link to={resources + "&section=storage"}>Check storage</Link>

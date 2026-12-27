@@ -15,7 +15,13 @@ export function elapsed(seconds?: number | null) {
 
 export function State({ state }: { state: string }) {
   const Icon =
-    state === "success" ? CheckCircle2 : state.includes("failed") ? CircleX : active(state) ? LoaderCircle : Circle
+    state === "success"
+      ? CheckCircle2
+      : state.includes("failed")
+        ? CircleX
+        : active(state)
+          ? LoaderCircle
+          : Circle
   return (
     <span className="inline-flex items-center gap-1.5 text-xs capitalize">
       <Icon

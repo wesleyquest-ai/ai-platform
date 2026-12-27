@@ -39,6 +39,10 @@ async def register(conn: AsyncConnection, issuer: str, subject: str, username: s
     )
 
 
+def migrations():
+    return sorted(Path(__file__).parent.glob("[0-9]*.sql"))
+
+
 class Memberships:
     def __init__(self, url: str, issuer: str):
         self.issuer = issuer
@@ -57,7 +61,7 @@ class Memberships:
             # Both backend replicas can start concurrently.
             await conn.execute("SELECT pg_advisory_xact_lock(61059001)")
             await conn.execute("CREATE TABLE IF NOT EXISTS portal_migrations (version text PRIMARY KEY)")
-            for path in sorted(Path(__file__).parent.glob("[0-9]*.sql")):
+            for path in migrations():
                 row = await conn.execute(
                     "INSERT INTO portal_migrations VALUES (%s) ON CONFLICT DO NOTHING RETURNING version",
                     (path.name,),

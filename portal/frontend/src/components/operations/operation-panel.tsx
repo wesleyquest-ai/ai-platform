@@ -85,14 +85,14 @@ function OperationContent({summary,admin,now,actions,tab,onTabChange}:Props & {
         </TabsList>
         <TabsContent className="min-h-0 space-y-4 overflow-y-auto overscroll-contain py-4" value="overview">
           {op.kind==="pipeline" && op.run_id && <p>Pipeline run · <code className="break-all">{op.run_id}</code></p>}
-          {op.kind!=="registry" && op.kind!=="pipeline" && <Steps op={op} events={events} now={updated}/>}
+          {op.kind!=="registry" && <Steps op={op} events={events} now={updated}/>}
           {op.kind === "delete" && op.status !== "Succeeded" && (
             <p className="text-muted-foreground">
               CPU and memory requests remain assigned until cleanup is verified.
             </p>
           )}
           {op.target && <SettingChanges target={op.target} onlyDiff/>}
-          {service && op.status === "Succeeded" && <p>{events.at(-1)?.detail}</p>}
+
           {op.failure && (
             <div role="alert" className="space-y-2 text-destructive">
               <p>{op.failure}</p>
@@ -112,7 +112,7 @@ function OperationContent({summary,admin,now,actions,tab,onTabChange}:Props & {
             <dd>{new Date(op.started_at).toLocaleString()}</dd>
             {op.status !== "Running" && (
               <>
-                <dt className="text-muted-foreground">{op.status === "Failed" ? "Failed" : "Completed"}</dt>
+                <dt className="text-muted-foreground">{op.status === "Failed" ? "Failed" : op.status==="Unconfirmed"?"Last checked":"Completed"}</dt>
                 <dd>{new Date(op.updated_at).toLocaleString()}</dd>
               </>
             )}

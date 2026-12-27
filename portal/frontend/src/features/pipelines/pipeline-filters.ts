@@ -9,19 +9,30 @@ const labels = {
   Unavailable: "Unavailable",
 }
 
+export function version(item?: PipelineItem) {
+  const h = item?.health
+  return h?.checked && !h.stale && !h.snapshot?.broken ? (h.snapshot?.stamp ?? undefined) : undefined
+}
+export function versionDiff(row: Group) {
+  const dev = version(row.dev)
+  const prod = version(row.prod)
+  return !!(dev && prod && dev !== prod)
+}
 export function matches(item: PipelineItem, status: string) {
   const h = item.health
   const s = h?.snapshot
-  const state = s?.runs[0]?.state ?? ""
+  if (!h?.checked) return !status
+  if (!s || s.broken || h.stale) return !status || status === "Unavailable"
+  const state = s.runs[0]?.state ?? ""
   switch (status) {
     case "Failed":
       return state === "failed"
     case "Running":
       return active(state)
     case "Paused":
-      return !!s?.paused && !s.broken
+      return !!s.paused
     case "Unavailable":
-      return !!h?.checked && (!s || s.broken)
+      return false
     default:
       return true
   }
@@ -30,7 +41,12 @@ function entries(row: Group) {
   return envs.flatMap((e) => (row[e] ? [row[e]] : []))
 }
 function latest(row: Group) {
-  return Math.max(0, ...entries(row).map((i) => Date.parse(i.health?.snapshot?.runs[0]?.time ?? "") || 0))
+  return Math.max(
+    0,
+    ...entries(row).map((i) =>
+      matches(i, "Unavailable") ? 0 : Date.parse(i.health?.snapshot?.runs[0]?.time ?? "") || 0,
+    ),
+  )
 }
 function failed(row: Group) {
   return entries(row).some((i) => matches(i, "Failed"))
@@ -60,13 +76,20 @@ export function pipelineRows(
   const all = [...groups.values()]
   const filtered = (value: string) => all.filter((row) => entries(row).some((i) => matches(i, value)))
   const pending = all.filter((row) => entries(row).some((i) => i.health && !i.health.checked)).length
-  const options = Object.entries(labels).map(([value, label]) => ({ value, label, count: filtered(value).length }))
-  const rows = filtered(status).sort(
-    (a, b) =>
-      (sort === "failed" ? Number(failed(b)) - Number(failed(a)) : 0) ||
-      (sort === "recent" ? latest(b) - latest(a) : 0) ||
-      a.project.localeCompare(b.project) ||
-      a.dag.localeCompare(b.dag),
-  )
+  const options = Object.entries(labels).map(([value, label]) => ({
+    value,
+    label,
+    count: filtered(value).length,
+  }))
+  const rows =
+    sort === "server"
+      ? all
+      : filtered(status).sort(
+          (a, b) =>
+            (sort === "failed" ? Number(failed(b)) - Number(failed(a)) : 0) ||
+            (sort === "recent" ? latest(b) - latest(a) : 0) ||
+            a.project.localeCompare(b.project) ||
+            a.dag.localeCompare(b.dag),
+        )
   return { rows, options, pending }
 }

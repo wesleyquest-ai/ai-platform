@@ -1,4 +1,5 @@
 import { canManageServices, hasWorkspaceRole } from "@/config/navigation"
+import { ContinueWorking } from "./continue-working"
 import { MyProjects } from "./my-projects"
 import { dashboardRefreshMs, useDashboardQuery } from "@/lib/dashboard-query"
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
@@ -141,12 +142,13 @@ export function Overview() {
   return <>
     <PageHeading title="Overview" description={personal ? "Welcome back" + (user?.name ? ", " + user.name : "") : undefined} demo={!!projects.data?.demo}
       action={<Refresh updated={projects.dataUpdatedAt} />} />
-    {showSummary && <OverviewAttention workspaceIssues={workspaceIssues} projects={items ?? []} problemCount={attention}
+    {showSummary && <OverviewAttention administrator={admin} workspaceIssues={workspaceIssues} projects={items ?? []} problemCount={attention}
       deployments={deployments.data} readings={personal ? data?.projects : undefined} />}
     {admin && <nav aria-label="Platform actions" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-medium">
       <Link className="underline" to="/reports">Plan capacity</Link>
       <Link className="underline" to="/audit">Audit logs</Link>
     </nav>}
+    {showSummary && user && <ContinueWorking user={user.id} deployments={deployments.isError ? undefined : deployments.data} mine={eligible.length && !personalWorkspaces.isError ? personalWorkspaces.data : undefined} />}
     {live && projects.data && <Shortcuts projects={projects.data}/>}
     {personal && workspace}
     {personal && !eligible.length && managed.length > 0 && <div><ProjectAction projects={managed} action="service" /></div>}
@@ -181,7 +183,7 @@ export function Overview() {
         :<p className="text-sm text-muted-foreground">Ask a project owner for access. Workspaces require the developer or owner role.</p>}
     </Card> : personal && projects.data ? <>
       <QueryFeedback query={projects} />
-      <MyProjects projects={projects.data} resources={data?.projects} />
+      <MyProjects deployments={deployments.data} projects={projects.data} resources={data?.projects} />
     </> : <OverviewProjects query={projects} />}
     {personal && hasProjects && <QueryFeedback query={usage} />}
     {personal && hasProjects && data && !!Object.keys(data.projects ?? {}).length && <UsageTimestamp time={data.evaluated_at} />}

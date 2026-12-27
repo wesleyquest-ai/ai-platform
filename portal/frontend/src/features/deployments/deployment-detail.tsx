@@ -1,3 +1,4 @@
+import { useRecentResource } from "@/hooks/use-recent-resource"
 import { Link } from "react-router"
 import { useDraftGuard } from "@/components/common/unsaved-changes"
 import { canManageServices, canOperateRelease } from "@/config/navigation"
@@ -104,6 +105,7 @@ export function DeploymentDetail({ release, initialTab }: { release: Release; in
   const [tab, setTab] = useState(initialTab === "logs" ? "Logs" : initialTab === "events" ? "Events" : "Overview")
   const [logPod, setLogPod] = useState<string>()
   const user = useQuery(sessionQuery).data?.user
+  useRecentResource("deployment",release.application)
   const permitted = canOperateRelease(user, release.project, release.environment)
   const params = new URLSearchParams({ project: release.project, application: release.application })
   const query = useDashboardQuery({ ...deploymentDetailsQuery<Detail>(params), refetchInterval: refreshInterval })

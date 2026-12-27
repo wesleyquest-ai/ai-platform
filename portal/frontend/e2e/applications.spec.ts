@@ -45,23 +45,34 @@ test("owner can check project integrations and open the final mobile resource se
   await expect(page.getByRole("button", { name: "Check connection" })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
 })
-test("summary batches only visible rows", async ({ page }) => {
+test("directory uses server counts and only requests visible pages", async ({ page }) => {
   const { responses: r, calls } = await mockPortal(page)
   r["/pipelines"] = {
-    items: Array.from({ length: 10 }, (_, i) => ({ project: "alpha", dag: "job-" + i })),
+    items: Array.from({ length: 8 }, (_, i) => ({
+      project: "alpha",
+      dag: "job-" + i,
+      environment: "dev",
+      health: {
+        checked: new Date().toISOString(),
+        snapshot: {
+          paused: false,
+          runs: [{ id: "first", time: new Date().toISOString(), duration: 18, state: "success" }],
+        },
+      },
+    })),
+    counts: { "": 1000, Failed: 12 },
+    page: 1,
+    total: 1000,
     unavailable: [],
   }
-  r["/pipelines/summary"] = {
-    items: Array(8).fill({
-      paused: false,
-      runs: [{ id: "first", time: new Date().toISOString(), duration: 18, state: "success" }],
-    }),
-  }
-  const request = page.waitForRequest((req) => req.url().includes("/pipelines/summary?"))
+  const request = page.waitForRequest(
+    (req) => req.url().includes("/pipelines?") && req.url().includes("view=list"),
+  )
   await page.goto("/pipelines")
-  expect(new URL((await request).url()).searchParams.getAll("item")).toHaveLength(8)
+  await request
+  await expect(page.getByRole("button", { name: /All pipelines\s*1000/ })).toBeVisible()
   await expect(page.getByText("100% success")).toHaveCount(8)
-  expect(calls["/pipelines/summary"]).toBe(1)
+  expect(calls["/pipelines/summary"]).toBeUndefined()
 })
 test("uncertain submissions block repeats and Auto controls running task polling", async ({ page }) => {
   const { responses: r, calls } = await mockPortal(page)
@@ -81,8 +92,8 @@ test("uncertain submissions block repeats and Auto controls running task polling
   await expect(page.getByText(/Submission unconfirmed/)).toBeVisible()
   await expect(run).toBeDisabled()
   // A retry of the unavailable production catalog must preserve the DEV submission guard.
-  const retried=page.waitForResponse(res=>res.url().includes("/alpha/pipelines-prod?"))
-  await page.getByRole("button",{name:"Refresh",exact:true}).click()
+  const retried = page.waitForResponse((res) => res.url().includes("/alpha/pipelines-prod?"))
+  await page.getByRole("button", { name: "Refresh", exact: true }).click()
   await retried
   await expect(page.getByText(/Submission unconfirmed/)).toBeVisible()
   await expect(run).toBeDisabled()

@@ -147,9 +147,11 @@ class Pipeline:
         dag = self.request()
         broken = bool(dag.get("is_stale") or dag.get("has_import_errors"))
         paused = dag["is_paused"] or broken
+        stamp = dag.get("description") or ""
         return dict(
             paused=paused,
             broken=broken,
+            stamp=stamp if not broken and re.fullmatch("[a-f0-9]{64}", stamp) else None,
             schedule=(dag.get("timetable_summary") or "")[:160],
             next_run=None if paused else dag.get("next_dagrun_run_after"),
         )

@@ -19,31 +19,13 @@ const labels: Record<string, string> = {
   verify: "Verify cluster cleanup",
 }
 export function Steps({ op, events, now }: { op: Operation; events: Entry[]; now: number }) {
-  if (op.kind === "workspace") return <WorkspaceSteps op={op}/>
-  const registration = op.action === "register" && op.environment === "prod"
-  const serviceLabels: Record<string, string> = {
-    access: "Check access and target",
-    confirm: op.action === "delete" ? "Confirm cleanup" : "Confirm service health",
-    commit: "Check request and GitOps revision",
-    compare: registration ? "Verify Argo CD registration" : "Synchronize Argo CD",
-    rollout: op.action === "delete" ? "Verify resource removal" : "Verify rollout and pod readiness",
-  }
-  const steps =
-    op.kind === "service"
-      ? registration
-        ? ["access", "commit", "compare"]
-        : ["access", "commit", "compare", "rollout", "confirm"]
-      : op.kind === "delete"
-        ? ["freeze", "drain", "release", "purge", "verify"]
-        : ["commit", "sync"]
+  if (op.kind === "workspace") return <WorkspaceSteps op={op} />
+  if (op.kind === "service" || op.kind === "pipeline") return <RecordedSteps op={op} events={events} />
+  const steps = op.kind === "delete" ? ["freeze", "drain", "release", "purge", "verify"] : ["commit", "sync"]
   const current = op.phase === "done" ? steps.length : steps.indexOf(op.phase)
   const times = [
     op.started_at,
-    ...steps
-      .slice(1)
-      .map(
-        (step) => events.find((e) => e.phase === step && (op.kind === "service" || !e.detail))?.occurred_at,
-      ),
+    ...steps.slice(1).map((step) => events.find((e) => e.phase === step && !e.detail)?.occurred_at),
   ]
   return (
     <section aria-label="Progress">
@@ -92,11 +74,9 @@ export function Steps({ op, events, now }: { op: Operation; events: Entry[]; now
                 <span className="sr-only">
                   {i < current ? "Completed" : i > current ? "Pending" : op.status}{" "}
                 </span>
-                {op.kind === "service" ? serviceLabels[step] : labels[step]}
+                {labels[step]}
                 {i === current && !op.failure && (
-                  <span className="block text-xs text-muted-foreground">
-                    {op.kind === "service" ? events.at(-1)?.detail : notes[step]}
-                  </span>
+                  <span className="block text-xs text-muted-foreground">{notes[step]}</span>
                 )}
               </span>
               {start && (
@@ -115,7 +95,7 @@ export function Steps({ op, events, now }: { op: Operation; events: Entry[]; now
   )
 }
 
-const workspaceGoals: Record<string,string> = {
+const workspaceGoals: Record<string, string> = {
   create: "Workspace Pod ready",
   start: "Workspace Pod ready",
   configure: "Settings saved for next start",
@@ -124,18 +104,103 @@ const workspaceGoals: Record<string,string> = {
   delete: "Workspace resources removed",
 }
 
-function WorkspaceSteps({op}:{op:Operation}) {
+function WorkspaceSteps({ op }: { op: Operation }) {
   if (op.phase === "done") return <p>Request recorded before runtime verification was available.</p>
-  const submitted = ["verify","verified","timeout"].includes(op.phase)
-  const success = <CircleCheck className="size-4 text-success"/>
-  const current = op.failure ? <CircleX className="size-4 text-destructive"/> :
-    <LoaderCircle className="size-4 motion-safe:animate-spin"/>
-  return <section aria-label="Progress" className="space-y-2">
-    <h3 className="font-semibold">Progress</h3>
-    <p className="flex items-center gap-2">{submitted ? success : current}Submit workspace request</p>
-    {submitted && <p className="flex items-center gap-2">
-      {op.phase === "verified" ? success : current}
-      {workspaceGoals[op.action ?? ""] ?? "Verify workspace state"}
-    </p>}
-  </section>
+  const submitted = ["verify", "verified", "timeout"].includes(op.phase)
+  const success = <CircleCheck className="size-4 text-success" />
+  const current = op.failure ? (
+    <CircleX className="size-4 text-destructive" />
+  ) : (
+    <LoaderCircle className="size-4 motion-safe:animate-spin" />
+  )
+  return (
+    <section aria-label="Progress" className="space-y-2">
+      <h3 className="font-semibold">Progress</h3>
+      <p className="flex items-center gap-2">{submitted ? success : current}Submit workspace request</p>
+      {submitted && (
+        <p className="flex items-center gap-2">
+          {op.phase === "verified" ? success : current}
+          {workspaceGoals[op.action ?? ""] ?? "Verify workspace state"}
+        </p>
+      )}
+    </section>
+  )
+}
+
+const observedLabels: Record<string, string> = {
+  access: "Check access and target",
+  commit: "Check request and GitOps revision",
+  compare: "Synchronize Argo CD",
+  rollout: "Verify rollout and pod readiness",
+  confirm: "Confirm service health",
+  request: "Request submitted",
+  syncing: "Waiting for GitOps sync",
+  loading: "Revision synced · waiting for Airflow",
+  checking: "Checking Airflow",
+  verified: "Production DAG verified",
+  unconfirmed: "Result unconfirmed",
+  running: "Run in progress",
+  failed: "Failed",
+  done: "Completed",
+}
+
+function RecordedSteps({ op, events }: { op: Operation; events: Entry[] }) {
+  type Point = Pick<Entry, "phase" | "occurred_at" | "revision"> & { detail?: string | null }
+  const records: Point[] = op.kind === "pipeline" ? [...(op.milestones ?? [])] : [...events]
+  if (records.at(-1)?.phase !== op.phase)
+    records.push({ phase: op.phase, occurred_at: op.updated_at, revision: op.revision ?? null })
+  const points: Point[] = [
+    { phase: "request", occurred_at: op.started_at, revision: null },
+    ...records.filter((r) => r.phase !== "request"),
+  ]
+  return (
+    <section aria-label="Progress" className="space-y-3">
+      <h3 className="font-semibold">Timeline</h3>
+      <ol>
+        {points.map((point, i) => {
+          const last = i === points.length - 1
+          const label =
+            op.action === "delete" && point.phase === "rollout"
+              ? "Verify removal"
+              : op.action === "delete" && point.phase === "confirm"
+                ? "Confirm cleanup"
+                : (observedLabels[point.phase] ?? point.phase)
+          const time = new Date(point.occurred_at)
+          const color = !last
+            ? "bg-muted-foreground"
+            : op.status === "Failed"
+              ? "bg-destructive"
+              : op.status === "Succeeded"
+                ? "bg-success"
+                : op.status === "Unconfirmed"
+                  ? "bg-warning"
+                  : "bg-processing"
+          return (
+            <li key={i} className="relative flex gap-2 pb-3 last:pb-0">
+              {!last && <span aria-hidden className="absolute top-3 bottom-0 left-[3px] border-l" />}
+              <span aria-hidden className={"mt-1.5 size-2 shrink-0 rounded-full " + color} />
+              <time
+                dateTime={point.occurred_at}
+                title={time.toLocaleString()}
+                className="mt-0.5 shrink-0 text-xs text-muted-foreground tabular-nums"
+              >
+                {time.toLocaleTimeString(undefined, { hour12: false })}
+              </time>
+              <div className="min-w-0 [overflow-wrap:anywhere]">
+                <p className={last ? "font-medium" : ""}>{label}</p>
+                {point.revision && (
+                  <code className="text-xs" title={point.revision}>
+                    {point.revision.slice(0, 10)}
+                  </code>
+                )}
+                {point.detail && point.detail !== op.failure && (
+                  <p className="text-xs text-muted-foreground">{point.detail}</p>
+                )}
+              </div>
+            </li>
+          )
+        })}
+      </ol>
+    </section>
+  )
 }
