@@ -20,10 +20,10 @@ import { ActivityDetail } from "./activity-detail"
 import { ActivityList, columns } from "./activity-row"
 import { useMediaQuery } from "@/hooks/use-mobile"
 
-export function Activity() {
+export function Activity({scope}:{scope?:string}) {
   const session = useQuery(sessionQuery)
   if (session.isPending) return <LoadingState />
-  return session.data?.user ? <History admin={session.data.user.admin} /> : <Navigate replace to="/" />
+  return session.data?.user ? <History scope={scope} admin={session.data.user.admin} /> : <Navigate replace to="/" />
 }
 
 const statuses = [
@@ -32,7 +32,7 @@ const statuses = [
   ["Succeeded", "succeeded"],
   ["Failed", "failed"],
 ] as const
-function History({ admin }: { admin: boolean }) {
+function History({ admin,scope }: { admin: boolean;scope?:string }) {
   const projects = useDashboardQuery({ ...projectsQuery, refetchInterval: false })
   const [url, setParams] = useSearchParams()
   const id = url.get("operation")
@@ -44,7 +44,7 @@ function History({ admin }: { admin: boolean }) {
   const service = resource === "deployment" ? url.get("service") : null
   const environment = url.get("environment")
   const hours = url.get("hours") ?? ""
-  const project = url.get("project")
+  const project = scope??url.get("project")
   const params = new URLSearchParams({ q, page: String(page) })
   if (status !== "All") params.set("status", status)
   if (project) params.set("project", project)
@@ -75,7 +75,7 @@ function History({ admin }: { admin: boolean }) {
   const counts = query.data?.counts
   return (
     <>
-      <PageHeading title="Activity" demo={false} action={<Refresh updated={query.dataUpdatedAt} />} />
+      {!scope && <PageHeading title="Activity" demo={false} action={<Refresh updated={query.dataUpdatedAt} />} />}
       <StatusFilters
         value={status}
         options={statuses.map(([value, key]) => ({ value, label: value, count: counts?.[key] }))}
@@ -91,11 +91,11 @@ function History({ admin }: { admin: boolean }) {
             ["", "All resources"],
             ["project", "Projects"],
             ["workspace", "Workspaces"],
-            ["deployment", "Deployments"],
-            ...(admin ? [["registry", "Registries"] as const] : []),
+            ["deployment", "Deployments"],["pipeline","Pipelines"],
+            ...(admin && !scope ? [["registry", "Registries"] as const] : []),
           ]}
         />
-        <Choice
+        {!scope && <Choice
           searchable
           label="Project"
           value={project ?? ""}
@@ -108,7 +108,7 @@ function History({ admin }: { admin: boolean }) {
               ].sort(),
             ),
           ]}
-        />
+        />}
         <Choice
           label="Start time"
           value={hours}
@@ -127,7 +127,7 @@ function History({ admin }: { admin: boolean }) {
             <X />
           </Button>
         )}
-        {(resource || hours || q || project || status !== "All") && <ClearFilters clear={() => setParams({})} />}
+        {(resource || hours || q || (!scope && project) || status !== "All") && <ClearFilters clear={() => setParams({})} />}
       </div>
       <SplitView
         name="Operation"
@@ -139,7 +139,7 @@ function History({ admin }: { admin: boolean }) {
           (query.isPending ? (
             <LoadingState />
           ) : (
-            <ActivityDetail
+            <ActivityDetail scope={scope}
               id={id}
               admin={admin}
               projects={projects.data?.items}

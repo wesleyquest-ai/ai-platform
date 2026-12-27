@@ -1,0 +1,76 @@
+import { Bell } from "lucide-react"
+import { Popover } from "radix-ui"
+import { Link } from "react-router"
+import { Button } from "@/components/ui/button"
+import type { Operation } from "@/components/operations/api"
+import { operationLabels } from "@/components/operations/labels"
+import { usePreference } from "@/hooks/use-preference"
+
+export function NotificationCenter({ recent = [] }: { recent?: Operation[] }) {
+  const [saved, write] = usePreference("read-notifications")
+  const read = new Set(saved.split(","))
+  const count = recent.filter((op) => !read.has(op.id)).length
+  function mark(...ids: string[]) {
+    write([...new Set([...ids, ...read])].slice(0, 60).join(","))
+  }
+  return (
+    <Popover.Root>
+      <Popover.Trigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={"Notifications, " + count + " unread"}
+          className="relative size-8 text-muted-foreground"
+        >
+          <Bell />
+          {count > 0 && <span className="absolute right-1 top-1 size-2 rounded-full bg-primary" />}
+        </Button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          align="end"
+          collisionPadding={10}
+          sideOffset={8}
+          aria-label="Notifications"
+          className="z-50 w-80 max-w-[92vw] rounded-xl border bg-popover text-sm text-popover-foreground shadow-lg"
+        >
+          <div className="flex items-center justify-between border-b p-2">
+            <strong className="pl-1">Notifications</strong>
+            <Button size="sm" variant="ghost" disabled={!count} onClick={() => mark(...recent.map((o) => o.id))}>
+              Mark all read
+            </Button>
+          </div>
+          <div className="max-h-[55vh] divide-y overflow-y-auto">
+            {!recent.length && <p className="p-4 text-muted-foreground">No results in the last hour</p>}
+            {recent.map((op) => {
+              const { title, target } = operationLabels(op)
+              return (
+                <Popover.Close asChild key={op.id}>
+                  <Link
+                    onClick={() => mark(op.id)}
+                    to={"/activity?operation=" + encodeURIComponent(op.id)}
+                    className="block break-words p-3 hover:bg-muted"
+                  >
+                    <div className="flex items-center gap-2">
+                      {!read.has(op.id) && <span className="size-2 rounded-full bg-primary" />}
+                      <strong className={op.status === "Failed" ? "text-destructive" : ""}>{op.status}</strong>
+                      <span className="truncate text-xs text-muted-foreground">
+                        {target !== op.project && op.project}
+                      </span>
+                    </div>
+                    {title} · {target}
+                  </Link>
+                </Popover.Close>
+              )
+            })}
+          </div>
+          <Popover.Close asChild>
+            <Link to="/activity" className="block border-t p-3 text-primary">
+              View all activity
+            </Link>
+          </Popover.Close>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  )
+}

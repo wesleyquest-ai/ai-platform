@@ -5,7 +5,8 @@ import { readApi } from "@/lib/api"
 export type Operation = {
   id: string
   project: string
-  kind: "create" | "update" | "delete" | "service" | "workspace" | "registry"
+  kind: "create" | "update" | "delete" | "service" | "workspace" | "pipeline" | "registry"
+  run_id?:string
   own?: boolean
   workspace?: string
   workspace_id?: string | null

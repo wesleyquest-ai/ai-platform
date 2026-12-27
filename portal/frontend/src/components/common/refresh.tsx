@@ -35,14 +35,14 @@ export function RelativeTime({ time, prefix = "" }: { time: number; prefix?: str
   </time>
 }
 
-export function Refresh({ updated }: { updated?: number }) {
+export function Refresh({ updated, compact }: { updated?: number; compact?:boolean }) {
   const client = useQueryClient()
   const [auto, setAuto] = useContext(AutoRefresh)
   const busy = useIsFetching(dashboardQueries) > 0
   function refresh() {
     void client.refetchQueries(dashboardQueries, { cancelRefetch: false })
   }
-  return <div className="flex flex-wrap items-center gap-3">
+  return <div className={"flex flex-wrap items-center gap-3" + (compact ? " max-sm:[&>time]:sr-only" : "")}>
     {!!updated && <RelativeTime time={updated} prefix="Updated " />}
     <label className="flex cursor-pointer items-center gap-2 text-sm">
       <input type="checkbox" aria-label="Auto-refresh" checked={auto} onChange={event => setAuto(event.target.checked)}

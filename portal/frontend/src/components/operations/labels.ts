@@ -1,6 +1,7 @@
 import type { Operation } from "./api"
 
 export function operationLabels(op: Operation) {
+  if(op.kind==="pipeline")return {title:"Run pipeline",target:op.service??op.project}
   if (op.kind === "registry") {
     const title =
       op.action === "assign" ? "Assign registry" : op.action === "create" ? "Create registry" : "Update registry"

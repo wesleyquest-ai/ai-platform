@@ -8,13 +8,14 @@ import { Card, CardTitle } from "@/components/ui/card"
 
 export function RecentOperations({ project }: { project?: string }) {
   const params = "q=&page=1" + (project ? "&project=" + encodeURIComponent(project) : "")
+  const route=project?"/projects/"+project+"/activity?":"/activity?"
   const query = useDashboardQuery(activityQuery(params))
   const items = query.data?.items.slice(0, 5)
   return (
     <Card className="min-w-0 gap-3 p-5 shadow-none">
       <div className="flex items-center justify-between gap-2">
         <CardTitle>Recent activity</CardTitle>
-        <Link className="text-sm text-primary hover:underline" to={"/activity?" + params}>
+        <Link className="text-sm text-primary hover:underline" to={route + params}>
           View all
         </Link>
       </div>
@@ -24,7 +25,7 @@ export function RecentOperations({ project }: { project?: string }) {
         {items?.map((o) => (
           <Link
             key={o.id}
-            to={"/activity?" + params + "&operation=" + encodeURIComponent(o.id)}
+            to={route + params + "&operation=" + encodeURIComponent(o.id)}
             className="flex items-center justify-between gap-2 py-3 text-sm hover:underline"
           >
             <div className="min-w-0 break-all">

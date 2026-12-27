@@ -13,6 +13,8 @@ type Props = {
   onChange: (value: string) => void
   disabled?: boolean
   searchable?: boolean
+  currentLabel?: string
+  searchLabel?: string
   className?: string
 }
 
@@ -43,13 +45,13 @@ export function Choice(props: Props) {
   )
 }
 
-function SearchChoice({ label, value, options, onChange, disabled, className }: Props) {
+function SearchChoice({ searchLabel, currentLabel, label, value, options, onChange, disabled, className }: Props) {
   const id = useId()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
   const [index, setIndex] = useState(0)
   const rows = options.filter(([, text]) => text.toLowerCase().includes(query.trim().toLowerCase()))
-  const current = options.find(([key]) => key === value)?.[1] ?? (value || label)
+  const current = currentLabel ?? options.find(([key]) => key === value)?.[1] ?? (value || label)
   function choose(key: string) {
     onChange(key)
     setOpen(false)
@@ -60,7 +62,12 @@ function SearchChoice({ label, value, options, onChange, disabled, className }: 
       onOpenChange={(next) => {
         setOpen(next)
         setQuery("")
-        setIndex(Math.max(0, options.findIndex(([key]) => key === value)))
+        setIndex(
+          Math.max(
+            0,
+            options.findIndex(([key]) => key === value),
+          ),
+        )
       }}
     >
       <Popover.Trigger asChild>
@@ -69,7 +76,9 @@ function SearchChoice({ label, value, options, onChange, disabled, className }: 
           disabled={disabled}
           aria-label={label + " · " + current}
           variant="outline"
-          className={"max-w-full justify-between border-input bg-card px-3 font-normal " + (className ?? "max-w-60")}
+          className={
+            "max-w-full justify-between border-input bg-card px-3 font-normal " + (className ?? "max-w-60")
+          }
         >
           <span className="truncate">{current}</span>
           <ChevronDown className="opacity-50" />
@@ -87,12 +96,12 @@ function SearchChoice({ label, value, options, onChange, disabled, className }: 
           <Input
             autoComplete="off"
             role="combobox"
-            aria-label={"Find " + label}
+            aria-label={searchLabel ?? "Find " + label}
             aria-controls={id}
             aria-expanded={open}
             aria-autocomplete="list"
             aria-activedescendant={rows[index] ? id + index : undefined}
-            placeholder={"Find " + label.toLowerCase()}
+            placeholder={searchLabel ?? "Find " + label.toLowerCase()}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value)
@@ -112,12 +121,7 @@ function SearchChoice({ label, value, options, onChange, disabled, className }: 
               }
             }}
           />
-          <div
-            role="listbox"
-            id={id}
-            aria-label={label}
-            className="mt-1 max-h-[min(14rem,40vh)] overflow-y-auto"
-          >
+          <div role="listbox" id={id} aria-label={label} className="mt-1 max-h-[min(14rem,40vh)] overflow-y-auto">
             {rows.map(([key, text], i) => (
               <div
                 role="option"
@@ -163,10 +167,7 @@ export function SearchField({
   const input = useRef<HTMLInputElement>(null)
   return (
     <div className="relative w-full min-w-0 sm:flex-[1_1_16rem]">
-      <Search
-        aria-hidden
-        className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground"
-      />
+      <Search aria-hidden className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground" />
       <Input
         ref={input}
         type="search"
@@ -177,11 +178,21 @@ export function SearchField({
         maxLength={maxLength}
         onChange={(e) => onChange(e.target.value)}
       />
-      {value && <Button type="button" variant="ghost" size="icon" aria-label={"Clear " + label.toLowerCase()}
-        className="absolute right-1 top-1 size-7 text-muted-foreground"
-        onClick={() => { onChange(""); input.current?.focus() }}>
-        <X />
-      </Button>}
+      {value && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={"Clear " + label.toLowerCase()}
+          className="absolute right-1 top-1 size-7 text-muted-foreground"
+          onClick={() => {
+            onChange("")
+            input.current?.focus()
+          }}
+        >
+          <X />
+        </Button>
+      )}
     </div>
   )
 }

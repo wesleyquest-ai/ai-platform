@@ -9,6 +9,7 @@ import type { PortalUser } from "@/features/auth/api"
 import { projectOrder, usePreferences } from "@/features/projects/preferences"
 import { projectsQuery } from "@/features/projects/api"
 import { mineQuery } from "@/features/workspaces/api"
+import {pipelineDirectory,pipelineLink} from "@/features/projects/pipeline-api"
 import { deploymentQuery } from "@/features/deployments/api"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 
@@ -21,10 +22,11 @@ function Results({ user }: { user: PortalUser | null }) {
   const projects = useDashboardQuery({ ...projectsQuery, ...options })
   const live = projects.data?.demo === false && !!q
   const mine = useDashboardQuery({ ...mineQuery, ...options, enabled: projects.data?.demo === false && hasWorkspaceRole(user) })
+  const pipelines=useDashboardQuery({...pipelineDirectory,...options,staleTime:30000,enabled:live})
   const releases = useDashboardQuery({ ...deploymentQuery(), ...options, enabled: live })
   const prefs = usePreferences(projects.data?.demo === false).data
   const groups: Record<string, Destination[]> = {
-    "Favorites & recent": [], "Quick actions": [], Pages: [], Projects: [], Workspaces: [], Services: [],
+    "Favorites & recent": [], "Quick actions": [], Pages: [], Projects: [], Workspaces: [],Pipelines:[], Services: [],
   }
   groups.Pages = visibleNavigation(user).map(({label,href})=>({label,href,context:"Page"}))
   if (projects.data?.demo === false && user?.admin) {
@@ -53,6 +55,7 @@ function Results({ user }: { user: PortalUser | null }) {
         href:"/workspaces?" + new URLSearchParams({project:id,workspace:w.id})})
     }
   }
+  if(live)for(const item of pipelines.data?.items??[])groups.Pipelines.push({label:item.dag,context:"Pipeline · "+item.project,href:pipelineLink(item)})
   if (live) for (const row of releases.data ?? []) {
     groups.Services.push({label:row.service, context:row.project + " · " + row.environment.toUpperCase(),
       href:"/deployments?" + new URLSearchParams({release:row.application})})
@@ -62,13 +65,13 @@ function Results({ user }: { user: PortalUser | null }) {
       .sort((a,b) => Number(b.label.toLowerCase().startsWith(q)) - Number(a.label.toLowerCase().startsWith(q)))
       .slice(0, q || heading === "Pages" ? undefined : 5),
   })).filter(group => group.items.length)
-  const pending = projects.isLoading || (live && (mine.isLoading || releases.isLoading))
-  const partial = projects.error || (live && (releases.error ||
+  const pending = projects.isLoading || (live && (mine.isLoading || pipelines.isLoading || releases.isLoading))
+  const partial = projects.error || (live && (pipelines.error || !!pipelines.data?.unavailable.length || releases.error ||
     (hasWorkspaceRole(user) && (mine.error || Object.values(mine.data?.projects ?? {}).includes(null)))))
   return <>
     <div className="flex items-center gap-2 border-b p-3">
       <Search className="size-4 text-muted-foreground"/>
-      <Input aria-label="Search portal" placeholder="Pages, projects, workspaces, services" value={text}
+      <Input aria-label="Search portal" placeholder="Projects, workspaces, pipelines, services" value={text}
         onChange={e=>setText(e.target.value)} className="min-w-0 flex-1 border-0 shadow-none" />
       <Dialog.Close asChild><Button size="icon" variant="ghost" aria-label="Close search"><X/></Button></Dialog.Close>
     </div>
@@ -107,8 +110,8 @@ export function QuickSearch({ user }: { user: PortalUser | null }) {
   }, [open])
   return <Dialog.Root open={open} onOpenChange={setOpen}>
     <Dialog.Trigger asChild>
-      <Button size="sm" variant="ghost" className="text-muted-foreground" aria-label="Search portal" aria-keyshortcuts="Control+k Meta+k">
-        <Search/><kbd className="hidden text-xs md:inline">{/Mac|iPhone|iPad/.test(navigator.platform) ? "Cmd K" : "Ctrl K"}</kbd>
+      <Button size="sm" variant="ghost" className="text-muted-foreground lg:w-48 lg:justify-start lg:border lg:bg-muted/40 [&_kbd]:ml-auto" aria-label="Search portal" aria-keyshortcuts="Control+k Meta+k">
+        <Search/><span className="hidden lg:inline">Search…</span><kbd className="hidden text-xs md:inline">{/Mac|iPhone|iPad/.test(navigator.platform) ? "Cmd K" : "Ctrl K"}</kbd>
       </Button>
     </Dialog.Trigger>
     <Dialog.Portal>

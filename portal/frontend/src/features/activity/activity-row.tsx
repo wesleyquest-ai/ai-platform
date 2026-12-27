@@ -25,7 +25,7 @@ function ActivityRow({
   select: () => void
 }) {
   const { title, target } = operationLabels(op)
-  const context = showProject && (op.kind === "service" || op.kind === "workspace") ? op.project : ""
+  const context = showProject && (op.kind === "service" || op.kind === "pipeline" || op.kind === "workspace") ? op.project : ""
   const start = new Date(op.started_at).toLocaleString("en", {
     month: "short",
     day: "numeric",

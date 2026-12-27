@@ -76,6 +76,7 @@ function ResourceLinks({ op }: { op: Operation }) {
         Manage registries
       </Link>
     )
+  if(op.kind==="pipeline" && op.service)return <Button asChild variant="outline" size="sm"><Link to={"/projects/"+op.project+"/pipelines?"+new URLSearchParams({dag:op.service,...(op.run_id?{run:op.run_id}:{})})}>View pipeline run</Link></Button>
   if (op.kind === "workspace") {
     return op.own && op.workspace_id && hasWorkspaceRole(user, op.project) ? <WorkspaceLinks op={op} /> : null
   }
@@ -88,13 +89,13 @@ function ResourceLinks({ op }: { op: Operation }) {
   )
 }
 
-type Props = { id: string; selected?: Operation; admin: boolean; projects?: { id: string }[]; now: number }
+type Props = { scope?:string;id: string; selected?: Operation; admin: boolean; projects?: { id: string }[]; now: number }
 
-export function ActivityDetail({ id, selected, admin, projects, now }: Props) {
+export function ActivityDetail({ scope,id, selected, admin, projects, now }: Props) {
   // A deep link or refresh can leave the selection outside the current page.
-  const lookup = useDashboardQuery({ ...activityQuery("operation=" + encodeURIComponent(id)), enabled: !selected })
+  const lookup = useDashboardQuery({ ...activityQuery("operation=" + encodeURIComponent(id)+(scope?"&project="+encodeURIComponent(scope):"")), enabled: !selected })
   const op = selected ?? lookup.data?.items.find((row) => row.id === id)
-  if (!op)
+  if (!op || (scope && op.project!==scope))
     return (
       <>
         <QueryFeedback query={lookup} />

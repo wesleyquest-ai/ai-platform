@@ -26,7 +26,7 @@ function OperationContent({summary,admin,now,actions,tab,onTabChange}:Props & {
   tab:string; onTabChange:(value:string)=>void
 }) {
   const service = summary.kind==="service"
-  const detailed = service || (admin && summary.kind!=="workspace" && summary.kind!=="registry")
+  const detailed = service || (admin && summary.kind!=="workspace" && summary.kind!=="registry" && summary.kind!=="pipeline")
   const query = useDashboardQuery({...timeline(summary.id,service),enabled:detailed})
   const { refetch } = query
   const client = useQueryClient()
@@ -84,7 +84,8 @@ function OperationContent({summary,admin,now,actions,tab,onTabChange}:Props & {
           ))}
         </TabsList>
         <TabsContent className="min-h-0 space-y-4 overflow-y-auto overscroll-contain py-4" value="overview">
-          {op.kind!=="registry" && <Steps op={op} events={events} now={updated}/>}
+          {op.kind==="pipeline" && <p>Pipeline run · <code className="break-all">{op.run_id}</code></p>}
+          {op.kind!=="registry" && op.kind!=="pipeline" && <Steps op={op} events={events} now={updated}/>}
           {op.kind === "delete" && op.status !== "Succeeded" && (
             <p className="text-muted-foreground">
               CPU and memory requests remain assigned until cleanup is verified.
@@ -104,7 +105,7 @@ function OperationContent({summary,admin,now,actions,tab,onTabChange}:Props & {
             </div>
           )}
           <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-1.5 border-t pt-4 text-sm">
-            {(service || op.kind==="workspace") && <><dt className="text-muted-foreground">Project</dt><dd>{op.project}</dd></>}
+            {(service || op.kind==="workspace" || op.kind==="pipeline") && <><dt className="text-muted-foreground">Project</dt><dd>{op.project}</dd></>}
             <dt className="text-muted-foreground">Requested by</dt>
             <dd className="break-all">{op.username}</dd>
             <dt className="text-muted-foreground">Started</dt>

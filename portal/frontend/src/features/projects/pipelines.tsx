@@ -1,3 +1,7 @@
+import { useSearchParams } from "react-router"
+import { Choice, choices } from "@/components/common/filters"
+import { activityKey } from "@/components/operations/api"
+import { useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { CheckCircle2, Circle, CircleX, LoaderCircle, Play, RotateCw } from "lucide-react"
@@ -7,48 +11,90 @@ import { Card } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 
-type Run = { id: string; state: string; time: string; duration: number | null }
-type History = { paused: boolean; runs: Run[]; more: boolean }
+export type Run = { id: string; state: string; time: string; duration: number | null }
+export type History = { paused: boolean; runs: Run[]; more: boolean }
 type Task = { id: string; state: string; attempt: number; index: number; duration: number | null }
-const active = (state: string) => ["queued", "running", "deferred", "up_for_retry"].includes(state)
-const elapsed = (seconds: number | null) => seconds == null ? "" : Math.round(seconds) + "s"
+export const active = (state: string) => ["queued", "running", "deferred", "up_for_retry"].includes(state)
+const elapsed = (seconds: number | null) => (seconds == null ? "" : Math.round(seconds) + "s")
 
-function State({ state }: { state: string }) {
-  const Icon = state === "success" ? CheckCircle2 : state.includes("failed") ? CircleX :
-    active(state) ? LoaderCircle : Circle
-  return <span className="inline-flex items-center gap-1.5 text-xs capitalize">
-    <Icon className={"size-3.5 " + (state === "success" ? "text-emerald-600" : state.includes("failed") ?
-      "text-destructive" : active(state) ? "motion-safe:animate-spin text-primary" : "text-muted-foreground")} />
-    {state.replaceAll("_", " ")}
-  </span>
+export function State({ state }: { state: string }) {
+  const Icon =
+    state === "success" ? CheckCircle2 : state.includes("failed") ? CircleX : active(state) ? LoaderCircle : Circle
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs capitalize">
+      <Icon
+        className={
+          "size-3.5 " +
+          (state === "success"
+            ? "text-emerald-600"
+            : state.includes("failed")
+              ? "text-destructive"
+              : active(state)
+                ? "motion-safe:animate-spin text-primary"
+                : "text-muted-foreground")
+        }
+      />
+      {state.replaceAll("_", " ")}
+    </span>
+  )
 }
 
 export function Pipelines({ project }: { project: string }) {
   const base = "/projects/" + encodeURIComponent(project) + "/pipelines"
   const catalog = useQuery(apiQuery<{ dags: string[]; can_run: boolean }>(base))
-  const [selected, select] = useState("")
+  const [params, setParams] = useSearchParams()
   const dags = catalog.data?.dags ?? []
-  const dag = dags.includes(selected) ? selected : dags[0]
+  const dag = params.get("dag") ?? dags[0]
   if (!catalog.data || catalog.error) return <QueryFeedback query={catalog} />
-  if (!dag) return <Card><EmptyState message="No development pipelines connected." /></Card>
-  return <div className="grid min-w-0 gap-4">
-    <div className="flex flex-wrap items-center gap-2">
-      <select aria-label="Pipeline" value={dag} onChange={e => select(e.target.value)}
-        className="h-9 max-w-full min-w-0 rounded-md border bg-card px-3 text-sm font-medium">
-        {dags.map(name => <option key={name}>{name}</option>)}
-      </select>
-      <Badge variant="secondary">Development</Badge>
+  if (!dags.length)
+    return (
+      <Card>
+        <EmptyState message="No development pipelines connected." />
+      </Card>
+    )
+  return (
+    <div className="grid min-w-0 gap-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <Choice
+          searchable
+          label="Pipeline"
+          value={dag}
+          options={choices(dags)}
+          onChange={(value) => setParams({ dag: value })}
+        />
+        <Badge variant="secondary">Development</Badge>
+      </div>
+      {!dags.includes(dag) ? (
+        <p role="alert">Pipeline unavailable. Select another pipeline.</p>
+      ) : (
+        <Runs key={dag} path={base + "/" + encodeURIComponent(dag) + "/runs"} canRun={catalog.data.can_run} />
+      )}
     </div>
-    <Runs key={dag} path={base + "/" + encodeURIComponent(dag) + "/runs"} canRun={catalog.data.can_run} />
-  </div>
+  )
 }
 
 function Runs({ path, canRun }: { path: string; canRun: boolean }) {
+  const [params, setParams] = useSearchParams()
+  const client = useQueryClient()
+  const requested = params.get("run")
+  function clearRun() {
+    if (requested) {
+      const next = new URLSearchParams(params)
+      next.delete("run")
+      setParams(next, { replace: true })
+    }
+  }
   const [offset, page] = useState(0)
   const [selected, select] = useState("")
   const history = useQuery({
     ...apiQuery<History>(path + "?offset=" + offset),
-    refetchInterval: query => query.state.data?.runs.some(run => active(run.state)) ? 5000 : 30000,
+    refetchInterval: (query) => (query.state.data?.runs.some((run) => active(run.state)) ? 5000 : 30000),
+  })
+  const specific = useQuery({
+    ...apiQuery<Run>(path + "/" + encodeURIComponent(requested ?? "")),
+    enabled: !!requested && !history.data?.runs.some((r) => r.id === requested) && !!history.data,
+    retry: false,
+    refetchInterval: (q) => (q.state.data && active(q.state.data.state) ? 5000 : false),
   })
   const launch = useMutation({
     mutationFn: async (id: string): Promise<Run> => {
@@ -56,41 +102,113 @@ function Runs({ path, canRun }: { path: string; canRun: boolean }) {
       return response.json()
     },
     retry: false,
-    onSuccess: run => { page(0); select(run.id) },
-    onSettled: () => { void history.refetch() },
+    onSuccess: (run) => {
+      clearRun()
+      page(0)
+      select(run.id)
+    },
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: activityKey })
+      void history.refetch()
+    },
   })
   const data = history.data
   if (!data || history.error) return <QueryFeedback query={history} />
-  const run = data.runs.find(item => item.id === selected) ?? data.runs[0]
-  return <Card className="min-w-0 gap-0 overflow-hidden py-0">
-    <header className="flex flex-wrap items-center gap-2 border-b px-4 py-3">
-      <h2 className="mr-auto text-sm font-semibold">Run history</h2>
-      {data.paused && <Badge variant="secondary">Paused</Badge>}
-      <Button size="sm" variant="outline" aria-label="Refresh runs" onClick={() => void history.refetch()}>
-        <RotateCw /></Button>
-      {canRun && <Button size="sm" disabled={launch.isPending || data.paused || data.runs.some(r => active(r.state)) || offset > 0}
-        onClick={() => launch.mutate(crypto.randomUUID())}><Play />{launch.isPending ? "Submitting…" : "Run"}</Button>}
-    </header>
-    {launch.error && <p role="alert" className="p-3 text-sm text-destructive">{launch.error.message}</p>}
-    {!run ? <EmptyState message="No runs yet." /> :
-      <div className="grid min-w-0 md:grid-cols-[17rem_minmax(0,1fr)]">
-        <section aria-label="Runs" className="max-h-64 overflow-auto border-b md:max-h-[36rem] md:border-r md:border-b-0">
-          {data.runs.map(item => <button key={item.id} aria-pressed={run.id === item.id}
-            onClick={() => select(item.id)}
-            className="grid w-full gap-1 border-b px-4 py-3 text-left text-sm hover:bg-muted/50 aria-pressed:bg-accent">
-            <span>{new Date(item.time).toLocaleString()}</span>
-            <span className="flex justify-between text-xs text-muted-foreground">
-              <State state={item.state} />{elapsed(item.duration)}
-            </span>
-          </button>)}
-          {(offset > 0 || data.more) && <div className="flex justify-between p-2">
-            <Button variant="ghost" size="sm" disabled={!offset} onClick={() => page(offset-15)}>Newer</Button>
-            <Button variant="ghost" size="sm" disabled={!data.more} onClick={() => page(offset+15)}>Older</Button>
-          </div>}
-        </section>
-        <Tasks key={run.id} path={path + "/" + encodeURIComponent(run.id)} run={run} canRun={canRun} />
-      </div>}
-  </Card>
+  const run = requested
+    ? (data.runs.find((item) => item.id === requested) ?? (specific.error ? undefined : specific.data))
+    : (data.runs.find((item) => item.id === selected) ?? data.runs[0])
+  return (
+    <Card className="min-w-0 gap-0 overflow-hidden py-0">
+      <header className="flex flex-wrap items-center gap-2 border-b px-4 py-3">
+        <h2 className="mr-auto text-sm font-semibold">Run history</h2>
+        {data.paused && <Badge variant="secondary">Paused</Badge>}
+        <Button size="sm" variant="outline" aria-label="Refresh runs" onClick={() => void history.refetch()}>
+          <RotateCw />
+        </Button>
+        {canRun && (
+          <Button
+            size="sm"
+            disabled={launch.isPending || data.paused || data.runs.some((r) => active(r.state)) || offset > 0}
+            onClick={() => launch.mutate(crypto.randomUUID())}
+          >
+            <Play />
+            {launch.isPending ? "Submitting…" : "Run"}
+          </Button>
+        )}
+      </header>
+      {launch.error && (
+        <p role="alert" className="p-3 text-sm text-destructive">
+          {launch.error.message}
+        </p>
+      )}
+      {requested && (
+        <div className="px-4 py-2">
+          <Button variant="outline" size="sm" onClick={clearRun}>
+            Latest runs
+          </Button>
+        </div>
+      )}
+      {!run ? (
+        requested ? (
+          <QueryFeedback query={specific} />
+        ) : (
+          <EmptyState message="No runs yet." />
+        )
+      ) : (
+        <div className="grid min-w-0 md:grid-cols-[17rem_minmax(0,1fr)]">
+          <section
+            aria-label="Runs"
+            className="max-h-64 overflow-auto border-b md:max-h-[36rem] md:border-r md:border-b-0"
+          >
+            {data.runs.map((item) => (
+              <button
+                key={item.id}
+                aria-pressed={run.id === item.id}
+                onClick={() => {
+                  clearRun()
+                  select(item.id)
+                }}
+                className="grid w-full gap-1 border-b px-4 py-3 text-left text-sm hover:bg-muted/50 aria-pressed:bg-accent"
+              >
+                <span>{new Date(item.time).toLocaleString()}</span>
+                <span className="flex justify-between text-xs text-muted-foreground">
+                  <State state={item.state} />
+                  {elapsed(item.duration)}
+                </span>
+              </button>
+            ))}
+            {(offset > 0 || data.more) && (
+              <div className="flex justify-between p-2">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={!offset}
+                  onClick={() => {
+                    clearRun()
+                    page(offset - 15)
+                  }}
+                >
+                  Newer
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={!data.more}
+                  onClick={() => {
+                    clearRun()
+                    page(offset + 15)
+                  }}
+                >
+                  Older
+                </Button>
+              </div>
+            )}
+          </section>
+          <Tasks key={run.id} path={path + "/" + encodeURIComponent(run.id)} run={run} canRun={canRun} />
+        </div>
+      )}
+    </Card>
+  )
 }
 
 function Tasks({ path, run, canRun }: { path: string; run: Run; canRun: boolean }) {
@@ -101,48 +219,87 @@ function Tasks({ path, run, canRun }: { path: string; run: Run; canRun: boolean 
   const [selected, select] = useState("")
   const tasks = query.data?.tasks ?? []
   const key = (task: Task) => task.id + ":" + task.index
-  const task = tasks.find(t => key(t) === selected)
-  return <section aria-label="Tasks" className="min-w-0 space-y-3 p-4">
-    <div className="flex flex-wrap justify-between gap-2 text-sm font-semibold">
-      <h3>Tasks</h3>
-      <span>{tasks.filter(t => t.state === "success").length} / {tasks.length} succeeded</span>
-    </div>
-    <p className="break-all font-mono text-xs text-muted-foreground">{run.id}</p>
-    <QueryFeedback query={query} />
-    {!query.error && tasks.map(item => <div key={key(item)} className="flex flex-wrap items-center gap-3 border-t pt-3 text-sm">
-      <span className="mr-auto break-all font-medium">{item.id}{item.index >= 0 && " [" + item.index + "]"}</span>
-      <State state={item.state} />
-      <span className="text-xs text-muted-foreground">{elapsed(item.duration)}</span>
-      {canRun && <Button variant="outline" size="sm" disabled={!item.attempt}
-        aria-expanded={key(item) === selected} aria-label={"Logs for " + item.id}
-        onClick={() => select(key(item) === selected ? "" : key(item))}>Logs</Button>}
-    </div>)}
-    {query.data?.more && <p className="text-xs text-muted-foreground">Showing the first 100 tasks.</p>}
-    {task && canRun && !query.error && <Logs key={selected + ":" + task.attempt} task={task} path={path} />}
-  </section>
+  const task = tasks.find((t) => key(t) === selected)
+  return (
+    <section aria-label="Tasks" className="min-w-0 space-y-3 p-4">
+      <div className="flex flex-wrap justify-between gap-2 text-sm font-semibold">
+        <h3>Tasks</h3>
+        <span>
+          {tasks.filter((t) => t.state === "success").length} / {tasks.length} succeeded
+        </span>
+      </div>
+      <p className="break-all font-mono text-xs text-muted-foreground">{run.id}</p>
+      <QueryFeedback query={query} />
+      {!query.error &&
+        tasks.map((item) => (
+          <div key={key(item)} className="flex flex-wrap items-center gap-3 border-t pt-3 text-sm">
+            <span className="mr-auto break-all font-medium">
+              {item.id}
+              {item.index >= 0 && " [" + item.index + "]"}
+            </span>
+            <State state={item.state} />
+            <span className="text-xs text-muted-foreground">{elapsed(item.duration)}</span>
+            {canRun && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!item.attempt}
+                aria-expanded={key(item) === selected}
+                aria-label={"Logs for " + item.id}
+                onClick={() => select(key(item) === selected ? "" : key(item))}
+              >
+                Logs
+              </Button>
+            )}
+          </div>
+        ))}
+      {query.data?.more && <p className="text-xs text-muted-foreground">Showing the first 100 tasks.</p>}
+      {task && canRun && !query.error && <Logs key={selected + ":" + task.attempt} task={task} path={path} />}
+    </section>
+  )
 }
 
 function Logs({ path, task }: { path: string; task: Task }) {
   const [attempt, change] = useState(task.attempt)
   const params = new URLSearchParams({ task: task.id, attempt: String(attempt), index: String(task.index) })
   const query = useQuery({
-    ...apiQuery<{ text: string; truncated: boolean }>(path + "/logs?" + params, [path, "logs", params.toString(), task.state]),
+    ...apiQuery<{ text: string; truncated: boolean }>(path + "/logs?" + params, [
+      path,
+      "logs",
+      params.toString(),
+      task.state,
+    ]),
     gcTime: 0,
     retry: false,
     refetchInterval: active(task.state) && attempt === task.attempt ? 5000 : false,
   })
-  return <div className="space-y-2">
-    <div className="flex flex-wrap items-center gap-2 text-xs">
-      <strong className="mr-auto break-all">{task.id}</strong>
-      <select className="rounded border bg-card p-1" aria-label="Attempt" value={attempt}
-        onChange={event => change(Number(event.target.value))}>
-        {Array.from({length:task.attempt}, (_,i) => <option key={i} value={i+1}>Attempt {i+1}</option>)}
-      </select>
-      <Button variant="ghost" size="sm" aria-label="Refresh logs" onClick={() => void query.refetch()}><RotateCw /></Button>
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <strong className="mr-auto break-all">{task.id}</strong>
+        <select
+          className="rounded border bg-card p-1"
+          aria-label="Attempt"
+          value={attempt}
+          onChange={(event) => change(Number(event.target.value))}
+        >
+          {Array.from({ length: task.attempt }, (_, i) => (
+            <option key={i} value={i + 1}>
+              Attempt {i + 1}
+            </option>
+          ))}
+        </select>
+        <Button variant="ghost" size="sm" aria-label="Refresh logs" onClick={() => void query.refetch()}>
+          <RotateCw />
+        </Button>
+      </div>
+      <QueryFeedback query={query} />
+      {query.data && !query.error && (
+        <pre className="max-h-96 overflow-auto rounded-md bg-zinc-950 p-3 font-mono text-xs leading-5 whitespace-pre-wrap break-all text-zinc-100">
+          {query.data.text || "No logs yet."}
+          {query.data.truncated && "\n… Log truncated"}
+        </pre>
+      )}
     </div>
-    <QueryFeedback query={query} />
-    {query.data && !query.error && <pre className="max-h-96 overflow-auto rounded-md bg-zinc-950 p-3 font-mono text-xs leading-5 whitespace-pre-wrap break-all text-zinc-100">
-      {query.data.text || "No logs yet."}{query.data.truncated && "\n… Log truncated"}
-    </pre>}
-  </div>
+  )
 }
