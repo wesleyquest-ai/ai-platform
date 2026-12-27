@@ -158,9 +158,25 @@ def test_trigger_and_upstream_errors(portal):
     replies[DAG]["is_paused"] = True
     assert client.post(RUNS, json=body, headers=HEADERS).status_code == 409
     assert client.get(LOG.replace("write", "..")).status_code == 404
-    replies["dagRuns"] = 403
-    failure = client.get(RUNS)
-    assert failure.status_code == 503 and "hidden" not in failure.text
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "status", "expected", "detail"),
+    [
+        ("dagRuns", 403, 424, "permissions"),
+        ("dagRuns", 404, 424, "import errors"),
+        (DAG, 403, 424, "permissions"),
+        (DAG, 404, 424, "import errors"),
+        ("token", 403, 503, "unavailable"),
+        ("dagRuns", 500, 503, "unavailable"),
+    ],
+)
+def test_history_dependency_errors(portal, endpoint, status, expected, detail):
+    client, _, _, replies, *_ = portal
+    replies[endpoint] = status
+    response = client.get(RUNS)
+    assert response.status_code == expected
+    assert detail in response.json()["detail"] and "hidden" not in response.text
 
 
 def test_projected_catalog_overrides_bootstrap_without_rotating_credentials(portal):

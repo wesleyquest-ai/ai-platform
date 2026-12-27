@@ -44,3 +44,20 @@ test("viewer sees task state without execution or log controls",async ({page}) =
   await expect(page.getByText("1 / 1 succeeded")).toBeVisible()
   await expect(page.getByRole("button",{name:/^(Run|Logs for write)$/})).toHaveCount(0)
 })
+
+test("Airflow history waits for discovery without submitting a run", async ({ page }) => {
+  const { responses } = await mockPortal(page)
+  responses["/projects/alpha"] = alpha
+  responses[base] = { dags: ["alpha-check"], can_run: true }
+  let checks = 0
+  await page.route("**/api/v1" + runs + "?*", async route => {
+    expect(route.request().method()).toBe("GET")
+    if (++checks === 1) await route.fulfill({ status: 424, json: { detail: "Waiting for Airflow" } })
+    else await route.fulfill({ json: { runs: [], paused: false, more: false } })
+  })
+  await page.goto(base)
+  await expect(page.getByText(/Preparing pipeline/)).toBeVisible()
+  await expect(page.getByRole("button", { name: "Run", exact: true })).toHaveCount(0)
+  await expect(page.getByText("Run history")).toBeVisible({ timeout: 12000 })
+  expect(checks).toBe(2)
+})

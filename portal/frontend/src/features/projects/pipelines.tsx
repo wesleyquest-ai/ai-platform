@@ -7,7 +7,7 @@ import { useState } from "react"
 import { useDashboardQuery, runningRefreshMs, dashboardRefreshMs } from "@/lib/dashboard-query"
 import { useMutation } from "@tanstack/react-query"
 import { ExternalLink, CheckCircle2, Circle, CircleX, LoaderCircle, Play, RotateCw } from "lucide-react"
-import { apiQuery, postApi, isTemporaryFailure } from "@/lib/api"
+import { ApiError, apiQuery, postApi, isTemporaryFailure } from "@/lib/api"
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
 import { Card } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -39,6 +39,10 @@ export function State({ state }: { state: string }) {
       {state.replaceAll("_", " ")}
     </span>
   )
+}
+
+function waitingForAirflow(error: Error | null) {
+  return error instanceof ApiError && error.status === 424
 }
 
 export function Pipelines({ project }: { project: string }) {
@@ -122,8 +126,12 @@ function Runs({ path, canRun }: { path: string; canRun: boolean }) {
   const [selected, select] = useState("")
   const history = useDashboardQuery({
     ...apiQuery<History>(path + "?offset=" + offset),
-    refetchInterval: (query) =>
-      query.state.data?.runs.some((run) => active(run.state)) ? runningRefreshMs : dashboardRefreshMs,
+    retry: (failures, error) => failures < 12 && waitingForAirflow(error),
+    retryDelay: runningRefreshMs,
+    refetchInterval: (query) => {
+      if (waitingForAirflow(query.state.error)) return false
+      return query.state.data?.runs.some((run) => active(run.state)) ? runningRefreshMs : dashboardRefreshMs
+    },
   })
   const specific = useDashboardQuery({
     ...apiQuery<Run>(path + "/" + encodeURIComponent(requested ?? "")),
@@ -151,6 +159,8 @@ function Runs({ path, canRun }: { path: string; canRun: boolean }) {
   const recovered = uncertain && history.data?.runs.find((r) => r.id === "portal__" + launch.variables)
   const pendingCheck = uncertain && !recovered
   const data = history.data
+  if (history.isFetching && waitingForAirflow(history.failureReason))
+    return <p role="status" className="p-3 text-sm text-muted-foreground">Preparing pipeline… Checking again in 5 seconds.</p>
   if (!data || history.error) return <QueryFeedback query={history} />
   const run = requested
     ? (data.runs.find((item) => item.id === requested) ?? (specific.error ? undefined : specific.data))

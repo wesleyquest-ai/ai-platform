@@ -4,6 +4,7 @@ import asyncio
 from typing import Literal
 from uuid import UUID
 
+import httpx
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict
 
@@ -105,7 +106,22 @@ def router(ctx: Context):
     ):
         cfg, created = access(user, project, env=env)
         with airflow.session(cfg, dag) as client:
-            return client.history(created, offset)
+            # Only a catalogued DAG's history may lag behind a new release.
+            # Portal authorization, token exchange and run submission stay outside this handler.
+            try:
+                return client.history(created, offset)
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code != 403:
+                    raise
+                raise HTTPException(
+                    424, "Airflow denied access. Check the project's DAG permissions."
+                ) from exc
+            except HTTPException as exc:
+                if exc.status_code != 404:
+                    raise
+                raise HTTPException(
+                    424, "DAG not found in Airflow. Check DAG sync and import errors."
+                ) from exc
 
     @api.post(base + "-{env}" + "/{dag}/runs")
     @api.post(base + "/{dag}/runs")
