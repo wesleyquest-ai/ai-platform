@@ -1,3 +1,4 @@
+import { operationLabels } from "./labels"
 import { postApi } from "@/lib/api"
 import { runningRefreshMs } from "@/lib/dashboard-query"
 import { useEffect, useState } from "react"
@@ -48,16 +49,16 @@ function OperationContent({
   if (query.isError) return <ErrorState error={query.error} retry={() => void query.refetch()} />
   if (!query.data) return <LoadingState />
   const { op, events } = query.data
+  const {title,target} = operationLabels(op)
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 text-sm">
       <header className="space-y-3">
-        <div className="pr-9">
+        <div className="pr-20">
           <h2 className="text-lg font-semibold tracking-tight first-letter:uppercase">
-            {service ? op.action + " service · " + op.service : op.kind + " project"}
+            {title}
           </h2>
           <p className="break-all text-muted-foreground">
-            {op.project}
-            {service ? "-" + op.environment : ""}
+            {target}
           </p>
         </div>
         <div className="flex items-center justify-between">
@@ -78,6 +79,7 @@ function OperationContent({
         </TabsList>
         <TabsContent className="min-h-0 space-y-4 overflow-y-auto overscroll-contain py-4" value="overview">
           <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-1.5 border-b pb-4 text-sm">
+            {service && <><dt className="text-muted-foreground">Project</dt><dd>{op.project}</dd></>}
             <dt className="text-muted-foreground">Requested by</dt>
             <dd className="break-all">{op.username}</dd>
             <dt className="text-muted-foreground">Started</dt>

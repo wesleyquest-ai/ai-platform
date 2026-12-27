@@ -26,3 +26,11 @@ export function workspaceQuery(path: string) {
       transitioning(query.state.data) ? runningRefreshMs : dashboardRefreshMs,
   }
 }
+
+export function problemPod(w: Workspace) {
+  return w.pods?.find(p => p.phase === "Failed" || (p.reason && !["ContainerCreating", "PodInitializing", "Completed"].includes(p.reason)))
+}
+
+export function workspaceIssue(w: Workspace) {
+  return ["Failed", "Error", "DeleteFailed"].includes(w.state) || !!problemPod(w)
+}

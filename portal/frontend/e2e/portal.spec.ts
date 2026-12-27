@@ -17,7 +17,7 @@ async function mockPortal(page: Page) {
     "/me/projects": {},
     "/overview/usage": { status: "disabled" },
     "/deployments": [deployment],
-    "/service-operations": { items: [] },
+    "/activity": { items: [] },
     "/workspaces/mine": { enabled: true, projects: {} },
   }
   const status: Record<string, number> = {}
@@ -111,7 +111,10 @@ test("workspaces switch from five seconds to normal polling after startup", asyn
   responses["/projects/alpha/storage-usage"] = { used: { one: 2 ** 31 } }
   await page.goto("/workspaces")
   await expect(page.getByText("Starting", { exact: true })).toBeVisible()
-  await expect(page.getByText(/1 GiB home requested · 2 GiB used/)).toBeVisible()
+  await expect(page.getByRole("columnheader",{name:"Home requested"})).toBeVisible()
+  await expect(page.getByRole("cell",{name:"1 GiB",exact:true})).toBeVisible()
+  await expect(page.getByRole("columnheader",{name:"Home used"})).toBeVisible()
+  await expect(page.getByRole("row").filter({hasText:"Notebook"}).locator("td").nth(5)).toHaveText("2 GiB")
   item.state = "Running"
   await page.clock.fastForward(5_500)
   await expect(page.getByRole("button", { name: "Open IDE" })).toBeVisible()
@@ -128,12 +131,12 @@ test("mobile deployment detail closes without reopening on back", async ({ page 
   await expect(page.getByRole("link", { name: /Alpha project/ })).toBeVisible()
   await page.goto("/deployments")
   await page.getByRole("button", { name: "api", exact: true }).click()
-  await expect(page.getByRole("dialog")).toBeVisible()
+  await expect(page.getByRole("region",{name:"Deployment details"})).toBeVisible()
   await page.keyboard.press("Escape")
   await expect(page).toHaveURL(/\/deployments$/)
   await page.goBack()
   await expect(page).toHaveURL(/\/projects$/)
-  await expect(page.getByRole("dialog")).toHaveCount(0)
+  await expect(page.getByRole("region",{name:"Deployment details"})).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
 })
 
@@ -532,7 +535,9 @@ test("infrastructure separates resource and group colors and clears resolved war
     })),
   }
   responses["/infrastructure"] = cluster
+  responses["/infrastructure/storage"] = {capacity_bytes:1000,available_bytes:80}
   await page.goto("/infrastructure")
+  await expect(page.getByText(/Less than 10% of NFS/)).toBeVisible()
   const panel = page.getByRole("tabpanel")
   const pending = panel.locator("dl > div").filter({ hasText: "Pending pods" })
   const pressure = panel.getByRole("link", { name: /pressure needs attention/ })
@@ -557,8 +562,10 @@ test("infrastructure separates resource and group colors and clears resolved war
   }
   cluster.nodes[0].disk_pressure = false
   cluster.pending_pods = 0
+  responses["/infrastructure/storage"] = {capacity_bytes:1000,available_bytes:100}
   await refresh(page).click()
   await expect(pending.locator("dd")).toHaveText("0")
+  await expect(page.getByText(/Less than 10% of NFS/)).toHaveCount(0)
   await expect(pressure).toHaveCount(0)
   await expect(pending.locator("svg")).toHaveCount(0)
   await page.setViewportSize({ width: 360, height: 780 })
@@ -585,7 +592,7 @@ test("deployment triage opens production and requests previous logs for the affe
   await expect(row.getByText("Promote")).toHaveCount(0)
   await row.getByRole("button", { name: "Inspect" }).click()
   await expect(page).toHaveURL(/release=alpha-api-prod/)
-  const dialog = page.getByRole("dialog")
+  const dialog = page.getByRole("region",{name:"Deployment details"})
   const request = page.waitForRequest(req => req.url().includes("/pods/pod-b/logs?"))
   await dialog.getByRole("button", { name: "Previous logs" }).click()
   const params = new URL((await request).url()).searchParams
@@ -611,7 +618,7 @@ test("deployment filters distinguish hidden environments and preserve read-only 
   await expect(page.getByText("2 services · 2 deployments")).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
   await page.getByRole("button", {name:"api", exact:true}).click()
-  const dialog = page.getByRole("dialog")
+  const dialog = page.getByRole("region",{name:"Deployment details"})
   await expect(dialog.getByRole("tab", { name:"Overview" })).toBeVisible()
   await expect(dialog.getByRole("tab", { name:/Settings|Deploy|Logs/ })).toHaveCount(0)
   await dialog.getByRole("button", {name:"View events"}).click()
@@ -620,6 +627,297 @@ test("deployment filters distinguish hidden environments and preserve read-only 
   await expect(page).toHaveURL(/status=attention$/)
   await page.getByRole("button",{name:"Clear filters"}).click()
   await expect(page.getByText("2 services · 3 deployments")).toBeVisible()
-  await page.getByRole("button", {name:"Activity",exact:true}).click()
-  await expect(page.getByText("No service operations yet.")).toBeVisible()
+  await page.getByRole("link", {name:"Deployment activity"}).click()
+  await expect(page).toHaveURL(/activity.*resource=deployment/)
+  await expect(page.getByText("No matching operations.")).toBeVisible()
+})
+
+test("portal search opens an authorized service and hides admin destinations", async ({page}) => {
+  const { responses } = await mockPortal(page)
+  responses["/deployments"] = [{...deployment, history:[
+    {revision:"rev-two", deployed:"2026-01-02T10:00:00Z"},
+    {revision:"rev-one", deployed:"2026-01-01T10:00:00Z"},
+  ]}]
+  await page.goto("/projects")
+  await expect(page.getByRole("button", {name:"Search portal"})).toBeVisible()
+  await page.keyboard.press("Control+k")
+  const dialog = page.getByRole("dialog")
+  await expect(dialog.getByText("Infrastructure")).toHaveCount(0)
+  await dialog.getByRole("textbox").fill("api")
+  await expect(dialog.getByRole("link",{name:/api.*alpha/})).toBeVisible()
+  await page.keyboard.press("ArrowDown")
+  await page.keyboard.press("Enter")
+  await expect(page).toHaveURL(/deployments\?release=alpha-api-dev/)
+  const detail = page.getByRole("region",{name:"Deployment details"})
+  await detail.getByRole("button",{name:"Image & history"}).click()
+  await expect(detail.getByText("Latest · Revision changed")).toBeVisible()
+  await expect(detail.getByText("rev-one")).toBeVisible()
+})
+
+test("workspace filters, disk measurements and personal display preference", async ({page}) => {
+  const {responses,calls} = await mockPortal(page)
+  const item = {name:"studio", id:"w", state:"Running", home:10, cpu:1000, memory:2048, image:"ide"}
+  responses["/workspaces/mine"] = {enabled:true,projects:{alpha:{images:["ide"],items:[
+    item, {...item,name:"blocked", id:"b",state:"Starting",pods:[{reason:"Unschedulable",phase:"Pending"}]},
+  ]}}}
+  responses["/projects/alpha/storage-usage"] = {used:{w:0}}
+  await page.goto("/workspaces")
+  await expect(page.getByText("0 B")).toBeVisible()
+  await page.getByRole("button",{name:/Issues 1/}).click()
+  await expect(page.getByText("studio")).toHaveCount(0)
+  await expect(page.getByText("Troubleshoot")).toBeVisible()
+  await page.getByRole("button",{name:"Hide resources"}).click()
+  await page.reload()
+  await expect(page.getByRole("button",{name:"Show resources"})).toBeVisible()
+  await expect(page.getByText("Home used")).toHaveCount(0)
+  expect(calls["/projects/alpha/storage-usage"]).toBe(1)
+})
+
+test("project preset keeps the reviewed quota and allows customization", async ({page}) => {
+  const {responses} = await mockPortal(page)
+  responses["/auth/session"] = {...session,user:{...session.user,admin:true}}
+  responses["/admin/operations"] = {items:[]}
+  responses["/admin/projects"] = {enabled:true, projects:{}}
+  responses["/admin/resource-pool"] = {cpuMillis:0,memoryMiB:0}
+  responses["/admin/projects/quota-defaults"] = {cpuRequestMillis:100,cpuLimitMillis:100,
+    memoryRequestMiB:128,memoryLimitMiB:128, defaultStorageGi:10,defaultClaims:5}
+  const allocatable = {cpu_cores:8,memory_bytes:16*2**30}
+  responses["/infrastructure"] = {status:"live",nodes:[{name:"worker",ready:true,cordoned:false,allocatable,capacity:allocatable,requests:{cpu_cores:1,memory_bytes:0}}]}
+  await page.goto("/projects/new")
+  await page.getByLabel("Project ID",{exact:true}).fill("project-test")
+  await page.getByLabel("Display name").fill("Test")
+  await page.getByText(/Node capacity/).click()
+  await expect(page.getByText(/Most CPU left/)).toContainText("7 cores")
+  await page.getByRole("button",{name:/Medium/}).click()
+  await page.getByRole("button",{name:/Custom/}).click()
+  await expect(page.getByLabel("CPU requests (cores)",{exact:true})).toHaveValue("2")
+  await page.getByRole("button",{name:/Small/}).click()
+  await expect(page.getByLabel("CPU requests (cores)",{exact:true})).toHaveCount(0)
+  await page.getByRole("button",{name:"Review project"}).click()
+  await expect(page.getByText("CPU (cores)").locator("..")).toContainText("1 / 1")
+  await expect(page.getByRole("button",{name:"Create project"})).toBeEnabled()
+})
+
+test("only visible project groups request disk measurements", async ({page}) => {
+  const {responses,calls} = await mockPortal(page)
+  const projects = Object.fromEntries(Array.from({length:9},(_,i) => {
+    const id = "project-" + i
+    responses["/projects/"+id+"/storage-usage"] = {}
+    return [id,{images:["ide"],items:[{id:"one",name:"IDE "+i,home:5,cpu:500,memory:512,image:"ide",state:"Stopped"}]}]
+  }))
+  responses["/workspaces/mine"] = {enabled:true,projects}
+  await page.goto("/workspaces")
+  await expect(page.getByRole("button",{name:"Actions for IDE 7"})).toBeVisible()
+  expect(calls["/projects/project-8/storage-usage"]).toBeUndefined()
+  await page.getByRole("button",{name:"Next"}).click()
+  await expect(page.getByRole("button",{name:"Actions for IDE 8"})).toBeVisible()
+  await expect.poll(()=>calls["/projects/project-8/storage-usage"]).toBe(1)
+})
+
+test("activity distinguishes a running phase from a failure", async ({page}) => {
+  const {responses} = await mockPortal(page)
+  responses["/auth/session"] = {...session,user:{...session.user,admin:true}}
+  const op = {id:"1",project:"alpha",kind:"service",service:"api",status:"Running",phase:"Waiting for sync",
+    started_at:new Date().toISOString(),updated_at:new Date().toISOString(),username:"Member"}
+  responses["/activity"] = {counts:{total:2,running:1,succeeded:0,failed:1},items:[
+    op,{...op,id:"2",status:"Failed",failure:"Insufficient quota"},
+  ]}
+  await page.goto("/activity")
+  const list = page.getByRole("region",{name:"Operations"})
+  await expect(list.getByText("Waiting for sync")).toBeVisible()
+  await expect(list.getByText("Insufficient quota")).toBeVisible()
+  await page.getByRole("button",{name:/Failed 1/}).click()
+  await expect(page).toHaveURL(/status=Failed/)
+})
+
+test("filtered DEV still checks production before recommending promotion", async ({page})=>{
+  const {responses}=await mockPortal(page)
+  responses["/auth/session"]={...session,user:{...session.user,roles:{alpha:"owner"}}}
+  const dev = {...deployment,managed:true,production_configured:true}
+  const prod = {...dev,application:"alpha-api-prod",environment:"prod"}
+  responses["/deployments"]=[dev,prod]
+  await page.goto("/deployments?env=dev")
+  await expect(page.getByText("Same image")).toBeVisible()
+  await expect(page.getByRole("button",{name:"Promote"})).toHaveCount(0)
+  prod.health="Degraded"
+  await refresh(page).click()
+  await page.getByRole("button",{name:/Inspect/}).click()
+  await expect(page).toHaveURL(/release=alpha-api-prod/)
+  await expect(page.getByRole("region",{name:"Deployment details"})).toContainText("Production")
+  await page.keyboard.press("Escape")
+  await expect(page).toHaveURL(/env=dev$/)
+  await expect(page.getByRole("button",{name:"Promote"})).toHaveCount(0)
+})
+
+test("registration can cancel or confirm discarding an unsaved draft", async ({page})=>{
+  const {responses}=await mockPortal(page)
+  responses["/auth/session"]={...session,user:{...session.user,roles:{alpha:"owner"}}}
+  responses["/projects/alpha"]=alpha
+  responses["/projects/alpha/production"]={configured:false}
+  responses["/projects/alpha/services/dev/repositories"]={available:true,scope:"example.org/",items:[]}
+  await page.goto("/projects/alpha/deployments?create=service")
+  const name=page.getByPlaceholder("demo-api")
+  await name.fill("draft-service")
+  await page.keyboard.press("Escape")
+  const confirm=page.getByRole("alertdialog")
+  await confirm.getByRole("button",{name:"Cancel"}).click()
+  await expect(name).toHaveValue("draft-service")
+  await page.keyboard.press("Escape")
+  await confirm.getByRole("button",{name:"Discard changes"}).click()
+  await expect(name).toHaveCount(0)
+  await expect(page).toHaveURL(/alpha\/deployments$/)
+})
+
+test("workspace actions are isolated, sortable and directly searchable", async ({page})=>{
+  const {responses}=await mockPortal(page)
+  const one={id:"one",name:"analysis",state:"Stopped",cpu:2000,memory:4096,home:10,image:"python"}
+  responses["/workspaces/mine"]={enabled:true,projects:{alpha:{images:["python"],items:[
+    one,{...one,id:"two",cpu:1000,name:"notebook"},
+  ]}}}
+  responses["/projects/alpha/storage-usage"]={used:{one:123}}
+  responses["/me/projects"]={alpha:{favorite:true}}
+  let finish!:()=>void
+  const pending=new Promise<void>(resolve=>{finish=resolve})
+  await page.route("**/projects/alpha/workspaces/one/start",async route=>{
+    await pending
+    await route.fulfill({json:{}})
+  })
+  await page.goto("/workspaces")
+  const table=page.getByRole("table")
+  await table.getByRole("button",{name:"CPU"}).click()
+  await expect(table.getByRole("row").nth(1)).toContainText("notebook")
+  const first=table.getByRole("row").filter({hasText:"analysis"})
+  try {
+    await first.getByRole("button",{name:"Start"}).click()
+    await expect(first.getByRole("button",{name:"Start"})).toBeDisabled()
+    await expect(table.getByRole("row").nth(1).getByRole("button",{name:"Start"})).toBeEnabled()
+  } finally { finish() }
+  await page.keyboard.press("Control+k")
+  const search=page.getByRole("dialog")
+  await expect(search.getByText("Favorites & recent")).toBeVisible()
+  await expect(search.getByText("Register service")).toHaveCount(0)
+  await search.getByRole("textbox").fill("notebook")
+  await search.getByRole("link",{name:/notebook/}).click()
+  await expect(page.getByRole("region",{name:"Workspace details"})).toContainText("Runtime details")
+  await expect(page).toHaveURL(/workspace=two/)
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("region",{name:"Workspace details"})).toHaveCount(0)
+})
+
+test("workspace creation guards navigation and closes after a successful save", async ({page})=>{
+  const {responses} = await mockPortal(page)
+  responses["/projects/alpha"]=alpha
+  responses["/projects/alpha/workspaces"]=inventory
+  responses["/projects/alpha/workspaces/capacity"]={fits:true}
+  await page.goto("/projects/alpha/workspaces?create=workspace")
+  const field=page.getByPlaceholder("model-research")
+  await field.fill("training")
+  await page.getByRole("button",{name:"Cancel",exact:true}).click()
+  await page.getByRole("alertdialog").getByRole("button",{name:"Cancel"}).click()
+  await expect(field).toHaveValue("training")
+  await page.getByRole("button",{name:"Create workspace"}).click()
+  await expect(field).toHaveCount(0)
+  await expect(page.getByRole("alertdialog")).toHaveCount(0)
+  await expect(page).toHaveURL(/alpha\/workspaces$/)
+})
+
+test("activity preserves the chosen operation, tab and list width", async ({page}) => {
+  const {responses} = await mockPortal(page)
+  responses["/auth/session"] = {...session,user:{...session.user,admin:true}}
+  const now = new Date().toISOString()
+  const items = ["alpha","beta","gamma"].map((project,i) => ({
+    project,id:String(i+1),kind:"create",status:"Succeeded",phase:"done",started_at:now,updated_at:now,username:"Member",
+  }))
+  for (const item of items) {
+    responses["/admin/operations/"+item.id] = item
+    responses["/admin/operations/"+item.id+"/events"] = {items:[]}
+  }
+  responses["/activity"] = {items:items.slice(0,2)}
+  await page.goto("/activity")
+  await expect(page).toHaveURL(/operation=1/)
+  const separator = page.getByRole("separator",{name:"Resize Operation list"})
+  await expect(separator).toHaveAttribute("aria-valuenow","45")
+  const bounds = (await separator.boundingBox())!
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + 30)
+  await page.mouse.down()
+  await page.mouse.move(bounds.x - 45, bounds.y + 30, {steps:4})
+  await page.mouse.up()
+  await expect(separator).not.toHaveAttribute("aria-valuenow","45")
+  await separator.dblclick()
+  await expect(separator).toHaveAttribute("aria-valuenow","45")
+  await separator.press("ArrowRight")
+  await expect(separator).toHaveAttribute("aria-valuenow","47")
+  await page.reload()
+  await expect(separator).toHaveAttribute("aria-valuenow","47")
+  await page.getByRole("tab",{name:"Details"}).click()
+  await page.getByRole("button",{name:/create project.*alpha/i}).press("ArrowDown")
+  await expect(page).toHaveURL(/operation=2/)
+  await expect(page.getByRole("tab",{name:"Details"})).toHaveAttribute("aria-selected","true")
+  responses["/activity"] = {items:[items[2],...items.slice(0,2)]}
+  await refresh(page).click()
+  await expect(page.getByRole("button",{name:/create project.*gamma/i})).toBeVisible()
+  await expect(page.getByRole("button",{name:/create project.*beta/i})).toHaveAttribute("aria-pressed","true")
+  await page.getByLabel("Maximize details").click()
+  await expect(separator).toHaveCount(0)
+  await page.keyboard.press("Escape")
+  await expect(separator).toBeVisible()
+  await page.getByLabel("Close operation",{exact:true}).click()
+  await page.reload()
+  await expect(page.getByRole("button",{name:/create project.*gamma/i})).toBeVisible()
+  await expect(separator).toHaveCount(0)
+  await page.setViewportSize({width:360,height:780})
+  await page.goto("/activity")
+  const first = page.getByRole("button",{name:/create project.*gamma/i})
+  await first.click()
+  await expect(first).toBeHidden()
+  await page.getByLabel("Back to list").click()
+  await expect(first).toBeVisible()
+})
+
+test("infrastructure details follow the selected node and namespace", async ({page}) => {
+  const {responses} = await mockPortal(page)
+  responses["/auth/session"] = {...session,user:{...session.user,admin:true}}
+  const usage = {cpu_cores:1,memory_bytes:2**30}
+  const values = {usage,requests:usage,limits:usage}
+  responses["/infrastructure"] = {
+    status:"live", evaluated_at:new Date().toISOString(), metrics_available:true, usage,
+    nodes:["worker-a","worker-b"].map(name=>({name,ready:true,...values,capacity:usage,allocatable:usage,host_usage:usage})),
+    usage_groups:[{name:"projects",namespaces:[{namespace:"alpha-dev",...values}]}],
+  }
+  await page.goto("/infrastructure/nodes")
+  await page.getByRole("button",{name:/worker-a/}).click()
+  await page.getByRole("button",{name:"worker-b"}).click()
+  await expect(page.getByRole("region",{name:"Node details"})).toContainText("worker-b")
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("region",{name:"Node details"})).toBeHidden()
+  await page.goto("/infrastructure/namespaces")
+  await page.getByRole("button",{name:/alpha-dev/}).click()
+  await expect(page.getByRole("region",{name:"Namespace details"})).toContainText("alpha-dev")
+})
+
+test("members see consistent activity titles and targets without admin traces", async ({page})=>{
+  const {responses,calls} = await mockPortal(page)
+  const now = new Date().toISOString()
+  const base = {project:"alpha",username:"Member",started_at:now,updated_at:now,status:"Succeeded",phase:"done"}
+  const service = {...base,id:"2",kind:"service",service:"api",action:"deploy",environment:"prod"}
+  responses["/activity"] = {items:[
+    {...base,id:"1",kind:"workspace",action:"start",workspace:"training",workspace_id:"ws-1",own:true},
+    service,{...base,id:"3",kind:"create"},
+  ]}
+  responses["/service-operations/2"] = {op:service,events:[]}
+  await page.goto("/workspaces?project=alpha")
+  await page.getByRole("link",{name:"Workspace activity"}).click()
+  await expect(page).toHaveURL(/resource=workspace.*project=alpha/)
+  await page.getByRole("button",{name:"Clear filters"}).click()
+  const list = page.getByRole("region",{name:"Operations"})
+  const detail = page.getByRole("region",{name:"Operation details"})
+  for (const [title,target] of [["Start workspace","training"],["Deploy service","api · PROD"],["Create project","alpha"]]) {
+    const row = list.getByRole("button",{name:new RegExp(title)})
+    await expect(row.getByText(target,{exact:true})).toBeVisible()
+    await row.click()
+    await expect(detail.getByRole("heading",{name:title,exact:true})).toBeVisible()
+    await expect(detail.getByText(target,{exact:true})).toBeVisible()
+  }
+  expect(calls["/admin/operations/3"]).toBeUndefined()
+  expect(calls["/admin/operations"]).toBeUndefined()
 })

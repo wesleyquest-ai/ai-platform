@@ -1,3 +1,4 @@
+import { useDraftGuard } from "@/components/common/unsaved-changes"
 import { RuntimeFields, runtimeRows, payload, invalid, RuntimeReview } from "@/components/common/runtime-fields"
 import { postApi } from "@/lib/api"
 import { ServiceExposure, modeName } from "./service-exposure"
@@ -32,6 +33,7 @@ export function RegisterService(props:Props) {
 }
 
 function Registration({known,project,production,env,close}:Props & {close:()=>void}) {
+  const guard = useDraftGuard()
   const progress=useServiceProgress()
   const [,setParams]=useSearchParams()
   const [target,setTarget]=useState(env==="prod" && production?"prod":"dev")
@@ -65,10 +67,11 @@ function Registration({known,project,production,env,close}:Props & {close:()=>vo
       }, "Check the service details and repository URL.")
       return response.json() as Promise<{operation_id:string;revision:string;application:string}>
     },
-    onSuccess:(result)=>{setRows([]);progress(result)},
+    onSuccess:(result)=>{guard.finish();setRows([]);progress(result)},
   })
   return <Sheet open onOpenChange={open=>{if(!open && !save.isPending)close()}}>
     <SheetContent className="w-full gap-5 overflow-y-auto p-6 text-sm sm:max-w-xl [overflow-wrap:anywhere]" showCloseButton={!save.isPending}>
+      {guard.prompt}
       <SheetTitle>{save.data?"Service registered":review?"Review registration":"Register service"}</SheetTitle>
       <SheetDescription>{project} · {prod?"Production":"Development"}</SheetDescription>
       {save.data?<div className="space-y-4">
@@ -96,17 +99,17 @@ function Registration({known,project,production,env,close}:Props & {close:()=>vo
             {save.isPending?"Registering…":prod?"Register service":"Register and deploy"}
           </Button>
         </div>
-      </div>:<form className="space-y-4" onSubmit={e=>{e.preventDefault();setConfirmed(false);setReview(true)}}>
+      </div>:<form onChangeCapture={guard.edit} className="space-y-4" onSubmit={e=>{e.preventDefault();setConfirmed(false);setReview(true)}}>
         <div className="grid gap-3 sm:grid-cols-2">
           <label>Service name<Input required maxLength={Math.min(48,63-project.length-target.length-2)}
             pattern="[a-z]([a-z0-9\-]*[a-z0-9])?" placeholder="demo-api" value={name} onChange={e=>setName(e.target.value)}/></label>
           <label>Environment<Choice label="Environment" className="w-full" options={production?environments:environments.slice(0,1)} value={target}
-            onChange={v=>{setRows([]);setSelection({repo:"",browse:false});setTarget(v);setExposure("internal");setSettings({...settings,replicas:v==="prod"?"2":"1"});setImage({digest:""})}}/></label>
+            onChange={v=>{guard.edit();setRows([]);setSelection({repo:"",browse:false});setTarget(v);setExposure("internal");setSettings({...settings,replicas:v==="prod"?"2":"1"});setImage({digest:""})}}/></label>
         </div>
         <RepositoryPicker catalog={catalog} known={known} value={repository}
-          select={(repo,browse)=>{setSelection({repo,browse});setImage({digest:""})}}/>
+          select={(repo,browse)=>{guard.edit();setSelection({repo,browse});setImage({digest:""})}}/>
         {repository && <ImagePicker key={target+":"+repository+":"+selection.browse} project={project} env={target} repository={repository}
-          autoBrowse={catalog.exact || selection.browse} value={image} select={setImage}/>}
+          autoBrowse={catalog.exact || selection.browse} value={image} select={value=>{guard.edit();setImage(value)}}/>}
         <h3 className="font-semibold">Resources and replicas</h3>
         <div className="grid grid-cols-2 gap-3">
           {resources.map(([k,label,min,max])=><label key={k}>{label}
@@ -114,16 +117,19 @@ function Registration({known,project,production,env,close}:Props & {close:()=>vo
               onChange={e=>setSettings({...settings,[k]:String(toApi(k,e.target))})}/>
           </label>)}
         </div>
-        <ServiceExposure value={exposure} onChange={setExposure}/>
+        <ServiceExposure value={exposure} onChange={value=>{guard.edit();setExposure(value)}}/>
         {prod && <label className="block">HTTP readiness path<Input maxLength={128} required value={readiness} onChange={e=>setReadiness(e.target.value)}/></label>}
         <details className="space-y-3 rounded-lg border p-3" open={!!source || rows.length > 0}>
           <summary className="cursor-pointer font-medium">Git repository, variables &amp; secrets</summary>
         <label className="block">Git repository · optional<Input type="url" pattern="https://.+" value={source}
           onChange={e=>setSource(e.target.value)} placeholder="https://git.example.org/team/app"/></label>
-          <RuntimeFields rows={rows} change={setRows}/>
+          <RuntimeFields rows={rows} change={value=>{guard.edit();setRows(value)}}/>
         </details>
         <p className="text-xs text-muted-foreground">Requests equal limits. Use an image that runs as UID 10001 with a read-only root filesystem.</p>
-        <div className="sticky bottom-0 bg-background py-2"><Button type="submit" disabled={!repository || catalog.query.isPending || !!invalid(rows)||!/^sha256:[0-9a-f]{64}$/.test(image.digest) || app.length>63}>Review registration</Button></div>
+        <div className="sticky bottom-0 flex flex-wrap items-center gap-3 border-t bg-background py-3">
+          {!catalog.query.isPending && (!repository || !/^sha256:[0-9a-f]{64}$/.test(image.digest)) &&
+            <span role="status" className="text-xs text-muted-foreground">{repository ? "Choose an image version or enter its digest." : "Select an image repository."}</span>}
+          <Button type="submit" disabled={!repository || catalog.query.isPending || !!invalid(rows)||!/^sha256:[0-9a-f]{64}$/.test(image.digest) || app.length>63}>Review registration</Button></div>
       </form>}
     </SheetContent>
   </Sheet>

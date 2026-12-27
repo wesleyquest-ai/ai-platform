@@ -1,3 +1,4 @@
+import { canManageServices } from "@/config/navigation"
 import { QuotaMeter } from "@/components/common/resource-meter"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { Choice, environments } from "@/components/common/filters"
@@ -43,7 +44,7 @@ export function LiveProjectDetail({ data, updated }: {
   const prefs=usePreferences()
   const info=prefs.data?.[data.id]
   const admin = session.data?.user?.admin
-  const manager = admin || session.data?.user?.roles?.[data.id] === "owner"
+  const manager = canManageServices(user,data.id)
   if (!session.isPending && ((tab==="workspaces" && !canWork) || (tab === "members" && !manager) || (tab === "settings" && !admin)))
     return <Navigate replace to={base} />
   if (["development","production","storage","workloads"].includes(tab)) {
@@ -93,7 +94,7 @@ export function LiveProjectDetail({ data, updated }: {
           }:null}/>}
         {canWork && data.native_workspaces && <div className="col-span-full"><Workspaces project={data.id} compact/></div>}
         <div className="col-span-full"><RecentDeployments project={data.id}/></div>
-        {admin && <div className="col-span-full"><RecentOperations project={data.id}/></div>}
+        <div className="col-span-full"><RecentOperations project={data.id}/></div>
       </TabsContent>
       {canWork && <TabsContent value="workspaces"><Development data={data}/></TabsContent>}
       <TabsContent value="deployments" className="grid min-w-0 gap-4">

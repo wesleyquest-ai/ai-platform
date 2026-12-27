@@ -5,7 +5,10 @@ import { readApi } from "@/lib/api"
 export type Operation = {
   id: string
   project: string
-  kind: "create" | "update" | "delete" | "service"
+  kind: "create" | "update" | "delete" | "service" | "workspace"
+  own?: boolean
+  workspace?: string
+  workspace_id?: string | null
   service?: string
   environment?: string
   action?: string
@@ -44,6 +47,13 @@ export const operations = (params = "latest=true") =>
       query.state.data?.counts?.running || query.state.data?.items.some((o) => o.status === "Running")
         ? runningRefreshMs
         : dashboardRefreshMs,
+  })
+
+export const activityQuery = (params = "q=&page=1") =>
+  queryOptions({
+    queryKey: ["activity", params],
+    queryFn: ({ signal }) => readApi<Page>("/activity?" + params, signal),
+    refetchInterval: query => query.state.data?.counts?.running ? runningRefreshMs : dashboardRefreshMs,
   })
 
 export const timeline = (id: string, service = false) =>

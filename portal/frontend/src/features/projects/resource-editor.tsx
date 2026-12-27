@@ -41,9 +41,10 @@ export function ResourceEditor({ inputs, errors, preset, ceilings, change, advan
       {errors[key] && <p id={key + "-error"} className="mt-1 text-xs text-destructive">{errors[key]}</p>}
     </div>
   }
+  const manual = preset === "Custom" || advanced || Object.keys(errors).length > 0
   return <div className="col-span-full min-w-0 space-y-4">
     <fieldset className="min-w-0">
-      <legend className="mb-2 font-medium">Development preset</legend>
+      <legend className="mb-2 font-medium">Development resources</legend>
       <div className="grid grid-cols-2 gap-2 @2xl/main:grid-cols-4">
         {([...Object.keys(presets), "Custom"] as Preset[]).map(name => {
           const q = name === "Custom" ? null : presets[name]
@@ -60,31 +61,33 @@ export function ResourceEditor({ inputs, errors, preset, ceilings, change, advan
         })}
       </div>
     </fieldset>
-    <div className="grid gap-3 @xl/main:grid-cols-3">
-      {(["cpuRequestMillis","memoryRequestMiB","pods"] as const).map(key =>
-        <div key={key} className="min-w-0 space-y-2">
-          <div className="font-medium">{fields[key].label}</div>
-          {stepper(key)}
-        </div>)}
-    </div>
-    <div className="rounded-lg border p-3">
-      <div className="flex flex-wrap items-center gap-1">
-        <label className="flex items-center gap-2 font-medium">
-          <input type="checkbox" checked={advanced} onChange={e => toggle(e.target.checked)} />
-          Set separate limits
-        </label>
-        <MetricHelp label="About requests and limits">Requests count against the project budget. Limits cap the sum of workload limits. Quotas do not reserve node capacity or set individual container defaults.</MetricHelp>
-      </div>
-      <p className="text-xs text-muted-foreground">{advanced
-        ? "Higher limits allow workloads to use spare capacity. Only requests count against the budget."
-        : "CPU and memory limits match requests."}</p>
-      {advanced && <div className="mt-3 grid gap-3 @xl/main:grid-cols-2">
-        {(["cpuLimitMillis","memoryLimitMiB"] as const).map(key =>
-          <div key={key} className="space-y-2">
+    {manual && <>
+      <div className="grid gap-3 @xl/main:grid-cols-3">
+        {(["cpuRequestMillis","memoryRequestMiB","pods"] as const).map(key =>
+          <div key={key} className="min-w-0 space-y-2">
             <div className="font-medium">{fields[key].label}</div>
             {stepper(key)}
           </div>)}
-      </div>}
-    </div>
+      </div>
+      <div className="rounded-lg border p-3">
+        <div className="flex flex-wrap items-center gap-1">
+          <label className="flex items-center gap-2 font-medium">
+            <input type="checkbox" checked={advanced} onChange={e => toggle(e.target.checked)} />
+            Set separate limits
+          </label>
+          <MetricHelp label="About requests and limits">Requests count against the project budget. Limits cap the sum of workload limits. Quotas do not reserve node capacity or set individual container defaults.</MetricHelp>
+        </div>
+        <p className="text-xs text-muted-foreground">{advanced
+          ? "Higher limits allow workloads to use spare capacity. Only requests count against the budget."
+          : "CPU and memory limits match requests."}</p>
+        {advanced && <div className="mt-3 grid gap-3 @xl/main:grid-cols-2">
+          {(["cpuLimitMillis","memoryLimitMiB"] as const).map(key =>
+            <div key={key} className="space-y-2">
+              <div className="font-medium">{fields[key].label}</div>
+              {stepper(key)}
+            </div>)}
+        </div>}
+      </div>
+    </>}
   </div>
 }

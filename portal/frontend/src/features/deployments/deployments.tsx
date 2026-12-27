@@ -1,3 +1,5 @@
+import { canManageServices } from "@/config/navigation"
+import { filterParams } from "@/lib/filter-params"
 import { useQuery } from "@tanstack/react-query"
 import { ProjectAction } from "@/components/common/project-action"
 import { sessionQuery } from "../auth/api"
@@ -9,19 +11,22 @@ import { Choice, choices, environments, SearchField, ClearFilters } from "@/comp
 import { ServiceTable } from "./service-table"
 import { ServiceOperations } from "./service-operations"
 import { useLocation, useNavigate, useSearchParams } from "react-router"
-import { attention, deploymentQuery, refreshInterval } from "./api"
+import { type Release, releaseState, deploymentQuery, refreshInterval } from "./api"
 import { PageHeading } from "@/components/common/page-heading"
 import { Refresh } from "@/components/common/refresh"
 import { StatusFilters } from "@/components/common/status-filters"
 import { RegisterService } from "./register-service"
-import { DeploymentSheet } from "./deployment-sheet"
+import { DeploymentDetail } from "./deployment-detail"
+import { SplitView, SummaryItem } from "@/components/common/split-view"
+import { EnvironmentBadge } from "@/components/common/environment-badge"
+import { imageVersion, ReleaseStatus } from "./release-status"
 
 function RegisterInProject({ selected }: { selected?: string }) {
   const user = useQuery(sessionQuery).data?.user
   const allowed = !!user && (user.admin || Object.values(user.roles).includes("owner"))
   const query = useDashboardQuery({ ...projectsQuery, enabled: allowed, refetchInterval: false })
   if (!allowed || !query.data || query.data.demo) return null
-  const projects = query.data.items.filter(p => (!selected || selected === p.id) && (user.admin || user.roles[p.id] === "owner"))
+  const projects = query.data.items.filter(p => (!selected || selected === p.id) && canManageServices(user,p.id))
   return <ProjectAction projects={projects} action="service" />
 }
 
@@ -35,13 +40,10 @@ export function Deployments({project,canRegister,production}: {project?: string;
       void navigate(-1)
       return
     }
-    const next = new URLSearchParams(params)
-    if (value) next.set(key, value)
-    else next.delete(key)
-    if (key !== "release") next.delete("release")
+    const next = filterParams(params, key, value, key === "release" ? [] : ["release"])
     setParams(next, {
-      replace: key === "q" || (key === "release" && !value),
-      state: key === "release" && value ? { openedRelease: true } : null,
+      replace: key === "q" || (key === "release" && (!value || params.has("release"))),
+      state: key === "release" && value && (!params.has("release") || location.state?.openedRelease) ? { openedRelease: true } : null,
     })
   }
   const env = params.get("env")
@@ -56,12 +58,12 @@ export function Deployments({project,canRegister,production}: {project?: string;
   const activity = <ServiceOperations key={selected} project={selected ?? undefined} />
   const groups = [
     {label:"All deployments", value:"", count:scoped.length},
-    {label:"Needs attention", value:"attention", count:scoped.filter(attention).length, icon:<CircleAlert className="size-4 text-destructive" />},
-    {label:"Progressing", value:"Progressing", count:scoped.filter(r => !attention(r) && r.health==="Progressing").length, icon:<LoaderCircle className="size-4 text-processing" />},
-    {label:"Healthy", value:"Healthy", count:scoped.filter(r => !attention(r) && r.health==="Healthy").length, icon:<span className="size-2 rounded-full bg-success" />},
+    {label:"Needs attention", value:"attention", count:scoped.filter(r => releaseState(r)==="attention").length, icon:<CircleAlert className="size-4 text-destructive" />},
+    {label:"Progressing", value:"Progressing", count:scoped.filter(r => releaseState(r)==="Progressing").length, icon:<LoaderCircle className="size-4 text-processing" />},
+    {label:"Healthy", value:"Healthy", count:scoped.filter(r => releaseState(r)==="Healthy").length, icon:<span className="size-2 rounded-full bg-success" />},
   ]
-  const visible = scoped.filter(r => !filter || (filter==="attention" ? attention(r) : !attention(r) && r.health===filter))
-  const detail = scoped.find(r => r.application === params.get("release"))
+  const visible = scoped.filter(r => !filter || releaseState(r)===filter)
+  const detail = query.data?.find(r => r.application === params.get("release"))
   return <>
     {!project && <PageHeading title="Deployments" demo={false}
       action={<><Refresh updated={query.dataUpdatedAt} />{activity}<RegisterInProject selected={selected ?? undefined} /></>} />}
@@ -86,9 +88,26 @@ export function Deployments({project,canRegister,production}: {project?: string;
             return next
           })}/>}
         </div>
-        {!visible.length ? <EmptyState message={filtering ? "No deployments match these filters." : "No service deployments registered yet."} /> :
-          <ServiceTable rows={visible} all={query.data} environment={environment} project={project} select={r=>update("release",r.application)}/>}
-        {detail && <DeploymentSheet key={detail.application} release={detail} close={()=>update("release","")}/>}
+        <SplitView name="Deployment" initial={35} selected={detail?.application} close={()=>update("release","")}
+          detail={detail && <DeploymentDetail key={detail.application} release={detail}/>}
+          summary={detail && <DeploymentList rows={visible} selected={detail} select={id=>update("release",id)}/>}>
+          {!visible.length ? <EmptyState message={filtering ? "No deployments match these filters." : "No service deployments registered yet."} /> :
+            <ServiceTable rows={visible} all={query.data} environment={environment} project={project} select={r=>update("release",r.application)}/>}
+        </SplitView>
       </div>}
   </>
+}
+
+function DeploymentList({rows,selected,select}: {rows:Release[];selected:Release;select:(id:string)=>void}) {
+  const outside = !rows.some(row=>row.application===selected.application)
+  return <>{(outside ? [selected,...rows] : rows).map(row=>
+    <SummaryItem key={row.application} selected={row.application===selected.application}
+      label={[row.project,row.service,row.environment,row.health].join(" ")} choose={()=>select(row.application)}>
+      <span className="flex items-start justify-between gap-2"><strong>{row.service}</strong>
+        <EnvironmentBadge environment={row.environment}/></span>
+      <span className="block text-xs text-muted-foreground">{row.project} · {row.images[0] ? imageVersion(row.images[0]) : "Pending image"}</span>
+      <ReleaseStatus row={row}/>
+      {outside && row===selected && <span className="block text-xs text-muted-foreground">Outside current filters</span>}
+    </SummaryItem>
+  )}</>
 }

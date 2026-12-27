@@ -1,15 +1,14 @@
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
 import { useDashboardQuery } from "@/lib/dashboard-query"
-import { Link, useSearchParams } from "react-router"
-import { OperationSheet } from "@/components/operations/operation-sheet"
-import { operations } from "@/components/operations/api"
+import { Link } from "react-router"
+import { operationLabels } from "@/components/operations/labels"
+import { activityQuery } from "@/components/operations/api"
 import { StatusBadge } from "@/components/common/status-badge"
 import { Card, CardTitle } from "@/components/ui/card"
 
 export function RecentOperations({ project }: { project?: string }) {
-  const [url] = useSearchParams()
-  const params = project ? "project=" + encodeURIComponent(project) : "page=1"
-  const query = useDashboardQuery(operations(params))
+  const params = project ? "project=" + encodeURIComponent(project) : "q=&page=1"
+  const query = useDashboardQuery(activityQuery(params))
   const items = query.data?.items.slice(0, 5)
   return (
     <Card className="min-w-0 gap-3 p-5 shadow-none">
@@ -20,16 +19,17 @@ export function RecentOperations({ project }: { project?: string }) {
         </Link>
       </div>
       <QueryFeedback query={query} />
-      {items?.length === 0 && <EmptyState message="No project changes recorded." />}
+      {items?.length === 0 && <EmptyState message="No activity recorded." />}
       <div className="divide-y">
         {items?.map((o) => (
           <Link
             key={o.id}
-            to={"?" + new URLSearchParams({ ...Object.fromEntries(url), operation: o.id })}
+            to={"/activity?" + params + "&operation=" + encodeURIComponent(o.id)}
             className="flex items-center justify-between gap-2 py-3 text-sm hover:underline"
           >
             <div className="min-w-0 break-all">
-              <span className="capitalize">{o.kind}</span> {o.project}
+              <strong>{operationLabels(o).title}</strong> · {operationLabels(o).target}
+              {!project && (o.workspace || o.service) && " · " + o.project}
               <div className="text-xs text-muted-foreground">
                 {o.username} · {new Date(o.started_at).toLocaleString()}
               </div>
@@ -38,7 +38,6 @@ export function RecentOperations({ project }: { project?: string }) {
           </Link>
         ))}
       </div>
-      <OperationSheet />
     </Card>
   )
 }

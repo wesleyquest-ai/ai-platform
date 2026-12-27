@@ -1,3 +1,5 @@
+import { dashboardRefreshMs, validationRefreshMs } from "@/lib/dashboard-query"
+import { cpuLabel, memoryLabel } from "@/lib/format-compute"
 import { resourceColor } from "@/components/common/resource-meter"
 import { useEffect, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
@@ -33,7 +35,7 @@ function Placement({ project, cpu, memory, gpu }: { project: string; cpu: number
   const query = useQuery({
     ...apiQuery<{ fits: boolean | null }>(debouncedPath),
     enabled: valid && debouncedPath === path,
-    refetchInterval: 30_000,
+    refetchInterval: dashboardRefreshMs,
   })
   if (!valid) return null
   if (debouncedPath !== path || query.isPending) return <p>Checking node capacity…</p>
@@ -48,13 +50,13 @@ function Placement({ project, cpu, memory, gpu }: { project: string; cpu: number
   </div>
 }
 
-export function WorkspaceForm({ project, images, busy, submit }: {
-  project: string; images: string[]; busy: boolean; submit: (data: object) => void
+export function WorkspaceForm({ project, images, busy, submit, edit }: {
+  project: string; images: string[]; busy: boolean; edit: () => void; submit: (data: object) => void
 }) {
   const [image, setImage] = useState(images[0] ?? "")
   const [draft, setDraft] = useState({ cpu: 500, memory: 1024, gpu: 0, home: 10 })
   const [custom, setCustom] = useState(false)
-  const query = useQuery({ ...projectQuery(project), refetchInterval: 15_000 })
+  const query = useQuery({ ...projectQuery(project), refetchInterval: validationRefreshMs })
   const entries = !query.isError && query.data && !query.data.demo
     ? query.data.quotas.find(q => q.name === "project-capacity")?.entries : undefined
 
@@ -106,7 +108,7 @@ export function WorkspaceForm({ project, images, busy, submit }: {
         onChange={e => setDraft({ ...draft, [key]: toApi(key, e.target) })} />
     </label>
   }
-  return <form className="@container/form grid min-w-0 gap-5 rounded-xl border bg-muted/20 p-4 text-sm"
+  return <form onChangeCapture={edit} className="@container/form grid min-w-0 gap-5 rounded-xl border bg-muted/20 p-4 text-sm"
     onSubmit={event => {
       event.preventDefault()
       const name = new FormData(event.currentTarget).get("name")
@@ -124,7 +126,7 @@ export function WorkspaceForm({ project, images, busy, submit }: {
       </label>
       <div className="min-w-0 space-y-1">
         <span>Development environment</span>
-        <Choice searchable label="Image" className="w-full" value={image} options={choices(images)} onChange={setImage} />
+        <Choice searchable label="Image" className="w-full" value={image} options={choices(images)} onChange={value=>{edit();setImage(value)}} />
         {!images.includes(image) && <p role="alert">Choose an available image.</p>}
       </div>
     </div>
@@ -135,9 +137,9 @@ export function WorkspaceForm({ project, images, busy, submit }: {
           const reason = computeIssues(c, m)[0]
           return <button type="button" key={label} disabled={!!reason} aria-pressed={!reason && !custom && selected === label}
             className="focus-ring rounded-lg border bg-card p-3 text-left hover:bg-accent disabled:cursor-not-allowed disabled:bg-muted aria-pressed:border-primary aria-pressed:ring-1 aria-pressed:ring-primary"
-            onClick={() => { setCustom(false); setDraft({ ...draft, cpu: c, memory: m }) }}>
+            onClick={() => { edit(); setCustom(false); setDraft({ ...draft, cpu: c, memory: m }) }}>
             <strong className="block font-semibold">{label}</strong>
-            <span className="text-xs text-muted-foreground">{c / 1000} cores · {m / 1024} GiB</span>
+            <span className="text-xs text-muted-foreground">{cpuLabel(c / 1000)} · {memoryLabel(m * 2 ** 20)}</span>
             {reason && <span className="mt-1 block text-xs text-destructive">{reason}</span>}
           </button>
         })}
@@ -148,7 +150,7 @@ export function WorkspaceForm({ project, images, busy, submit }: {
         </button>
       </div>
       {custom && <div className="grid grid-cols-2 gap-3">{field(fields[0])}{field(fields[1])}</div>}
-      <p className="text-xs text-muted-foreground">Remaining project requests · {cpu == null ? "—" : cpu / 1000} cores · {memory == null ? "—" : memory / 2 ** 30} GiB</p>
+      <p className="text-xs text-muted-foreground">Remaining project requests · {cpu == null ? "—" : cpuLabel(cpu / 1000)} · {memory == null ? "—" : memoryLabel(memory)}</p>
     </fieldset>
     <div className="grid gap-4 @lg/form:grid-cols-2">
       <div>{field(fields[3])}<p className="mt-1 text-xs text-muted-foreground">{storage != null && quotaLabel("storage", storage) + " available. "}Private storage stays allocated while stopped.</p></div>
@@ -168,6 +170,7 @@ export function WorkspaceForm({ project, images, busy, submit }: {
     </div>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <span className="text-xs text-muted-foreground">Private home · /project shared · /shared read-only</span>
+      {!images.includes(image) && <span role="alert">Select an available image.</span>}
       <Button disabled={disabled}>{busy ? "Creating…" : "Create workspace"}</Button>
     </div>
   </form>

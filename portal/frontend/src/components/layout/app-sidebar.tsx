@@ -1,10 +1,10 @@
 import { useDashboardQuery } from "@/lib/dashboard-query"
-import { operations } from "@/components/operations/api"
+import { activityQuery } from "@/components/operations/api"
 import { useQuery } from "@tanstack/react-query"
 import { sessionQuery } from "@/features/auth/api"
 import { Layers3 } from "lucide-react"
 import { NavLink } from "react-router"
-import { navigation, hasWorkspaceRole } from "@/config/navigation"
+import { visibleNavigation } from "@/config/navigation"
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent,
   SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarRail, useSidebar,
@@ -17,8 +17,7 @@ const revision = import.meta.env.VITE_COMMIT_SHA ?? ""
 // The collapsible navigation follows sidebar-07.
 export function AppSidebar() {
   const user = useQuery(sessionQuery).data?.user
-  const admin = user?.admin
-  const running=useDashboardQuery({...operations(),enabled:!!admin}).data?.items.filter(o=>o.status==="Running").length
+  const running = useDashboardQuery({...activityQuery(),enabled:!!user}).data?.counts?.running
   const { isMobile, setOpenMobile } = useSidebar()
   function closeMobileMenu() {
     if (isMobile) setOpenMobile(false)
@@ -45,7 +44,7 @@ export function AppSidebar() {
           <SidebarGroupContent>
             <nav aria-label="Primary navigation">
               <SidebarMenu className="gap-1">
-                {navigation.filter(item => (!item.adminOnly || admin) && (item.href !== "/workspaces" || hasWorkspaceRole(user))).map(({ label, href, icon: Icon, group }) => (
+                {visibleNavigation(user).map(({ label, href, icon: Icon, group }) => (
                   <SidebarMenuItem key={href} className={href==="/infrastructure"?"mt-3 border-t border-sidebar-border pt-3":undefined}>
                     {group && <div className="px-2 pt-3 pb-1 text-xs font-medium uppercase tracking-wider text-sidebar-foreground/70 group-data-[collapsible=icon]:hidden">{group}</div>}
                     <SidebarMenuButton asChild tooltip={label}

@@ -46,7 +46,7 @@ export function Members({ id, admin }: { id: string; admin: boolean }) {
   })
   return <Card className="gap-4 p-5 shadow-none">
     {review && <ConfirmAction title={review.action==="remove"?"Remove member":"Change role"}
-      destructive={review.action==="remove"} cancel={()=>setReview(undefined)} confirm={()=>edit.mutate(review)}
+      destructive={review.action==="remove"} cancel={()=>setReview(undefined)} confirm={()=>{setReview(undefined);edit.mutate(review)}}
       description={review.action==="remove"?`Remove ${review.username} from ${id}?`:`Change ${review.username} from ${review.previous} to ${review.role} in ${id}?`}/>}
     <CardTitle>Project members</CardTitle>
     <CardDescription>Viewers can inspect the project. Developers also get the workspace link.

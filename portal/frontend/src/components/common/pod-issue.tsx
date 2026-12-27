@@ -8,15 +8,19 @@ const messages: Record<string, string> = {
   ContainerCreating: "Preparing the container and connecting storage.",
 }
 
-export function PodIssue({ reason, causes = [] }: { reason?: string | null; causes?: string[] }) {
-  if (!reason) return null
+export function podSummary(reason: string, causes: string[] = []) {
   const resources = ["cpu", "memory", "gpu"].filter(key => causes.includes(key))
     .map(key => key === "memory" ? key : key.toUpperCase())
-  const help = causes.includes("storage")
+  return causes.includes("storage")
     ? "Waiting for storage. Check the volume claim in Resources."
     : resources.length
       ? `The scheduler reported insufficient ${resources.join(" or ")}. Free resources or try a smaller configuration.`
       : messages[reason]
+}
+
+export function PodIssue({ reason, causes }: { reason?: string | null; causes?: string[] }) {
+  if (!reason) return null
+  const help = podSummary(reason, causes)
   if (!help) return <p className="text-xs text-muted-foreground">{reason}</p>
   return <div className="space-y-1 text-xs">
     <p>{help}</p>

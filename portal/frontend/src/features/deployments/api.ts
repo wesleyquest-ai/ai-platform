@@ -11,7 +11,6 @@ export type Release = {
 }
 
 export const deploymentKey = ["deployments"] as const
-export const serviceOperationsKey = ["service-operations"] as const
 
 export function deploymentDetailsQuery<T extends Release>(params: URLSearchParams) {
   return apiQuery<T[]>("/deployments?" + params, [...deploymentKey, "details", params.toString()])
@@ -29,4 +28,8 @@ export const attention = (r: Release) => r.sync !== "Synced" || failed(r) ||
 export function refreshInterval(query: { state: { data?: Release[] } }) {
   return query.state.data?.some(r => r.operation === "Running" || r.health === "Progressing")
     ? runningRefreshMs : dashboardRefreshMs
+}
+
+export function releaseState(row: Release) {
+  return attention(row) ? "attention" : row.health
 }

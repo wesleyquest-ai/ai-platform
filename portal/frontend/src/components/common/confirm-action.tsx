@@ -1,3 +1,4 @@
+import { useRef } from "react"
 import { AlertDialog } from "radix-ui"
 import { Button } from "@/components/ui/button"
 
@@ -14,11 +15,12 @@ export function ConfirmAction({
   confirm: () => void
   destructive?: boolean
 }) {
+  const accepted = useRef(false)
   return (
     <AlertDialog.Root
       open
       onOpenChange={(open) => {
-        if (!open) cancel()
+        if (!open && !accepted.current) cancel()
       }}
     >
       <AlertDialog.Portal>
@@ -33,7 +35,7 @@ export function ConfirmAction({
               <Button variant="outline">Cancel</Button>
             </AlertDialog.Cancel>
             <AlertDialog.Action asChild>
-              <Button variant={destructive ? "destructive" : "default"} onClick={confirm}>
+              <Button variant={destructive ? "destructive" : "default"} onClick={() => { accepted.current = true; confirm() }}>
                 {title}
               </Button>
             </AlertDialog.Action>

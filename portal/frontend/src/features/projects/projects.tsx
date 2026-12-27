@@ -1,3 +1,4 @@
+import { operationLabels } from "@/components/operations/labels"
 import { QuotaMeter } from "@/components/common/resource-meter"
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
 import { useDashboardQuery } from "@/lib/dashboard-query"
@@ -153,10 +154,10 @@ function RecentOperations() {
   const items=query.data?.items.filter(op=>op.status!=="Succeeded") ?? []
   if (!items.length) return <QueryFeedback query={query} />
   return <section className="rounded-xl border bg-card p-4 text-sm">
-    <div className="mb-2 flex justify-between"><strong>Project operations</strong><Link className="text-primary underline" to="/activity">View activity</Link></div>
+    <div className="mb-2 flex justify-between"><strong>Project operations</strong><Link className="text-primary underline" to="/activity?resource=project">View activity</Link></div>
     <QueryFeedback query={query} />
     {items.map(op=><Link className="flex flex-wrap items-center gap-3 py-2 hover:underline" key={op.id} to={"?"+new URLSearchParams({...Object.fromEntries(params),operation:op.id})}>
-      <StatusBadge status={op.status}/><span className="capitalize">{op.kind}</span>{op.project}
+      <StatusBadge status={op.status}/><span>{operationLabels(op).title}</span>{op.project}
     </Link>)}
   </section>
 }

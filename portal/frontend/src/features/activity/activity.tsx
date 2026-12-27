@@ -1,23 +1,28 @@
+import { StatusFilters } from "@/components/common/status-filters"
+import { filterParams } from "@/lib/filter-params"
 import { EmptyState, LoadingState, QueryFeedback } from "@/components/common/feedback"
 import { useDashboardQuery } from "@/lib/dashboard-query"
-import { Choice, SearchField, ClearFilters } from "@/components/common/filters"
+import { choices, Choice, SearchField, ClearFilters } from "@/components/common/filters"
 import { useQuery } from "@tanstack/react-query"
 import { Navigate, useSearchParams } from "react-router"
 import { X } from "lucide-react"
+import { projectsQuery } from "../projects/api"
 import { sessionQuery } from "../auth/api"
 import { PageHeading } from "@/components/common/page-heading"
 import { Refresh } from "@/components/common/refresh"
 import { StatusBadge } from "@/components/common/status-badge"
 import { Button } from "@/components/ui/button"
-import { operations, elapsed } from "@/components/operations/api"
-import { OperationSheet } from "@/components/operations/operation-sheet"
-import { OperationPanel } from "@/components/operations/operation-panel"
+import { activityQuery, elapsed } from "@/components/operations/api"
+import { SplitView } from "@/components/common/split-view"
+import { useEffect } from "react"
+import { ActivityDetail } from "./activity-detail"
+import { operationLabels } from "@/components/operations/labels"
 import { useMediaQuery } from "@/hooks/use-mobile"
 
 export function Activity() {
   const session = useQuery(sessionQuery)
   if (session.isPending) return <LoadingState />
-  return session.data?.user?.admin ? <History /> : <Navigate replace to="/" />
+  return session.data?.user ? <History admin={session.data.user.admin} /> : <Navigate replace to="/" />
 }
 
 const statuses = [
@@ -28,32 +33,46 @@ const statuses = [
 ] as const
 const columns =
   "grid grid-cols-[minmax(0,1fr)_7rem] @sm/list:grid-cols-[minmax(0,1fr)_7rem_5rem] @3xl/list:grid-cols-[minmax(0,1.3fr)_7rem_minmax(0,1fr)_10rem_5rem] items-center gap-2 px-4"
-function History() {
+function History({admin}:{admin:boolean}) {
+  const projects = useDashboardQuery(projectsQuery)
   const [url, setParams] = useSearchParams()
   const id = url.get("operation")
   const inline = useMediaQuery("(min-width: 1100px)")
   const page = Math.min(100000, Math.max(1, Math.floor(Number(url.get("page"))) || 1))
   const q = (url.get("q") ?? "").slice(0, 100)
   const status = statuses.find(([s]) => s === url.get("status"))?.[0] ?? "All"
-  const kind = url.get("kind") ?? ""
+  const resource = url.get("resource") ?? ""
+  const service = resource==="deployment" ? url.get("service") : null
+  const environment = url.get("environment")
   const hours = url.get("hours") ?? ""
   const project = url.get("project")
   const params = new URLSearchParams({ q, page: String(page) })
   if (status !== "All") params.set("status", status)
   if (project) params.set("project", project)
-  if (kind) params.set("kind", kind)
+  if (resource) params.set("resource", resource)
+  if (service) {
+    params.set("service",service)
+    if (environment) params.set("environment",environment)
+  }
   if (hours) params.set("hours", hours)
-  const query = useDashboardQuery(operations(params.toString()))
+  const query = useDashboardQuery(activityQuery(params.toString()))
   function change(key: string, value: string) {
-    const next = new URLSearchParams(url)
-    if (value) next.set(key, value)
-    else next.delete(key)
-    if (key !== "operation") {
-      next.delete("operation")
-      if (key !== "page") next.delete("page")
+    const reset = key === "operation" ? [] : key === "page" ? ["operation"] : ["operation","page"]
+    if (["project","resource","service"].includes(key)) reset.push("service","environment")
+    const next = filterParams(url, key, value, reset)
+    if (key === "operation") {
+      if (value) next.delete("view")
+      else next.set("view","list")
     }
     setParams(next, { replace: key !== "operation" || !!id })
   }
+  const first = query.data?.items[0]?.id
+  useEffect(() => {
+    if (!inline || id || !first || url.get("view") === "list") return
+    const next = new URLSearchParams(url)
+    next.set("operation",first)
+    setParams(next,{replace:true})
+  },[first,id,inline,url,setParams])
   const counts = query.data?.counts
   return (
     <>
@@ -64,45 +83,25 @@ function History() {
           <Refresh updated={query.dataUpdatedAt} />
         }
       />
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by status">
-        {statuses.map(([s, key]) => (
-          <Button
-            key={s}
-            variant={status === s ? "default" : "outline"}
-            aria-pressed={status === s}
-            onClick={() => change("status", s === "All" ? "" : s)}
-          >
-            {s}
-            <span className="rounded-md bg-current/10 px-1.5 text-xs tabular-nums">
-              {counts?.[key] ?? "–"}
-            </span>
-          </Button>
-        ))}
-      </div>
+      <StatusFilters value={status} options={statuses.map(([value,key]) => ({value,label:value,count:counts?.[key]}))}
+        onChange={value => change("status", value === "All" ? "" : value)} />
       <div className="flex flex-wrap gap-2">
-        <SearchField label="Search project, requester or action" value={q} maxLength={100} onChange={v=>change("q",v)}/>
-        <Choice label="Operation type" value={kind} onChange={v=>change("kind",v)}
-          options={[["","All types"],["create","Create"],["update","Update"],["delete","Delete"]]}/>
+        <SearchField label="Search activities" value={q} maxLength={100} onChange={v=>change("q",v)}/>
+        <Choice label="Resource" value={resource} onChange={v=>change("resource",v)}
+          options={[["","All resources"],["project","Projects"],["workspace","Workspaces"],["deployment","Deployments"]]}/>
+        <Choice searchable label="Project" value={project ?? ""} onChange={v=>change("project",v)}
+          options={[["","All projects"],...choices([...new Set([...(projects.data?.items.map(p=>p.id) ?? []),...(project?[project]:[])])].sort())]}/>
         <Choice label="Start time" value={hours} onChange={v=>change("hours",v)}
           options={[["","All time"],["24","Last 24 hours"],["168","Last 7 days"],["720","Last 30 days"]]}/>
-        {(kind || hours || q || project || status!=="All") && <ClearFilters clear={()=>setParams({})}/>}
-        {project && (
-          <Button variant="secondary" onClick={() => change("project", "")}>
-            {project}
-            <X />
-          </Button>
-        )}
+        {service && <Button variant="secondary" onClick={()=>change("service","")}>
+          {service} {environment?.toUpperCase()}<X/>
+        </Button>}
+        {(resource || hours || q || project || status!=="All") && <ClearFilters clear={()=>setParams({})}/>}
       </div>
-      <div
-        className={
-          "grid min-w-0 gap-4 " +
-          (inline && id
-            ? "min-h-[26rem] flex-1 grid-rows-[minmax(0,1fr)] grid-cols-[minmax(0,1fr)_minmax(24rem,42%)] [contain:size]"
-            : "grid-cols-1")
-        }
-      >
+      <SplitView name="Operation" selected={id} initial={45} close={()=>change("operation","")}
+        detail={id && <ActivityDetail id={id} admin={admin} selected={query.data?.items.find(row=>row.id===id)}/>}>
         <section
-          className="@container/list flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border bg-card text-sm"
+          className="@container/list flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border bg-card text-sm"
           aria-label="Operations"
         >
           <div className={columns + " border-b bg-muted/40 py-3 text-xs font-medium text-muted-foreground"}>
@@ -116,6 +115,7 @@ function History() {
             <QueryFeedback query={query} />
             {query.data?.items.length === 0 && <EmptyState message="No matching operations." />}
             {query.data?.items.map((o) => {
+              const {title,target} = operationLabels(o)
               const duration = elapsed(
                 o.started_at,
                 o.status === "Running" ? query.dataUpdatedAt : o.updated_at,
@@ -128,9 +128,9 @@ function History() {
               })
               return (
                 <button
-                  key={o.id}
+                  key={o.id} data-split-item
                   aria-pressed={o.id === id}
-                  aria-label={o.kind + " " + o.project + " · " + o.status + " · " + start}
+                  aria-label={[title, target, o.kind==="service" || o.kind==="workspace" ? o.project : null, o.status, o.failure || o.phase, start].filter(Boolean).join(" · ")}
                   className={
                     columns +
                     " w-full border-b py-3 text-left hover:bg-muted/50 focus-visible:outline-offset-[-3px] aria-pressed:bg-primary/10 aria-pressed:shadow-[inset_3px_0_var(--primary)]"
@@ -139,8 +139,14 @@ function History() {
                 >
                   <span className="min-w-0">
                     <span className="block break-all font-medium first-letter:uppercase">
-                      {o.kind} {o.project}
+                      {title}
                     </span>
+                    <span className="block break-all text-xs text-muted-foreground">{target}</span>
+                    {(o.kind==="service" || o.kind==="workspace") && !project &&
+                      <span className="block break-all text-xs text-muted-foreground">{o.project}</span>}
+                    {o.status !== "Succeeded" && <span className={"block truncate text-xs " + (o.status === "Failed" ? "text-destructive" : "text-processing")}>
+                      {o.failure || o.phase}
+                    </span>}
                     <span className="block break-all text-xs text-muted-foreground @3xl/list:hidden">
                       {o.username} · {start}
                     </span>
@@ -183,25 +189,7 @@ function History() {
             </Button>
           </div>
         </section>
-        {inline && id && (
-          <aside
-            aria-label="Operation details"
-            className="relative min-h-0 min-w-0 overflow-hidden rounded-xl border bg-card p-5"
-          >
-            <Button
-              className="absolute top-3 right-3"
-              size="icon"
-              variant="ghost"
-              aria-label="Close operation"
-              onClick={() => change("operation", "")}
-            >
-              <X />
-            </Button>
-            <OperationPanel id={id} />
-          </aside>
-        )}
-        {!inline && <OperationSheet />}
-      </div>
+      </SplitView>
     </>
   )
 }

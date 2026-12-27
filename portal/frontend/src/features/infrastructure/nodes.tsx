@@ -1,10 +1,10 @@
+import { SplitView, SummaryItem } from "@/components/common/split-view"
 import { nodeRemaining } from "./pool"
 import { useSearchParams } from "react-router"
 import { useUrlFilter } from "@/hooks/use-url-filter"
 import { Choice, SearchField, ClearFilters } from "@/components/common/filters"
 import { remaining } from "./node-capacity"
 import { MetricHelp } from "./metric-help"
-import { ChevronDown } from "lucide-react"
 import { StatusBadge } from "@/components/common/status-badge"
 import { Card } from "@/components/ui/card"
 import type { InfrastructureNode } from "./api"
@@ -17,6 +17,7 @@ function pressure(value?: boolean | null) {
 }
 
 export function Nodes({ nodes }: { nodes: InfrastructureNode[] }) {
+  const [selected,select] = useUrlFilter("node")
   const [search,setSearch] = useUrlFilter("q")
   const [sort,setSort] = useUrlFilter("sort","attention")
   const [,reset] = useSearchParams()
@@ -27,8 +28,9 @@ export function Nodes({ nodes }: { nodes: InfrastructureNode[] }) {
     }
     return (sort==="attention" ? issue(b)-issue(a) : 0) || a.name.localeCompare(b.name)
   })
-  return <Card className="min-w-0 gap-0 divide-y py-0 shadow-none">
-    <div className="p-5">
+  const current = visible.find(node=>node.name===selected)
+  return <Card className={current ? "min-w-0 gap-0 border-0 bg-transparent py-0 shadow-none" : "min-w-0 gap-0 divide-y py-0 shadow-none"}>
+    <div className={current ? "pb-4" : "p-5"}>
       <h2 className="font-semibold">Nodes</h2>
       <p className="mt-1 text-sm text-muted-foreground">{nodes.length
         ? `${nodes.filter(node => node.ready).length} of ${nodes.length} ready · Requests / allocatable · Estimated remaining`
@@ -42,23 +44,48 @@ export function Nodes({ nodes }: { nodes: InfrastructureNode[] }) {
       </div>
     </div>
     {!visible.length && search && <p role="status" className="p-5 text-sm">No matching nodes.</p>}
-    {visible.map(node => <details key={node.name} className="group" open={nodes.length === 1}>
-      <summary className="focus-ring grid cursor-pointer list-none items-center gap-4 p-5 hover:bg-muted/40 @3xl/main:grid-cols-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <ChevronDown className="size-4 -rotate-90 group-open:rotate-0" />
+    <SplitView name="Node" selected={current?.name} close={()=>select("")}
+      detail={current && <NodeDetail key={current.name} node={current}/>}
+      summary={visible.map(node=><SummaryItem key={node.name} label={node.name} selected={node===current} choose={()=>select(node.name)}>
+        <NodeLabel node={node}/>
+        <span className="block text-xs text-muted-foreground">Remaining · {metrics.map(m=>remaining(node,m)).join(" · ")}</span>
+      </SummaryItem>)}>
+      <div className="divide-y">{visible.map(node=>
+        <button key={node.name} onClick={()=>select(node.name)} className="focus-ring grid w-full items-center gap-4 p-5 text-left hover:bg-muted/40 @3xl/main:grid-cols-3">
+          <NodeLabel node={node}/>
+          <NodeMeters node={node}/>
+        </button>)}</div>
+    </SplitView>
+  </Card>
+}
+
+function NodeLabel({node}:{node:InfrastructureNode}) {
+  return (
+        <span className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-semibold [overflow-wrap:anywhere]">{node.name}</span>
           <StatusBadge status={node.ready === null ? "Unknown" : node.ready ? "Ready" : "Not Ready"} />
           {node.memory_pressure && <span className="rounded-sm bg-destructive-subtle px-2 py-1 text-xs font-medium text-destructive">Memory pressure</span>}
           {node.disk_pressure && <span className="rounded-sm bg-destructive-subtle px-2 py-1 text-xs font-medium text-destructive">Disk pressure</span>}
           {node.cordoned === true && <span className="rounded-sm bg-warning-subtle px-2 py-1 text-xs font-medium text-warning">Cordoned</span>}
-        </div>
+        </span>
+  )
+}
+
+function NodeMeters({node}:{node:InfrastructureNode}) {
+  return <>
         {metrics.map(metric => <div key={metric.key} className="space-y-1">
           <Utilization metric={metric} usage={node.requests ?? missing} limit={node.allocatable} />
           <p className="text-xs text-muted-foreground">Remaining · {remaining(node, metric)}</p>
         </div>)}
-      </summary>
-      <div className="space-y-4 border-t bg-muted/30 p-5">
-        <div className="grid gap-3 @xl/main:grid-cols-2">
+  </>
+}
+
+function NodeDetail({node}:{node:InfrastructureNode}) {
+  return <>
+    <div className="border-b pb-4 pr-20"><NodeLabel node={node}/></div>
+      <div className="min-h-0 space-y-4 overflow-y-auto py-4">
+        <NodeMeters node={node}/>
+        <div className="grid gap-3 @3xl:grid-cols-2">
           {metrics.map(metric => {
             const { key, title, format } = metric
             const capacity = node.capacity?.[key]
@@ -72,7 +99,7 @@ export function Nodes({ nodes }: { nodes: InfrastructureNode[] }) {
             return <section key={key} aria-label={node.name + " " + title}
               className="min-w-0 space-y-4 rounded-lg border bg-card p-4">
               <h3 className="flex items-center gap-2 font-semibold"><metric.icon className="size-4" />{title}</h3>
-              <dl className="grid grid-cols-2 gap-y-4 text-sm @3xl/main:grid-cols-3">
+              <dl className="grid grid-cols-2 gap-y-4 text-sm @md:grid-cols-3">
                 {values.map(([label, value]) => <div key={label} className="space-y-1">
                   <dt className="text-xs text-muted-foreground">{label}</dt>
                   <dd className="font-medium tabular-nums">{value == null ? "No data" : format(value)}</dd>
@@ -100,6 +127,5 @@ export function Nodes({ nodes }: { nodes: InfrastructureNode[] }) {
           </section>}
         <p className="col-span-full text-xs text-muted-foreground">Remaining estimates exclude init containers and pod overhead. Host usage includes Kubernetes. <MetricHelp label="How node resources are measured">Reserved is capacity minus allocatable, including system reservations and eviction thresholds. The platform reserve is managed separately in Allocation. Requests and limits cover scheduled regular containers.</MetricHelp></p>
       </div>
-    </details>)}
-  </Card>
+  </>
 }

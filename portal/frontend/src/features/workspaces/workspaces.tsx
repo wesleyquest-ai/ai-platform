@@ -1,13 +1,19 @@
+import { WorkspaceSplit } from "./workspace-split"
+import { StatusFilters } from "@/components/common/status-filters"
+import { Button } from "@/components/ui/button"
+import { useVisibility } from "@/hooks/use-preference"
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu"
+import { filterParams } from "@/lib/filter-params"
 import { QueryFeedback } from "@/components/common/feedback"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { Choice, choices, SearchField, ClearFilters } from "@/components/common/filters"
-import { mineQuery } from "./api"
+import { mineQuery, workspaceIssue } from "./api"
 import { Workspaces as ProjectWorkspaces } from "./workspace-list"
 import { projectsQuery } from "../projects/api"
 import { useSearchParams } from "react-router"
 import { useQuery } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
-import { Terminal } from "lucide-react"
+import { Columns3, History, Terminal } from "lucide-react"
 import { Link } from "react-router"
 import { DataTable } from "@/components/common/data-table"
 import { Refresh } from "@/components/common/refresh"
@@ -53,40 +59,77 @@ function PersonalWorkspaces() {
   const project=params.get("project")??""
   const state=params.get("state")??""
   const search=params.get("q")??""
+  const [resources,setResources] = useVisibility("workspace-resources")
+  const [gpu,setGpu] = useVisibility("workspace-gpu")
+  const [requested,setRequested] = useVisibility("workspace-requested")
   function filter(key:string,value:string) {
-    const next=new URLSearchParams(params)
-    if (key === "project") next.delete("create")
-    if(value) next.set(key,value)
-    else next.delete(key)
-    setParams(next,{replace:true})
+    const reset = key === "project" ? ["create", "page"] : key === "page" ? [] : ["page"]
+    setParams(filterParams(params, key, value, [...reset,"workspace","workspaceProject"]), {replace:true})
   }
   if (!query.data) return <QueryFeedback query={query} />
   const entries=Object.entries(query.data.projects)
   const filtered = !!state || !!search.trim()
-  const visible = entries.filter(([key])=>!project || project===key).map(([key,inv])=>{
-    const items=inv?.items.filter(w=>(!state||state===w.state)&&w.name.toLowerCase().includes(search.trim().toLowerCase()))
-    return [key,inv && {...inv,items:items ?? []}] as const
-  }).filter(([,inv])=>!filtered || !inv || inv.items.length)
-  const count = visible.reduce((n,[,inv])=>n+(inv?.items.length??0),0)
+  const scoped = entries.filter(([id]) => !project || id === project).map(([id, inv]) => {
+    const items = inv?.items.filter(w => w.name.toLowerCase().includes(search.trim().toLowerCase()))
+    return [id, inv && { ...inv, items: items ?? [] }] as const
+  })
+  const items = scoped.flatMap(([,inv]) => inv?.items ?? [])
+  const states = new Set(["Running", "Stopped", ...items.map(w => w.state)])
+  if (state && state !== "attention") states.add(state)
+  const options = [
+    { label: "All", value: "", count: items.length },
+    { label: "Issues", value: "attention", count: items.filter(workspaceIssue).length },
+    ...[...states].map(value => ({ label:value, value, count:items.filter(w => w.state === value).length })),
+  ]
+  const visible = scoped.map(([id, inv]) => {
+    const items = inv?.items.filter(w => state === "attention" ? workspaceIssue(w) : !state || state === w.state)
+      .sort((a,b) => Number(workspaceIssue(b)) - Number(workspaceIssue(a)))
+    return [id, inv && { ...inv, items: items ?? [] }] as const
+  }).filter(([,inv]) => !filtered || !inv || inv.items.length)
+  const size = 8
+  const pages = Math.max(1, Math.ceil(visible.length / size))
+  const page = Math.min(pages, Math.max(1, Math.floor(Number(params.get("page"))) || 1))
+  const pageRows = visible.slice((page-1)*size,page*size)
+  const count = visible.reduce((n,[,inv]) => n + (inv?.items.length ?? 0), 0)
   return <>
-    <PageHeading title="Workspaces" demo={false} action={<Refresh updated={query.dataUpdatedAt} />}/>
+    <PageHeading title="Workspaces" demo={false} action={<><Refresh updated={query.dataUpdatedAt} />
+      <Button asChild variant="outline"><Link aria-label="Workspace activity" to={"/activity?"+new URLSearchParams({
+        resource:"workspace",...(project ? {project} : {}),
+      })}><History/>Activity</Link></Button></>}/>
     <QueryFeedback query={query} />
     {!query.data.enabled ? <p>Workspaces are disabled.</p> : !entries.length ?
       <p>Workspace access requires the developer or owner role.</p> : <>
+      <StatusFilters options={options} value={state} onChange={v=>filter("state",v)}/>
       <div className="flex flex-wrap gap-2">
         <SearchField label="Search workspaces" value={search} onChange={v=>filter("q",v)}/>
         <Choice searchable label="Project" value={project} onChange={v=>filter("project",v)}
           options={[["","All projects"],...choices(entries.map(([key])=>key).sort())]}/>
-        <Choice label="State" value={state} onChange={v=>filter("state",v)}
-          options={[["","All states"],...choices([...new Set([...entries.flatMap(([,inv])=>inv?.items.map(w=>w.state)??[]),state])].filter(Boolean))]}/>
+        <Button variant="outline" onClick={()=>setResources(!resources)}>{resources ? "Hide resources" : "Show resources"}</Button>
+        {resources && <DropdownMenu>
+          <DropdownMenuTrigger asChild><Button variant="outline" aria-label="Columns"><Columns3/><span className="hidden sm:inline">Columns</span></Button></DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuCheckboxItem checked={gpu} onCheckedChange={setGpu}>GPU</DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem checked={requested} onCheckedChange={setRequested}>Home requested</DropdownMenuCheckboxItem>
+          </DropdownMenuContent>
+        </DropdownMenu>}
         {(project || state || search) && <ClearFilters clear={()=>setParams({})}/>}
       </div>
-      <p role="status" className="text-sm text-muted-foreground">{project && !(project in query.data.projects) ? "Project unavailable." :
+      <p role="status" className={visible.length ? "sr-only" : "text-sm text-muted-foreground"}>{project && !(project in query.data.projects) ? "Project unavailable." :
         !visible.length ? "No matching workspaces." : count+" workspace"+(count===1?"":"s")}</p>
-      {visible.map(([key,inv])=>{
+      {pages > 1 && <nav aria-label="Workspace projects" className="flex items-center gap-3 text-sm">
+        <Button size="sm" variant="outline" disabled={page===1} onClick={()=>filter("page",String(page-1))}>Previous</Button>
+        {page} / {pages}
+        <Button size="sm" variant="outline" disabled={page===pages} onClick={()=>filter("page",String(page+1))}>Next</Button>
+      </nav>}
+      <WorkspaceSplit resources={resources} entries={pageRows.flatMap(([project,inv])=>
+        (inv?.items ?? []).map(workspace=>({project,workspace})))}>
+        <div className="grid min-w-0 gap-4">
+      {pageRows.map(([key,inv])=>{
         if(!inv)return <p key={key} role="alert">{key} · Workspaces unavailable</p>
-        return <ProjectWorkspaces key={key} project={key} inventory={inv} refresh={()=>void query.refetch()}/>
+        return <ProjectWorkspaces key={key} resources={resources} project={key} inventory={inv} gpu={gpu} requested={requested}/>
       })}
+        </div>
+      </WorkspaceSplit>
     </>}
   </>
 }

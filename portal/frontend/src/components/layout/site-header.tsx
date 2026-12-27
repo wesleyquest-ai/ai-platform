@@ -1,3 +1,4 @@
+import { QuickSearch } from "./quick-search"
 import { ProjectSwitcher } from "@/features/projects/project-switcher"
 import { useMutation } from "@tanstack/react-query"
 import { CircleUserRound, Moon, Sun } from "lucide-react"
@@ -47,6 +48,7 @@ export function SiteHeader({ user }: { user: PortalUser | null }) {
           </> : <BreadcrumbItem><BreadcrumbPage>{section?.label ?? "Page not found"}</BreadcrumbPage></BreadcrumbItem>}
         </BreadcrumbList>
       </Breadcrumb>
+      <QuickSearch user={user}/>
       <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" onClick={toggleTheme} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}>
         {dark ? <Sun /> : <Moon />}
       </Button>

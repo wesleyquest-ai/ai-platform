@@ -3,7 +3,9 @@ import { useQuery, type QueryKey, type UseQueryOptions, type QueryFilters, type 
 import { isTemporaryFailure } from "./api"
 
 export const AutoRefresh = createContext<[boolean, (enabled: boolean) => void]>([true, () => {}])
+export const validationRefreshMs = 15_000
 export const dashboardRefreshMs = 30_000
+export const storageRefreshMs = 60_000
 export const runningRefreshMs = 5_000
 
 export const dashboardQueries = {

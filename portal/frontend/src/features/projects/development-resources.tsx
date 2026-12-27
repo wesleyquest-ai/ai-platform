@@ -1,4 +1,4 @@
-import { storageLabel, useStorageUsage } from "./storage-usage"
+import { storageLabel, useStorageUsage } from "@/lib/storage-usage"
 import { PodIssue } from "@/components/common/pod-issue"
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
 import { useDashboardQuery } from "@/lib/dashboard-query"
@@ -17,7 +17,7 @@ const columns = {
 }
 
 export function Inventory({id, section, production=false}: {id:string; production?:boolean; section:keyof typeof columns}) {
-  const usage = useStorageUsage(id, section === "storage" && !production)
+  const { data: usage, error, loading } = useStorageUsage(id, section === "storage" && !production)
   const query = useDashboardQuery({...apiQuery<Record<string,string>[]>(`/projects/${id}/inventory/${section}${production?"?environment=prod":""}`),
     queryKey:[production?"production":"development", id, section]})
   return <>
@@ -28,6 +28,7 @@ export function Inventory({id, section, production=false}: {id:string; productio
     <TableBody>{query.data.map((row,i) => <TableRow key={i}>{columns[section].map(k =>
       <TableCell key={k}>{k === "used" ? storageLabel(usage?.used?.[row.name]) : k==="capacity" && quantity(row[k])!=null ? quotaLabel("storage",quantity(row[k])) : k === "time" && row[k] ? new Date(row[k]).toLocaleString() : row[k]}</TableCell>)}</TableRow>)}</TableBody>
   </Table>}
+    {(error || loading) && <p role="status" className="text-xs text-muted-foreground">{loading ? "Loading disk usage…" : "Disk usage unavailable."}</p>}
     {usage?.measured_at && <p className="text-xs text-muted-foreground">Allocated on disk · {new Date(usage.measured_at * 1000).toLocaleString()} · NFS requests do not enforce disk limits.</p>}
   </>
 }

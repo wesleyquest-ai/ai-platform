@@ -1,5 +1,5 @@
 import { apiQuery } from "@/lib/api"
-import { useDashboardQuery } from "@/lib/dashboard-query"
+import { dashboardRefreshMs, storageRefreshMs, useDashboardQuery } from "@/lib/dashboard-query"
 import { memoryLabel } from "@/lib/format-compute"
 
 type Measurements = { measured_at?: number; used?: Record<string, number> }
@@ -15,7 +15,7 @@ export function storageLabel(bytes?: number) {
 export function useStorageUsage(project: string, enabled: boolean) {
   const query = useDashboardQuery({
     ...apiQuery<Measurements>(`/projects/${encodeURIComponent(project)}/storage-usage`),
-    enabled, retry: false, refetchInterval: 60_000,
+    enabled, staleTime: dashboardRefreshMs, retry: false, refetchInterval: storageRefreshMs,
   })
-  return enabled && !query.error ? query.data : undefined
+  return { data: enabled && !query.error ? query.data : undefined, loading: enabled && query.isPending, error: enabled && query.error }
 }

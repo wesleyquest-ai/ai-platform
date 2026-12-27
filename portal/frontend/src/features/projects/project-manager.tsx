@@ -1,3 +1,6 @@
+import { useDraftGuard } from "@/components/common/unsaved-changes"
+import { useDevelopmentQuota } from "./use-development-quota"
+import { ProjectReview } from "./project-review"
 import { dashboardRefreshMs, useDashboardQuery } from "@/lib/dashboard-query"
 import { projectsQuery, projectQuery } from "./api"
 import { productionQuery } from "./production"
@@ -20,7 +23,7 @@ import { Link, Navigate, useNavigate, useSearchParams } from "react-router"
 import { apiQuery, postApi } from "@/lib/api"
 import { sessionQuery } from "../auth/api"
 import { ResourceEditor } from "./resource-editor"
-import { fields, type Field, parseQuota, presetFor, toInputs } from "./quota-input"
+import { fields, type Field, parseQuota, toInputs } from "./quota-input"
 
 const titles = {production:"Production resources", create:"New project", edit:"Edit project", resources:"Manage resources", delete:"Permanently delete project"}
 export type Editor = {mode: keyof typeof titles; id: string}
@@ -60,11 +63,8 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
   const [projectId,setProjectId] = useState("")
   const [touched,setTouched] = useState(false)
   const idError = mode === "create" ? validateId(projectId, options) : undefined
-  const [advanced,setAdvanced] = useState(initial.cpuRequestMillis !== initial.cpuLimitMillis ||
-    initial.memoryRequestMiB !== initial.memoryLimitMiB)
-  const [inputs, setInputs] = useState(() => toInputs(initial))
-  const [preset, setPreset] = useState(() => presetFor(initial))
-  const { quota: development, errors, valid } = parseQuota(inputs)
+  const { inputs, preset, advanced, change, quota: development, errors: inputErrors, valid } = useDevelopmentQuota(initial)
+  const errors = { ...inputErrors }
   const production = enableProduction ? {...prod.quota, storageQuota: {
     requestsGi:Number(prodStorage),claims:previous?.production?.storageQuota.claims ?? 10,
   }} : previous?.production
@@ -127,7 +127,8 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
     !Number.isInteger(Number(prodStorage)) || Number(prodStorage)<1 || Number(prodStorage)>2147483647)
   const blocked = invalidProduction || invalidStorage || !!idError || !!mixedIncrease || !valid || Object.keys(errors).length > 0 ||
     (needsCapacity && (unavailable || !minima.isSuccess)) || (reducing && !allocated.isSuccess)
-  const mutation = useMutation({ mutationFn: submit, retry: false })
+  const guard = useDraftGuard()
+  const mutation = useMutation({ mutationFn: submit, retry: false, onSuccess: guard.finish })
   if (!mutation.data && selected && !previous) return <p>Project missing from catalog. <Button variant="outline" onClick={close}>Close</Button></p>
   if (mode === "delete" && previous) return previous.production
     ? <p role="alert">Deletion is blocked while production is configured. Decommission production separately.</p>
@@ -160,31 +161,18 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
     </a>
     <Button variant="outline" onClick={() => {
       void client.invalidateQueries({queryKey:optionsQuery.queryKey})
+      void client.invalidateQueries({queryKey:["activity"]})
       void client.invalidateQueries(projectsQuery)
       void client.invalidateQueries(projectQuery(mutation.variables.id))
       void client.invalidateQueries(productionQuery(mutation.variables.id))
       close()
     }}>Close</Button>
   </div>
-  return <form onSubmit={send}>
+  return <form onChangeCapture={guard.edit} onSubmit={send}>
+    {guard.prompt}
     <fieldset disabled={mutation.isPending} className="grid min-w-0 gap-4 text-sm">
       {review?.project && <section className="space-y-3 rounded-lg border p-4">
-        <h2 className="font-semibold">Review project</h2>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2">
-          <dt>Project ID</dt><dd className="break-all">{review.id}</dd>
-          {review.project.description && <><dt>Description</dt><dd className="break-all">{review.project.description}</dd></>}
-          <dt>Display name</dt><dd className="break-all">{review.project.name}</dd>
-          <dt>Development CPU</dt><dd>{inputs.cpuRequestMillis} requested / {inputs.cpuLimitMillis} cores limit</dd>
-          <dt>Memory</dt><dd>{inputs.memoryRequestMiB} requested / {inputs.memoryLimitMiB} GiB limit</dd>
-          <dt>Max Pods</dt><dd>{inputs.pods}</dd>
-          {review.project.storageQuota && <><dt>Storage</dt><dd>{review.project.storageQuota.requestsGi} GiB · {review.project.storageQuota.claims} PVCs</dd></>}
-          {review.project.production && <>
-            <dt>Production CPU</dt><dd>{prodInputs.cpuRequestMillis} requested / {prodInputs.cpuLimitMillis} cores limit</dd>
-            <dt>Memory</dt><dd>{prodInputs.memoryRequestMiB} requested / {prodInputs.memoryLimitMiB} GiB limit</dd>
-            <dt>Max Pods</dt><dd>{prodInputs.pods}</dd>
-            <dt>Storage</dt><dd>{prodStorage} GiB · {production?.storageQuota.claims} PVCs</dd>
-          </>}
-        </dl>
+        <ProjectReview project={review.project} />
         <p className="text-muted-foreground">Assign roles in Members once the project is active.</p>
         {rows && <CapacityPreview rows={rows} draft={total} />}
         {blocked && <p role="alert">{idError ?? "Capacity or policy changed. Go back to check the quota."}</p>}
@@ -234,30 +222,18 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
             <div className="mt-2 flex flex-wrap gap-x-8 gap-y-1">
               {rows.map(r => <span key={r.field} title={maximum(r)+" "+r.unit}>{r.label} · <strong>{r.maximum(maximum(r))}</strong></span>)}
             </div>
-            <p className="mt-2 text-xs text-muted-foreground">This budget spans eligible nodes. Setting a quota does not reserve a node.</p>
+            <p className="mt-2 text-xs text-muted-foreground">Project quotas span nodes. Each Pod must fit on one node.</p>
             {snapshot && <NodeCapacity nodes={snapshot.nodes} />}
           </div>}
           {recovering && <p role="alert" className="col-span-full text-sm text-warning">
             The pool is over budget. You can reduce quotas in stages. Increases require the full allocation to fit.
           </p>}
           {!prodOnly && <>
-          <h3 className="col-span-full font-semibold">Development resources</h3>
           <ResourceEditor ceilings={Object.fromEntries((rows ?? []).map(r => [r.request, Math.max(0,maximum(r) - (production?.[r.request] ?? 0))]))}
             inputs={inputs} errors={errors} preset={preset}
             advanced={advanced}
-            toggle={enabled => {
-              setAdvanced(enabled)
-              if (!enabled) {
-                setInputs({...inputs,cpuLimitMillis:inputs.cpuRequestMillis,memoryLimitMiB:inputs.memoryRequestMiB})
-                setPreset("Custom")
-              }
-            }}
-            change={(next, name) => {
-              if(name !== "Custom") setAdvanced(false)
-              setInputs(advanced ? next : {...next,cpuLimitMillis:next.cpuRequestMillis,memoryLimitMiB:next.memoryRequestMiB})
-              setPreset(name)
-              mutation.reset()
-            }} />
+            toggle={enabled => { change(inputs,"Custom",enabled); mutation.reset() }}
+            change={(next,name) => { guard.edit(); change(next,name); mutation.reset() }} />
           <div className="col-span-full grid gap-1">
             <label htmlFor="storage-gi">Storage (GiB)</label>
             <Input id="storage-gi" type="number" min={1} max={2147483647} step={1} required={storageRequired}
@@ -301,7 +277,7 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
       </div>
       {!options.enabled && <p>Read only. GitOps writing is not configured.</p>}
       {mutation.error && <p role="alert" className="text-destructive">{mutation.error.message}</p>}
-      <div className="flex justify-end gap-2">
+      <div className="sticky bottom-0 flex justify-end gap-2 border-t bg-card py-3">
         <Button type="button" variant="outline" onClick={() => { if (review) { setReview(null); mutation.reset() } else close() }}>{review ? "Back" : "Cancel"}</Button>
         <Button type="submit"
           disabled={!options.enabled || mutation.isPending || blocked}>

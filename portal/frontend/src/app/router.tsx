@@ -30,7 +30,7 @@ export const router = createBrowserRouter([{
   children: [
     { index: true, element: <Overview /> },
     { path: "deployments", element: <Deployments /> },
-    { path: "activity", element: <PlatformPage><Activity /></PlatformPage> },
+    { path: "activity", element: <Activity /> },
     { path: "projects", children: [
       { index: true, element: <Projects /> },
       { path: "new", element: <CreateProject /> },

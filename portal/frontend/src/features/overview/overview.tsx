@@ -1,3 +1,4 @@
+import { canManageServices } from "@/config/navigation"
 import { MyProjects } from "./my-projects"
 import { dashboardRefreshMs, useDashboardQuery } from "@/lib/dashboard-query"
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
@@ -130,7 +131,7 @@ export function Overview() {
   const mine = data?.membership
   const deployments = useDashboardQuery({ ...deploymentQuery(), enabled: showSummary, refetchInterval: refreshInterval })
   const attention = items?.filter(p => ["Unavailable", "Needs attention", "Provisioning"].includes(p.status)).length ?? 0
-  const managed = items?.filter(p => admin || user?.roles[p.id] === "owner") ?? []
+  const managed = items?.filter(p => canManageServices(user,p.id)) ?? []
   const eligible = items?.filter(item => hasWorkspaceRole(user, item.id)) ?? []
   const workspace = live && user && eligible.length > 0 &&
     <WorkspaceSummary key={user.id} userId={user.id} eligible={eligible} managed={managed} />

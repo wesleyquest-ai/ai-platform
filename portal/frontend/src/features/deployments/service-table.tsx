@@ -41,30 +41,34 @@ function EnvironmentCell({ row, select }: { row: Release; select: Select }) {
   </div>
 }
 
-function RowAction({ group, select }: { group: Group; select: Select }) {
+function RowAction({ group, visible, select }: { group: Group; visible: Group; select: Select }) {
   const row = primary(group)
   if (attention(row)) return <Button size="sm" variant="outline" className="border-destructive/30 text-destructive hover:bg-destructive-subtle hover:text-destructive"
-    onClick={() => select(row)}>Inspect <ChevronRight /></Button>
+    onClick={() => select(row)}>Inspect{row !== visible.dev && row !== visible.prod && " " + row.environment.toUpperCase()} <ChevronRight /></Button>
   const { dev, prod } = group
   if (dev && prod && dev.images.length > 0 && dev.images.length === prod.images.length &&
     dev.images.every((image, i) => image === prod.images[i]) && prod.health === "Healthy") {
     return <span className="text-xs text-muted-foreground">Same image</span>
   }
-  return dev && dev.health !== "Progressing" ? <Promote row={dev} /> : null
+  if (prod?.health === "Progressing" || prod?.operation === "Running") return <span className="text-xs text-processing">PROD updating</span>
+  return dev && dev.health !== "Progressing" && dev.operation !== "Running" ? <Promote row={dev} /> : null
 }
 
 export function ServiceTable({ rows, all, select, project, environment }: {
   rows: Release[]; all: Release[]; select: Select; project?: string; environment: string
 }) {
-  const keyOf = (row: Release) => row.project + "/" + row.service
-  const groups = new Map<string, Group>()
-  for (const row of rows) {
-    const key = keyOf(row)
-    groups.set(key, { ...groups.get(key), [row.environment]: row })
+  function grouped(releases: Release[]) {
+    const groups = new Map<string, Group>()
+    for (const row of releases) {
+      const key = row.project + "/" + row.service
+      groups.set(key, { ...groups.get(key), [row.environment]: row })
+    }
+    return groups
   }
-  const present = new Set(all.map(row => keyOf(row) + "/" + row.environment))
+  const groups = grouped(rows)
+  const complete = grouped(all)
   const columns = (["dev", "prod"] as const).filter(env => !environment || env === environment)
-  const sorted = [...groups].sort(([, a], [, b]) => priority(primary(a)) - priority(primary(b)))
+  const sorted = [...groups].sort(([a], [b]) => priority(primary(complete.get(a)!)) - priority(primary(complete.get(b)!)))
   return <>
     <div className="overflow-hidden rounded-xl border bg-card">
       <Table className="table-fixed @max-3xl/main:block [&_td]:whitespace-normal [&_td]:[overflow-wrap:anywhere]">
@@ -74,18 +78,19 @@ export function ServiceTable({ rows, all, select, project, environment }: {
             {columns.map(env => <TableHead key={env}>
               <span className="flex items-center gap-2"><EnvironmentBadge environment={env} />{env === "dev" ? "Development" : "Production"}</span>
             </TableHead>)}
-            <TableHead className="w-32 text-right">Action</TableHead>
+            <TableHead className="w-40 text-right">Action</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody className="@max-3xl/main:block">{sorted.map(([key, group]) => {
-          const row = primary(group)
+          const service = complete.get(key) ?? group
+          const row = primary(service)
           return <TableRow key={key} className={"@max-3xl/main:grid @max-3xl/main:grid-cols-[minmax(0,1fr)_auto] @max-3xl/main:p-3 [&_td]:p-0 @3xl/main:[&_td]:p-4 " +
             (attention(row) ? "bg-destructive-subtle/50 shadow-[inset_3px_0_var(--destructive)]" : "")}>
             <TableCell className="min-w-0">
               <div className="flex items-center gap-3">
                 <span className="hidden size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground @4xl/main:grid"><Box className="size-4" /></span>
                 <div className="min-w-0">
-                  <button className="focus-ring text-left font-semibold hover:text-primary hover:underline" onClick={() => select(row)}>{row.service}</button>
+                  <button className="focus-ring text-left font-semibold hover:text-primary hover:underline" onClick={() => select(primary(group))}>{row.service}</button>
                   {!project && <Link className="mt-0.5 block text-xs text-muted-foreground hover:underline" to={"/projects/"+row.project+"/deployments"}>{row.project}</Link>}
                 </div>
               </div>
@@ -94,11 +99,11 @@ export function ServiceTable({ rows, all, select, project, environment }: {
               <div className="min-w-0 @max-3xl/main:mt-2 @max-3xl/main:grid @max-3xl/main:grid-cols-[3.5rem_minmax(0,1fr)] @max-3xl/main:items-center">
                 <span className="@3xl/main:hidden"><EnvironmentBadge environment={env} /></span>
                 {group[env] ? <EnvironmentCell row={group[env]} select={select} /> :
-                  <span className="text-xs text-muted-foreground">{present.has(key + "/" + env) ? "Filtered out" : "Not deployed"}</span>}
+                  <span className="text-xs text-muted-foreground">{service[env] ? "Filtered out" : "Not deployed"}</span>}
               </div>
             </TableCell>)}
             <TableCell className="text-right @max-3xl/main:col-start-2 @max-3xl/main:row-start-1">
-              <RowAction group={group} select={select} />
+              <RowAction group={service} visible={group} select={select} />
             </TableCell>
           </TableRow>
         })}</TableBody>

@@ -1,16 +1,30 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { useContext, useEffect, useState } from "react"
+import { useContext, useSyncExternalStore } from "react"
 import { useIsFetching, useQueryClient } from "@tanstack/react-query"
 import { RefreshCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { AutoRefresh, dashboardQueries } from "@/lib/dashboard-query"
 
+const listeners = new Set<() => void>()
+let timer: ReturnType<typeof setInterval>
+let currentTime = Date.now()
+function subscribe(listener: () => void) {
+  if (!listeners.size) {
+    currentTime = Date.now()
+    timer = setInterval(() => {
+      currentTime = Date.now()
+      listeners.forEach(notify => notify())
+    }, 10_000)
+  }
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+    if (!listeners.size) clearInterval(timer)
+  }
+}
+
 export function RelativeTime({ time, prefix = "" }: { time: number; prefix?: string }) {
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 10_000)
-    return () => clearInterval(timer)
-  }, [])
+  const now = useSyncExternalStore(subscribe, () => currentTime)
   const seconds = Math.max(0, Math.floor((now - time) / 1000))
   const age = seconds < 10 ? "just now" : seconds < 60 ? seconds + "s ago" :
     seconds < 3600 ? Math.floor(seconds / 60) + "m ago" : seconds < 86400 ? Math.floor(seconds / 3600) + "h ago" : Math.floor(seconds / 86400) + "d ago"

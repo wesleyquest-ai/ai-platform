@@ -1,3 +1,4 @@
+import { useDashboardQuery, validationRefreshMs } from "@/lib/dashboard-query"
 import { useState, type FormEvent } from "react"
 import { Link } from "react-router"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
@@ -104,9 +105,9 @@ export function Registries() {
 
 export function ProjectRegistry({project}:{project:string}) {
   const query = useQuery(catalog)
-  const live = useQuery({
+  const live = useDashboardQuery({
     ...apiQuery<Record<string,{scope:string;mode:string;profile:string}>>(base+"/projects/"+project),
-    refetchInterval: 15000,
+    refetchInterval: validationRefreshMs,
   })
   const [message,setMessage] = useState("")
   if(!query.data?.profiles) return query.error ? <p role="alert">{query.error.message}</p> : null

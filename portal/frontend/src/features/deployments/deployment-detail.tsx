@@ -1,3 +1,7 @@
+import { Link } from "react-router"
+import { useDraftGuard } from "@/components/common/unsaved-changes"
+import { canManageServices, canOperateRelease } from "@/config/navigation"
+import { ReleaseHistory } from "./release-history"
 import { useState } from "react"
 import { ChevronDown, Settings, Terminal } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -17,7 +21,6 @@ import { sessionQuery } from "../auth/api"
 import { ServiceSettings } from "./service-settings"
 import { ReleaseControls } from "./release-controls"
 import { useQuery } from "@tanstack/react-query"
-import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { attention, failed, deploymentDetailsQuery, refreshInterval, type Release } from "./api"
 
@@ -77,35 +80,34 @@ function ServiceAccess({ row }: { row: Detail }) {
   </>
 }
 
-export function DeploymentSheet({ release, close }: { release: Release; close: () => void }) {
+export function DeploymentDetail({ release }: { release: Release }) {
+  const guard = useDraftGuard()
   const [tab, setTab] = useState("Overview")
   const [logPod, setLogPod] = useState<string>()
   const user = useQuery(sessionQuery).data?.user
-  const role = user?.roles?.[release.project]
-  const permitted = user?.admin || role==="owner" || (role==="developer" && release.environment==="dev")
+  const permitted = canOperateRelease(user, release.project, release.environment)
   const params = new URLSearchParams({ project: release.project, application: release.application })
   const query = useDashboardQuery({ ...deploymentDetailsQuery<Detail>(params), refetchInterval: refreshInterval })
   const row = query.data?.find(r => r.application === release.application)
-  const manage = row?.managed && (user?.admin || role==="owner")
+  const manage = row?.managed && canManageServices(user,release.project)
   const live = row?.rollout
   const pods=live?.pods.map(p=>p.name)??[]
   const issue = live?.pods.find(p => !p.is_ready && p.reason && p.reason !== "ContainerCreating")
   const previous = issue && (issue.reason === "CrashLoopBackOff" || issue.restarts > 0)
   const secondary = ["Resources", "Access", "Details"]
   function show(value: string) {
-    setLogPod(undefined)
-    setTab(value)
+    guard.request(() => {setLogPod(undefined);setTab(value)})
   }
   const active = (tab === "Settings" && !manage) || (["Deploy", "Logs"].includes(tab) && !permitted) ? "Overview" : tab
   const image = (row ?? release).images[0]
-  return <Sheet open onOpenChange={open => { if (!open) close() }}>
-    <SheetContent className="w-full gap-2 overflow-hidden p-4 sm:max-w-full sm:p-5 md:max-w-xl">
-      <SheetTitle className="flex flex-wrap items-center gap-2 break-all pr-8 text-xl">
+  return <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden text-sm">
+      {guard.prompt}
+      <h2 className="flex flex-wrap items-center gap-2 break-all pr-20 text-lg font-semibold">
         {release.service} <EnvironmentBadge environment={release.environment} />
-      </SheetTitle>
-      <SheetDescription className="break-all">
+      </h2>
+      <p className="break-all text-muted-foreground">
         {release.project} / {release.environment === "prod" ? "Production" : "Development"} / {image ? imageVersion(image) : "Pending image"}
-      </SheetDescription>
+      </p>
       <QueryFeedback query={query} />
       {query.data && (!row ? <p>This service is no longer listed. Refresh deployments to check the current state.</p> :
         <Tabs value={active} onValueChange={show} activationMode="manual" className="min-h-0 flex-1">
@@ -122,6 +124,9 @@ export function DeploymentSheet({ release, close }: { release: Release; close: (
             <DropdownMenu>
               <DropdownMenuTrigger asChild><Button size="sm" variant="ghost" aria-label="More" className="mt-0.5 px-1.5 text-xs"><span className="max-[380px]:sr-only">More</span><ChevronDown /></Button></DropdownMenuTrigger>
               <DropdownMenuContent align="end">
+                <DropdownMenuItem asChild><Link to={"/activity?"+new URLSearchParams({
+                  resource:"deployment",project:release.project,service:release.service,environment:release.environment,
+                })}>Activity</Link></DropdownMenuItem>
                 {secondary.map(name => <DropdownMenuItem key={name} onSelect={()=>show(name)}>{name}</DropdownMenuItem>)}
               </DropdownMenuContent>
             </DropdownMenu>
@@ -183,7 +188,7 @@ export function DeploymentSheet({ release, close }: { release: Release; close: (
             </div>)}
           </TabsContent>
           <TabsContent value="Access" className={content}><ServiceAccess row={row}/></TabsContent>
-          {manage && <TabsContent value="Settings" className={content}>{row.environment==="dev" && <DevelopmentDelivery row={row}/>}<ServiceSettings row={row}/></TabsContent>}
+          {manage && <TabsContent value="Settings" className={content}>{row.environment==="dev" && <DevelopmentDelivery row={row}/>}<ServiceSettings row={row} edit={guard.edit} finish={guard.finish}/></TabsContent>}
           {permitted && <TabsContent value="Deploy" className={content}><Promote row={row}/><ReleaseControls row={row}/></TabsContent>}
           <TabsContent value="Details" className={content}>
             <p>Namespace · <code>{row.namespace}</code></p>
@@ -199,14 +204,8 @@ export function DeploymentSheet({ release, close }: { release: Release; close: (
             {row.images.map(image=><div key={image} className="flex flex-wrap items-center gap-2">
               <code className="min-w-0 flex-1 break-all">{image}</code><CopyButton text={image} label="Copy image"/>
             </div>)}
-            <h3 className="font-medium">Recent deployments · GitOps revisions</h3>
-            {!row.history.length && <p>No history available.</p>}
-            {row.history.map((h,i)=><div key={h.revision+"-"+i} className="flex flex-wrap items-center gap-2">
-              {date(h.deployed)} · <code>{h.revision ?? "—"}</code>
-              {h.revision && <CopyButton text={h.revision} label="Copy revision"/>}
-            </div>)}
+            <ReleaseHistory history={row.history}/>
           </TabsContent>
         </Tabs>)}
-    </SheetContent>
-  </Sheet>
+  </div>
 }

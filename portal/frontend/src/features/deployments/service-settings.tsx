@@ -20,15 +20,17 @@ const fields = [
   ["replicas","Replicas",1,100],
 ] as const
 
-export function ServiceSettings({row}:{row:Release}) {
+type DraftEvents = { edit:()=>void; finish:()=>void }
+
+export function ServiceSettings({row,...events}:{row:Release} & DraftEvents) {
   const path = "/projects/"+row.project+"/services/"+row.environment+"/"+row.service+"/settings"
   const query = useQuery({...apiQuery<Plan>(path),staleTime:0,retry:false,refetchOnWindowFocus:false})
   if(query.isPending || query.isFetching) return <LoadingState/>
   if(query.isError) return <ErrorState error={query.error} retry={()=>void query.refetch()}/>
-  return <Editor key={query.data.head} row={row} plan={query.data} path={path} refresh={()=>void query.refetch()}/>
+  return <Editor {...events} key={query.data.head} row={row} plan={query.data} path={path} refresh={()=>void query.refetch()}/>
 }
 
-function Editor({row,plan,path,refresh}:{row:Release;plan:Plan;path:string;refresh:()=>void}) {
+function Editor({row,plan,path,refresh,edit,finish}:{row:Release;plan:Plan;path:string;refresh:()=>void} & DraftEvents) {
   const progress=useServiceProgress()
   const client=useQueryClient()
   const [exposure,setExposure]=useState(plan.exposure??"internal")
@@ -55,6 +57,7 @@ function Editor({row,plan,path,refresh}:{row:Release;plan:Plan;path:string;refre
       return response.json() as Promise<{operation_id:string;revision:string;submitted:boolean}>
     },
     onSuccess:(result)=>{
+      finish()
       setRows([])
       progress(result)
       void client.invalidateQueries({queryKey:["/projects/"+row.project+"/releases/"+row.environment+"/"+row.service]})
@@ -95,8 +98,8 @@ function Editor({row,plan,path,refresh}:{row:Release;plan:Plan;path:string;refre
     </div>
   </div>
   return <div className="space-y-6">
-    <form className="space-y-3" onSubmit={e=>{e.preventDefault();setAction("configure")}}>
-      <ServiceExposure value={exposure} onChange={setExposure}/>
+    <form onChangeCapture={edit} className="space-y-3" onSubmit={e=>{e.preventDefault();setAction("configure")}}>
+      <ServiceExposure value={exposure} onChange={value=>{edit();setExposure(value)}}/>
       <h3 className="font-semibold">Resources and replicas</h3>
       {fields.map(([key,label,min,max])=><label key={key} className="flex items-center justify-between gap-3">{label}
         <Input className="w-32" type="number" {...bounds(key,min,max)} required defaultValue={draft[key]/scale(key)}
@@ -107,8 +110,9 @@ function Editor({row,plan,path,refresh}:{row:Release;plan:Plan;path:string;refre
       <p className="text-muted-foreground">Total · {draft.replicas*draft.cpu/1000} cores · {draft.replicas*draft.memory/1024} GiB</p>
       <details className="space-y-3 rounded-lg border p-3" open={!!rows.length}>
         <summary className="cursor-pointer font-medium">Variables &amp; secrets · {rows.length}</summary>
-        <RuntimeFields rows={rows} change={setRows}/>
+        <RuntimeFields rows={rows} change={value=>{edit();setRows(value)}}/>
       </details>
+      {row.sync!=="Synced" && <p role="status">Wait for GitOps to sync before reviewing settings.</p>}
       <Button disabled={!!invalid(rows)||!changed || row.sync!=="Synced" || (row.health!=="Healthy"&& !((probeChange||runtimeChanged)&&row.health==="Degraded"))}>Review settings</Button>
     </form>
     <details className="space-y-3 border-t pt-4">

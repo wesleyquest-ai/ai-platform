@@ -1,0 +1,136 @@
+import { useEffect, useState } from "react"
+import { Link } from "react-router"
+import { Dialog } from "radix-ui"
+import { Search, Star, X } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { canManageServices, hasWorkspaceRole, visibleNavigation } from "@/config/navigation"
+import type { PortalUser } from "@/features/auth/api"
+import { usePreferences } from "@/features/projects/preferences"
+import { projectsQuery } from "@/features/projects/api"
+import { mineQuery } from "@/features/workspaces/api"
+import { deploymentQuery } from "@/features/deployments/api"
+import { useDashboardQuery } from "@/lib/dashboard-query"
+
+type Destination = { label: string; href: string; context: string; favorite?: boolean }
+
+function Results({ user }: { user: PortalUser | null }) {
+  const [text, setText] = useState("")
+  const q = text.trim().toLowerCase()
+  const options = { refetchInterval: false, retry: false } as const
+  const projects = useDashboardQuery({ ...projectsQuery, ...options })
+  const live = projects.data?.demo === false && !!q
+  const mine = useDashboardQuery({ ...mineQuery, ...options, enabled: projects.data?.demo === false && hasWorkspaceRole(user) })
+  const releases = useDashboardQuery({ ...deploymentQuery(), ...options, enabled: live })
+  const prefs = usePreferences(projects.data?.demo === false).data
+  const groups: Record<string, Destination[]> = {
+    "Favorites & recent": [], "Quick actions": [], Pages: [], Projects: [], Workspaces: [], Services: [],
+  }
+  groups.Pages = visibleNavigation(user).map(({label,href})=>({label,href,context:"Page"}))
+  if (projects.data?.demo === false && user?.admin) {
+    groups["Quick actions"].push({label:"New project",href:"/projects/new",context:"Admin"})
+  }
+  const directory = [...(projects.data?.items ?? [])].sort((a,b) =>
+    Number(!!prefs?.[b.id]?.favorite) - Number(!!prefs?.[a.id]?.favorite) ||
+    (prefs?.[b.id]?.visited_at ?? "").localeCompare(prefs?.[a.id]?.visited_at ?? ""))
+  for (const project of directory) {
+    const id = project.id
+    const base = "/projects/" + encodeURIComponent(id)
+    const info = prefs?.[id]
+    const quick = (info?.favorite || info?.visited_at) && groups["Favorites & recent"].length < 5
+    groups[quick ? "Favorites & recent" : "Projects"].push({
+      label: project.name || id, favorite:info?.favorite, context: "Project · " + id, href: base,
+    })
+    if (projects.data?.demo !== false) continue
+    if (canManageServices(user,id)) {
+      groups["Quick actions"].push({label:"Register service",context:id,href:base+"/deployments?create=service"})
+    }
+    if (!hasWorkspaceRole(user,id)) continue
+    if (mine.data?.enabled && mine.data.projects[id]?.images.length) {
+      groups["Quick actions"].push({label:"New workspace",context:id,href:base+"/workspaces?create=workspace"})
+    }
+    if (!live) continue
+    for (const w of mine.data?.projects[id]?.items ?? []) {
+      groups.Workspaces.push({label:w.name, context:"Workspace · " + id,
+        href:"/workspaces?" + new URLSearchParams({project:id,workspace:w.id})})
+    }
+  }
+  if (live) for (const row of releases.data ?? []) {
+    groups.Services.push({label:row.service, context:row.project + " · " + row.environment.toUpperCase(),
+      href:"/deployments?" + new URLSearchParams({release:row.application})})
+  }
+  const matches = Object.entries(groups).map(([heading,items]) => ({
+    heading, items:items.filter(item => (item.label + " " + item.context).toLowerCase().includes(q))
+      .sort((a,b) => Number(b.label.toLowerCase().startsWith(q)) - Number(a.label.toLowerCase().startsWith(q)))
+      .slice(0, q || heading === "Pages" ? undefined : 5),
+  })).filter(group => group.items.length)
+  const pending = projects.isLoading || (live && (mine.isLoading || releases.isLoading))
+  const partial = projects.error || (live && (releases.error ||
+    (hasWorkspaceRole(user) && (mine.error || Object.values(mine.data?.projects ?? {}).includes(null)))))
+  return <>
+    <div className="flex items-center gap-2 border-b p-3">
+      <Search className="size-4 text-muted-foreground"/>
+      <Input aria-label="Search portal" placeholder="Pages, projects, workspaces, services" value={text}
+        onChange={e=>setText(e.target.value)} className="min-w-0 flex-1 border-0 shadow-none" />
+      <Dialog.Close asChild><Button size="icon" variant="ghost" aria-label="Close search"><X/></Button></Dialog.Close>
+    </div>
+    <div role="status" className="px-4 text-xs text-muted-foreground">
+      {pending ? "Searching…" : partial ? "Some results are unavailable." : matches.length ? "" : "No results"}
+    </div>
+    <div className="min-h-0 overflow-y-auto p-2">
+      {matches.map(({heading,items}) => <section key={heading} aria-label={heading}>
+        <h3 className="px-3 pt-3 pb-1 text-xs font-semibold text-muted-foreground">{heading}</h3>
+        {items.map(item => <Dialog.Close key={item.href} asChild>
+          <Link className="focus-ring flex min-h-10 flex-wrap items-center justify-between gap-2 rounded-md px-3 py-2 text-sm hover:bg-muted [overflow-wrap:anywhere]" to={item.href}>
+            <span className="flex items-center gap-2 font-medium">
+              {item.favorite && <Star className="size-4 shrink-0 fill-favorite text-favorite" aria-label="Favorite"/>}
+              {item.label}
+            </span>
+            <span className="text-xs text-muted-foreground">{item.context}</span>
+          </Link>
+        </Dialog.Close>)}
+      </section>)}
+    </div>
+    <p className="hidden border-t px-5 py-3 text-xs text-muted-foreground sm:block">Arrow keys to navigate · Enter to open · Esc to close</p>
+  </>
+}
+
+export function QuickSearch({ user }: { user: PortalUser | null }) {
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k" || event.isComposing) return
+      if (!open && document.querySelector('[role="dialog"],[role="alertdialog"]')) return
+      event.preventDefault()
+      setOpen(!open)
+    }
+    document.addEventListener("keydown", shortcut)
+    return () => document.removeEventListener("keydown", shortcut)
+  }, [open])
+  return <Dialog.Root open={open} onOpenChange={setOpen}>
+    <Dialog.Trigger asChild>
+      <Button size="sm" variant="ghost" className="text-muted-foreground" aria-label="Search portal" aria-keyshortcuts="Control+k Meta+k">
+        <Search/><kbd className="hidden text-xs md:inline">{/Mac|iPhone|iPad/.test(navigator.platform) ? "Cmd K" : "Ctrl K"}</kbd>
+      </Button>
+    </Dialog.Trigger>
+    <Dialog.Portal>
+      <Dialog.Overlay className="fixed inset-0 z-50 bg-overlay/50"/>
+      <Dialog.Content aria-describedby={undefined} className="fixed inset-x-3 top-[10dvh] z-50 mx-auto flex max-h-[75dvh] max-w-xl flex-col rounded-xl border bg-card shadow-xl"
+        onKeyDown={event=>{
+          if (!["ArrowDown","ArrowUp","Enter"].includes(event.key) || event.nativeEvent.isComposing) return
+          const targets = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("input,a"))
+          const index = targets.indexOf(event.target as HTMLElement)
+          if (index < 0) return
+          if (event.key === "Enter") {
+            if (index === 0) targets[1]?.click()
+            return
+          }
+          event.preventDefault()
+          targets[(index + (event.key === "ArrowDown" ? 1 : -1) + targets.length) % targets.length]?.focus()
+        }}>
+        <Dialog.Title className="sr-only">Search portal</Dialog.Title>
+        <Results user={user} key={user?.id}/>
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>
+}
