@@ -1,6 +1,8 @@
+import Applications from "../applications/applications"
+import {useEffect,useRef} from "react"
 import {Activity} from "../activity/activity"
 import {ProjectMenu,ProjectTabs} from "./project-navigation"
-import { hasWorkspaceRole,canManageServices,canOpenSection,projectPath } from "@/config/navigation"
+import { resourceSections,hasWorkspaceRole,canManageServices,canOpenSection,projectPath } from "@/config/navigation"
 import { QuotaMeter } from "@/components/common/resource-meter"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { Choice, environments } from "@/components/common/filters"
@@ -47,7 +49,7 @@ export function LiveProjectDetail({ data, updated }: {
   const info=prefs.data?.[data.id]
   const admin = session.data?.user?.admin
   const manager = canManageServices(user,data.id)
-  const managing=tab==="members"||tab==="settings"
+  const managing=tab==="members"||tab==="integrations"||tab==="settings"
   if(!session.isPending && (managing||tab==="workspaces") && !canOpenSection(user,data.id,tab))return <Navigate replace to={base}/>
   if (["development","production","storage","workloads"].includes(tab)) {
     const next = new URLSearchParams(params)
@@ -67,6 +69,7 @@ export function LiveProjectDetail({ data, updated }: {
       {managing && <h2 className="font-semibold capitalize">{tab}</h2>}
       <TabsContent value="activity" className="grid min-w-0 gap-4"><Activity scope={data.id}/></TabsContent>
       <TabsContent value="pipelines"><Pipelines key={data.id} project={data.id} /></TabsContent>
+      {manager&&<TabsContent className="grid gap-3" value="integrations"><Applications manage key={data.id} project={data.id}/></TabsContent>}
       {admin && <TabsContent value="settings"><ProjectRegistry key={data.id} project={data.id} /><ProjectSettings id={data.id} /></TabsContent>}
       {manager && <TabsContent value="members"><Members admin={!!admin} key={data.id} id={data.id} /></TabsContent>}
       <TabsContent value="overview" className="grid min-w-0 gap-4 @2xl/main:grid-cols-2">
@@ -114,11 +117,24 @@ export function LiveProjectDetail({ data, updated }: {
 function Resources({data,production=false}:{data:KubernetesProjectDetail;production?:boolean}) {
   const [params] = useSearchParams()
   const value = params.get("section")
-  const sections=["usage","workloads","pods","storage","events"]
+  const sections=resourceSections
   const section=value && sections.includes(value)?value:"usage"
+  const nav=useRef<HTMLElement>(null)
+  useEffect(()=>{
+    const node=nav.current
+    if(!node)return
+    function reveal(){
+      const current=node?.querySelector<HTMLElement>('[aria-current="page"]')
+      if(node&&current)node.scrollLeft=current.offsetLeft-(node.clientWidth-current.offsetWidth)/2
+    }
+    const resize=new ResizeObserver(reveal)
+    resize.observe(node)
+    reveal()
+    return ()=>resize.disconnect()
+  },[section])
   const entries = data.quotas.flatMap(q=>q.entries).filter(e=>["requests.storage","persistentvolumeclaims"].includes(e.resource))
   return <>
-    <nav aria-label="Resource sections" className="flex gap-1 overflow-x-auto pb-1">
+    <nav ref={nav} aria-label="Resource sections" className="relative flex gap-1 overflow-x-auto pb-1">
       {sections.map(key=><Link key={key} aria-current={key===section?"page":undefined}
         className="focus-ring rounded-md px-3 py-2 text-sm capitalize hover:bg-muted aria-[current=page]:bg-accent aria-[current=page]:font-semibold"
         to={"?env="+(production?"prod":"dev")+"&section="+key}>{key}</Link>)}

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { Link } from "react-router"
 import { Button } from "@/components/ui/button"
-import { operationLabels } from "./labels"
+import { operationStatus,operationLabels } from "./labels"
 import type { Operation } from "./api"
 
 export function Notifications({ recent }: { recent?: Operation[] }) {
@@ -42,7 +42,7 @@ export function Notifications({ recent }: { recent?: Operation[] }) {
               to={"/activity?operation=" + op.id}
             >
               <strong className={op.status === "Failed" ? "text-destructive" : "text-foreground"}>
-                {op.status}
+                {operationStatus(op)}
               </strong>
               <span className="block">
                 {title} · {target}

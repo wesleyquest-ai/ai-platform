@@ -27,7 +27,7 @@ import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { signOut, type PortalUser } from "@/features/auth/api"
 
-export function SiteHeader({ user, recent }: { recent?: Operation[]; user: PortalUser | null }) {
+export function SiteHeader({ user, recent,activityError }: { activityError:boolean;recent?: Operation[]; user: PortalUser | null }) {
   const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"))
   const logout = useMutation({ mutationFn: signOut })
   const { pathname } = useLocation()
@@ -114,7 +114,7 @@ export function SiteHeader({ user, recent }: { recent?: Operation[]; user: Porta
       >
         {dark ? <Sun /> : <Moon />}
       </Button>
-      {user && <NotificationCenter recent={recent} />}
+      {user && <NotificationCenter error={activityError} recent={recent} />}
       {logout.isError && (
         <span role="alert" className="text-xs text-destructive">
           Sign-out failed

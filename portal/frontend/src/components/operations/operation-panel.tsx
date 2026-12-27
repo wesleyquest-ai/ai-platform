@@ -1,5 +1,5 @@
 import {activityKey} from "@/components/operations/api"
-import { operationLabels } from "./labels"
+import { operationStatus,operationLabels } from "./labels"
 import { postApi } from "@/lib/api"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { useEffect, useState, type ReactNode } from "react"
@@ -67,7 +67,7 @@ function OperationContent({summary,admin,now,actions,tab,onTabChange}:Props & {
           </p>
         </div>
         <div className="flex items-center justify-between">
-          <StatusBadge status={op.status} />
+          <StatusBadge status={operationStatus(op)} />
           <span className="flex items-center gap-1.5 text-xs tabular-nums">
             <Clock3 size={14} />
             {elapsed(op.started_at, op.status === "Running" ? updated : op.updated_at)}

@@ -15,7 +15,7 @@ export type Operation = {
   action?: string
   target?: Record<string, string | number>
   resources?: Record<string, string>
-  status: "Running" | "Succeeded" | "Failed"
+  status: "Running" | "Succeeded" | "Failed" | "Unconfirmed"
   phase: string
   started_at: string
   updated_at: string
@@ -36,7 +36,7 @@ export type Entry = {
 type Page = {
   items: Operation[]
   more?: boolean
-  counts?: Record<"total" | "running" | "succeeded" | "failed", number>
+  counts?: Record<"total" | "running" | "succeeded" | "failed" | "unconfirmed", number>
 }
 type Timeline = { op: Operation; events: Entry[] }
 
@@ -54,7 +54,7 @@ export const activityKey=["activity"] as const
 export const activityQuery = (params: string) =>
   queryOptions({
     queryKey: [...activityKey, params],
-    queryFn: ({ signal }) => readApi<Page>("/activity?" + params, signal),
+    queryFn: ({ signal }) => readApi<Page>("/activity?" + params + "&distinguish_unknown=true", signal),
     refetchInterval: operationInterval,
   })
 

@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query"
 import { sessionQuery } from "@/features/auth/api"
 
 const Deployments = lazy(async () => ({ default: (await import("@/features/deployments/deployments")).Deployments }))
+const Applications=lazy(()=>import("@/features/applications/applications"))
 const PipelineDirectory=lazy(()=>import("@/features/projects/pipeline-directory"))
 const Activity = lazy(async () => ({ default: (await import("@/features/activity/activity")).Activity }))
 const Registries = lazy(async () => ({ default: (await import("@/features/registries/registries")).Registries }))
@@ -37,13 +38,16 @@ export const router = createBrowserRouter([{
   children: [
     { index: true, element: <Overview /> },
     { path: "deployments", element: <Deployments /> },
+    {path:"applications",element:<Applications/>},
+    {path:"integrations",element:<PlatformPage><Applications manage/></PlatformPage>},
     {path:"pipelines",element:<PipelineDirectory/>},
     { path: "activity", element: <Activity /> },
     { path: "projects", children: [
       { index: true, element: <Projects /> },
       { path: "new", element: <CreateProject /> },
       ...["workspaces","pipelines","deployments","resources","activity"].map(section => ({path: ":projectId/"+section, element: <ProjectDetail />})),
-      { path: ":projectId/settings", element: <ProjectDetail /> },
+      { path: ":projectId/integrations",element:<ProjectDetail/>},
+      {path:":projectId/settings", element: <ProjectDetail /> },
       { path: ":projectId", element: <ProjectDetail /> },
       { path: ":projectId/development", element: <ProjectDetail /> },
       ...["workloads","deployments","resources"].map(section => ({path: ":projectId/development/"+section, element: <ProjectDetail />})),

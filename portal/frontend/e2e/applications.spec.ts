@@ -1,0 +1,98 @@
+import { test, expect } from "@playwright/test"
+import { mockPortal, alpha, session } from "./portal-fixture"
+
+const airflow = {
+  id: "airflow",
+  name: "Apache Airflow",
+  category: "Data & pipelines",
+  description: "Development workflows",
+  path: "/pipelines",
+  url: null,
+  status: "Configured",
+  connections: [{ project: "alpha", status: "Configured", count: 1 }],
+}
+test("applications launch through the portal and keep direct links for admins", async ({ page }) => {
+  const { responses: r } = await mockPortal(page)
+  r["/applications"] = { items: [airflow] }
+  r["/pipelines"] = { items: [], unavailable: [] }
+  await page.goto("/applications")
+  await expect(page.getByRole("link", { name: "Open Apache Airflow" })).toHaveCount(0)
+  await expect(page.getByRole("link", { name: "Integrations" })).toHaveCount(0)
+  await page.locator("#airflow").getByRole("link").click()
+  await expect(page).toHaveURL(/pipelines\?project=alpha/)
+  r["/auth/session"] = { ...session, user: { ...session.user, admin: true } }
+  r["/integrations"] = { items: [{ ...airflow, url: "https://airflow.example.test" }] }
+  r["/projects/alpha/integrations/airflow/check"] = { dag: "alpha-check", paused: false }
+  await page.goto("/integrations")
+  await expect(page.getByRole("link", { name: "Open Apache Airflow" })).toHaveAttribute(
+    "href",
+    "https://airflow.example.test",
+  )
+  await page.getByRole("button", { name: "Check connection" }).click()
+  await expect(page.getByText(/alpha-check · Reachable/)).toBeVisible()
+})
+test("owner can check project integrations and open the final mobile resource section", async ({ page }) => {
+  const { responses: r } = await mockPortal(page)
+  r["/projects/alpha"] = alpha
+  r["/auth/session"] = { ...session, user: { ...session.user, roles: { alpha: "owner" } } }
+  r["/integrations"] = { items: [airflow] }
+  await page.setViewportSize({ width: 360, height: 740 })
+  await page.goto("/projects/alpha/resources?section=events")
+  await expect(page.getByRole("link", { name: /^events$/i })).toBeInViewport({ ratio: 0.99 })
+  await page.getByRole("button", { name: "Manage" }).click()
+  await expect(page.getByRole("menuitem", { name: /settings/i })).toHaveCount(0)
+  await page.getByRole("menuitem", { name: /integrations/i }).click()
+  await expect(page.getByRole("button", { name: "Check connection" })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
+})
+test("summary batches only visible rows", async ({ page }) => {
+  const { responses: r, calls } = await mockPortal(page)
+  r["/pipelines"] = {
+    items: Array.from({ length: 10 }, (_, i) => ({ project: "alpha", dag: "job-" + i })),
+    unavailable: [],
+  }
+  r["/pipelines/summary"] = {
+    items: Array(8).fill({
+      paused: false,
+      runs: [{ id: "first", time: new Date().toISOString(), duration: 18, state: "success" }],
+    }),
+  }
+  const request = page.waitForRequest((req) => req.url().includes("/pipelines/summary?"))
+  await page.goto("/pipelines")
+  expect(new URL((await request).url()).searchParams.getAll("item")).toHaveLength(8)
+  await expect(page.getByText("100% success · 1 completed")).toHaveCount(8)
+  expect(calls["/pipelines/summary"]).toBe(1)
+})
+test("uncertain submissions block repeats and Auto controls running task polling", async ({ page }) => {
+  const { responses: r, calls } = await mockPortal(page)
+  const path = "/projects/alpha/pipelines"
+  const runs = path + "/train/runs"
+  r["/projects/alpha"] = alpha
+  r[path] = { dags: ["train"], can_run: true }
+  r[runs] = { runs: [], more: false, paused: false }
+  let id = ""
+  await page.route("**/api/v1" + runs, async (route) => {
+    id = "portal__" + route.request().postDataJSON().request_id
+    await route.fulfill({ status: 503, json: { detail: "Lost response" } })
+  })
+  await page.goto(path)
+  const run = page.getByRole("button", { name: "Run", exact: true })
+  await run.click()
+  await expect(page.getByText(/Submission unconfirmed/)).toBeVisible()
+  await expect(run).toBeDisabled()
+  r[runs] = {
+    runs: [{ id, time: new Date().toISOString(), state: "running", duration: 1 }],
+    more: false,
+    paused: false,
+  }
+  const tasks = runs + "/" + id + "/tasks"
+  r[tasks] = { tasks: [] }
+  await page.getByRole("button", { name: "Refresh runs" }).click()
+  await expect(page.getByText("0 / 0 succeeded")).toBeVisible()
+  await page.getByText("Auto", { exact: true }).click()
+  await expect(page.getByText(/Submission unconfirmed/)).toHaveCount(0)
+  const before = calls[runs]
+  await page.waitForTimeout(5500)
+  expect(calls[runs]).toBe(before)
+  expect(calls[tasks]).toBe(1)
+})

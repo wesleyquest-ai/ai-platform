@@ -11,7 +11,7 @@ const tones: Record<string, string> = {
   Active: running, Running: running,
   Updating: processing, Deleting: processing, Starting: processing, Stopping: processing,
   Progressing: processing, Provisioning: processing,
-  Pending: warning, "Needs attention": warning, OutOfSync: warning,
+  Unconfirmed:warning, Pending: warning, "Needs attention": warning, OutOfSync: warning,
   DeleteFailed: error, Unavailable: error, Degraded: error, Failed: error, "Not Ready": error, Error: error,
 }
 

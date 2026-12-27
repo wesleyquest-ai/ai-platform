@@ -31,6 +31,7 @@ const statuses = [
   ["Running", "running"],
   ["Succeeded", "succeeded"],
   ["Failed", "failed"],
+  ["Unconfirmed","unconfirmed"],
 ] as const
 function History({ admin,scope }: { admin: boolean;scope?:string }) {
   const projects = useDashboardQuery({ ...projectsQuery, refetchInterval: false })
@@ -78,7 +79,7 @@ function History({ admin,scope }: { admin: boolean;scope?:string }) {
       {!scope && <PageHeading title="Activity" demo={false} action={<Refresh updated={query.dataUpdatedAt} />} />}
       <StatusFilters
         value={status}
-        options={statuses.map(([value, key]) => ({ value, label: value, count: counts?.[key] }))}
+        options={statuses.filter(([value])=>value!=="Unconfirmed"||counts?.unconfirmed||status==="Unconfirmed").map(([value, key]) => ({ value, label: value, count: counts?.[key] }))}
         onChange={(value) => change("status", value === "All" ? "" : value)}
       />
       <div className="flex flex-wrap gap-2">

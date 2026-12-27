@@ -1,5 +1,7 @@
 import {
   Workflow,
+  LayoutGrid,
+  Unplug,
   Users,
   ScrollText,
   ChartColumn,
@@ -29,10 +31,12 @@ export const navigation: NavigationItem[] = [
   { label: "Pipelines", href: "/pipelines", icon: Workflow },
   { label: "Deployments", href: "/deployments", icon: Rocket },
   { label: "Activity", href: "/activity", icon: Activity },
+  { label: "Applications", href: "/applications", icon: LayoutGrid },
   { label: "Infrastructure", href: "/infrastructure", icon: Server, adminOnly: true, group: "Platform" },
   { label: "Registries", href: "/registries", icon: Container, adminOnly: true },
   { label: "Reports", href: "/reports", icon: ChartColumn, adminOnly: true },
   { label: "Users & groups", href: "/directory", icon: Users, adminOnly: true, group: "Administration" },
+  { label: "Integrations", href: "/integrations", icon: Unplug, adminOnly: true },
   { label: "Audit logs", href: "/audit", icon: ScrollText, adminOnly: true },
 ]
 
@@ -44,7 +48,7 @@ export function hasWorkspaceRole(user?: PortalUser | null, project?: string) {
 export function visibleNavigation(user?: PortalUser | null) {
   return navigation.filter(
     (item) =>
-      (!["/activity", "/pipelines"].includes(item.href) || !!user) &&
+      (!["/activity", "/pipelines", "/applications"].includes(item.href) || !!user) &&
       (!item.adminOnly || user?.admin) &&
       (item.href !== "/workspaces" || hasWorkspaceRole(user)),
   )
@@ -58,6 +62,7 @@ export function canOperateRelease(user: PortalUser | null | undefined, project: 
   return canManageServices(user, project) || (environment === "dev" && user?.roles?.[project] === "developer")
 }
 
+export const resourceSections = ["usage", "workloads", "pods", "storage", "events"]
 export const projectSections = [
   "overview",
   "workspaces",
@@ -67,7 +72,7 @@ export const projectSections = [
   "activity",
 ] as const
 export function canOpenSection(user: PortalUser | null | undefined, project: string, section: string) {
-  if (section === "members") return canManageServices(user, project)
+  if (section === "members" || section === "integrations") return canManageServices(user, project)
   if (section === "settings") return !!user?.admin
   if (section === "workspaces") return hasWorkspaceRole(user, project)
   return projectSections.some((key) => key === section)
@@ -78,5 +83,7 @@ export function projectPath(project: string, section: string, params: URLSearchP
   const next = new URLSearchParams()
   const env = params.get("env")
   if (["deployments", "resources"].includes(section) && (env === "dev" || env === "prod")) next.set("env", env)
+  const resource = params.get("section")
+  if (section === "resources" && resource && resourceSections.includes(resource)) next.set("section", resource)
   return base + "/" + section + (next.size ? "?" + next : "")
 }

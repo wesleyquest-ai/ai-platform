@@ -1,11 +1,13 @@
-import { useSearchParams } from "react-router"
+import { Link, useSearchParams } from "react-router"
 import { Choice, choices } from "@/components/common/filters"
 import { activityKey } from "@/components/operations/api"
-import { useQueryClient } from "@tanstack/react-query"
+import { sessionQuery } from "@/features/auth/api"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
-import { useMutation, useQuery } from "@tanstack/react-query"
-import { CheckCircle2, Circle, CircleX, LoaderCircle, Play, RotateCw } from "lucide-react"
-import { apiQuery, postApi } from "@/lib/api"
+import { useDashboardQuery, runningRefreshMs, dashboardRefreshMs } from "@/lib/dashboard-query"
+import { useMutation } from "@tanstack/react-query"
+import { ExternalLink, CheckCircle2, Circle, CircleX, LoaderCircle, Play, RotateCw } from "lucide-react"
+import { apiQuery, postApi, isTemporaryFailure } from "@/lib/api"
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
 import { Card } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -26,7 +28,7 @@ export function State({ state }: { state: string }) {
         className={
           "size-3.5 " +
           (state === "success"
-            ? "text-emerald-600"
+            ? "text-success"
             : state.includes("failed")
               ? "text-destructive"
               : active(state)
@@ -40,8 +42,16 @@ export function State({ state }: { state: string }) {
 }
 
 export function Pipelines({ project }: { project: string }) {
+  const user = useQuery(sessionQuery).data?.user
   const base = "/projects/" + encodeURIComponent(project) + "/pipelines"
-  const catalog = useQuery(apiQuery<{ dags: string[]; can_run: boolean }>(base))
+  const catalog = useDashboardQuery(
+    apiQuery<{ dags: string[]; can_run: boolean; url?: string }>(base, [
+      base,
+      user?.id,
+      user?.admin,
+      user?.roles?.[project],
+    ]),
+  )
   const [params, setParams] = useSearchParams()
   const dags = catalog.data?.dags ?? []
   const dag = params.get("dag") ?? dags[0]
@@ -63,6 +73,14 @@ export function Pipelines({ project }: { project: string }) {
           onChange={(value) => setParams({ dag: value })}
         />
         <Badge variant="secondary">Development</Badge>
+        {user?.admin && catalog.data.url && (
+          <Button className="ml-auto" size="sm" variant="outline" asChild>
+            <a href={catalog.data.url} target="_blank" rel="noopener noreferrer">
+              Open in Airflow
+              <ExternalLink />
+            </a>
+          </Button>
+        )}
       </div>
       {!dags.includes(dag) ? (
         <p role="alert">Pipeline unavailable. Select another pipeline.</p>
@@ -86,15 +104,16 @@ function Runs({ path, canRun }: { path: string; canRun: boolean }) {
   }
   const [offset, page] = useState(0)
   const [selected, select] = useState("")
-  const history = useQuery({
+  const history = useDashboardQuery({
     ...apiQuery<History>(path + "?offset=" + offset),
-    refetchInterval: (query) => (query.state.data?.runs.some((run) => active(run.state)) ? 5000 : 30000),
+    refetchInterval: (query) =>
+      query.state.data?.runs.some((run) => active(run.state)) ? runningRefreshMs : dashboardRefreshMs,
   })
-  const specific = useQuery({
+  const specific = useDashboardQuery({
     ...apiQuery<Run>(path + "/" + encodeURIComponent(requested ?? "")),
     enabled: !!requested && !history.data?.runs.some((r) => r.id === requested) && !!history.data,
     retry: false,
-    refetchInterval: (q) => (q.state.data && active(q.state.data.state) ? 5000 : false),
+    refetchInterval: (q) => (q.state.data && active(q.state.data.state) ? runningRefreshMs : false),
   })
   const launch = useMutation({
     mutationFn: async (id: string): Promise<Run> => {
@@ -112,6 +131,9 @@ function Runs({ path, canRun }: { path: string; canRun: boolean }) {
       void history.refetch()
     },
   })
+  const uncertain = launch.isError && isTemporaryFailure(launch.error)
+  const recovered = uncertain && history.data?.runs.find((r) => r.id === "portal__" + launch.variables)
+  const pendingCheck = uncertain && !recovered
   const data = history.data
   if (!data || history.error) return <QueryFeedback query={history} />
   const run = requested
@@ -128,7 +150,13 @@ function Runs({ path, canRun }: { path: string; canRun: boolean }) {
         {canRun && (
           <Button
             size="sm"
-            disabled={launch.isPending || data.paused || data.runs.some((r) => active(r.state)) || offset > 0}
+            disabled={
+              pendingCheck ||
+              launch.isPending ||
+              data.paused ||
+              data.runs.some((r) => active(r.state)) ||
+              offset > 0
+            }
             onClick={() => launch.mutate(crypto.randomUUID())}
           >
             <Play />
@@ -136,7 +164,19 @@ function Runs({ path, canRun }: { path: string; canRun: boolean }) {
           </Button>
         )}
       </header>
-      {launch.error && (
+      {pendingCheck && (
+        <p role="alert" className="p-3 text-sm text-warning">
+          Submission unconfirmed. Check{" "}
+          <Link className="underline" to="/activity?resource=pipeline">
+            Activity
+          </Link>{" "}
+          and refresh runs before starting another run.
+          <Button className="ml-2" variant="outline" size="sm" onClick={() => launch.mutate(launch.variables)}>
+            Retry same request
+          </Button>
+        </p>
+      )}
+      {launch.error && !uncertain && (
         <p role="alert" className="p-3 text-sm text-destructive">
           {launch.error.message}
         </p>
@@ -212,9 +252,9 @@ function Runs({ path, canRun }: { path: string; canRun: boolean }) {
 }
 
 function Tasks({ path, run, canRun }: { path: string; run: Run; canRun: boolean }) {
-  const query = useQuery({
+  const query = useDashboardQuery({
     ...apiQuery<{ tasks: Task[]; more: boolean }>(path + "/tasks", [path, "tasks", run.state]),
-    refetchInterval: active(run.state) ? 5000 : false,
+    refetchInterval: active(run.state) ? runningRefreshMs : false,
   })
   const [selected, select] = useState("")
   const tasks = query.data?.tasks ?? []
@@ -231,28 +271,30 @@ function Tasks({ path, run, canRun }: { path: string; run: Run; canRun: boolean 
       <p className="break-all font-mono text-xs text-muted-foreground">{run.id}</p>
       <QueryFeedback query={query} />
       {!query.error &&
-        tasks.map((item) => (
-          <div key={key(item)} className="flex flex-wrap items-center gap-3 border-t pt-3 text-sm">
-            <span className="mr-auto break-all font-medium">
-              {item.id}
-              {item.index >= 0 && " [" + item.index + "]"}
-            </span>
-            <State state={item.state} />
-            <span className="text-xs text-muted-foreground">{elapsed(item.duration)}</span>
-            {canRun && (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!item.attempt}
-                aria-expanded={key(item) === selected}
-                aria-label={"Logs for " + item.id}
-                onClick={() => select(key(item) === selected ? "" : key(item))}
-              >
-                Logs
-              </Button>
-            )}
-          </div>
-        ))}
+        [...tasks]
+          .sort((a, b) => Number(b.state === "failed") - Number(a.state === "failed"))
+          .map((item) => (
+            <div key={key(item)} className="flex flex-wrap items-center gap-3 border-t pt-3 text-sm">
+              <span className="mr-auto break-all font-medium">
+                {item.id}
+                {item.index >= 0 && " [" + item.index + "]"}
+              </span>
+              <State state={item.state} />
+              <span className="text-xs text-muted-foreground">{elapsed(item.duration)}</span>
+              {canRun && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!item.attempt}
+                  aria-expanded={key(item) === selected}
+                  aria-label={"Logs for " + item.id}
+                  onClick={() => select(key(item) === selected ? "" : key(item))}
+                >
+                  Logs
+                </Button>
+              )}
+            </div>
+          ))}
       {query.data?.more && <p className="text-xs text-muted-foreground">Showing the first 100 tasks.</p>}
       {task && canRun && !query.error && <Logs key={selected + ":" + task.attempt} task={task} path={path} />}
     </section>
@@ -262,7 +304,7 @@ function Tasks({ path, run, canRun }: { path: string; run: Run; canRun: boolean 
 function Logs({ path, task }: { path: string; task: Task }) {
   const [attempt, change] = useState(task.attempt)
   const params = new URLSearchParams({ task: task.id, attempt: String(attempt), index: String(task.index) })
-  const query = useQuery({
+  const query = useDashboardQuery({
     ...apiQuery<{ text: string; truncated: boolean }>(path + "/logs?" + params, [
       path,
       "logs",
@@ -271,7 +313,7 @@ function Logs({ path, task }: { path: string; task: Task }) {
     ]),
     gcTime: 0,
     retry: false,
-    refetchInterval: active(task.state) && attempt === task.attempt ? 5000 : false,
+    refetchInterval: active(task.state) && attempt === task.attempt ? runningRefreshMs : false,
   })
   return (
     <div className="space-y-2">

@@ -1,11 +1,12 @@
 import { CircleAlert, CircleCheck, LoaderCircle } from "lucide-react"
 import { elapsed, type Operation } from "@/components/operations/api"
-import { operationLabels } from "@/components/operations/labels"
+import { operationStatus,operationLabels } from "@/components/operations/labels"
 
 export const columns =
   "grid grid-cols-[minmax(0,1fr)_6.25rem] @sm/list:grid-cols-[minmax(0,1fr)_7rem_4rem] @3xl/list:grid-cols-[minmax(0,1.3fr)_7rem_minmax(0,1fr)_10rem_4rem] items-center gap-2 px-4"
 
 const indicators = {
+  Unconfirmed:[CircleAlert,"text-warning"],
   Failed: [CircleAlert, "text-destructive"],
   Running: [LoaderCircle, "text-processing motion-safe:animate-spin"],
   Succeeded: [CircleCheck, "text-success"],
@@ -34,7 +35,7 @@ function ActivityRow({
   })
   const duration = elapsed(op.started_at, op.status === "Running" ? now : op.updated_at)
   const [Icon, tone] = indicators[op.status]
-  const label = [title, target, context, op.status, op.username, start].filter(Boolean).join(" · ")
+  const label = [title, target, context, operationStatus(op), op.username, start].filter(Boolean).join(" · ")
   return (
     <button
       data-split-item
@@ -57,7 +58,7 @@ function ActivityRow({
       <span className="text-xs">
         <span className="flex items-center gap-1.5">
           <Icon aria-hidden className={"size-3.5 " + tone} />
-          {op.status}
+          {operationStatus(op)}
         </span>
         <span className="block pl-5 text-muted-foreground tabular-nums @sm/list:hidden">{duration}</span>
       </span>

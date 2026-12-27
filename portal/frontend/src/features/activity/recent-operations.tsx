@@ -1,7 +1,7 @@
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { Link } from "react-router"
-import { operationLabels } from "@/components/operations/labels"
+import { operationStatus,operationLabels } from "@/components/operations/labels"
 import { activityQuery } from "@/components/operations/api"
 import { StatusBadge } from "@/components/common/status-badge"
 import { Card, CardTitle } from "@/components/ui/card"
@@ -35,7 +35,7 @@ export function RecentOperations({ project }: { project?: string }) {
                 {o.username} · {new Date(o.started_at).toLocaleString()}
               </div>
             </div>
-            <StatusBadge status={o.status} />
+            <StatusBadge status={operationStatus(o)} />
           </Link>
         ))}
       </div>

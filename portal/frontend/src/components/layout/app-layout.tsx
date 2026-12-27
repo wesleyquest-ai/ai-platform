@@ -59,7 +59,7 @@ function Shell({ user, warning, retry }: { user: PortalUser | null; warning: boo
     ]),
     enabled: !!user,
     refetchInterval: (query) => (query.state.data?.running ? runningRefreshMs : dashboardRefreshMs),
-  }).data
+  })
   return (
     <SidebarProvider
       defaultOpen={!document.cookie.split("; ").includes("sidebar_state=false")}
@@ -68,10 +68,10 @@ function Shell({ user, warning, retry }: { user: PortalUser | null; warning: boo
       <a className="sr-only z-50 focus:not-sr-only focus:absolute focus:bg-card focus:p-3" href="#main-content">
         Skip to content
       </a>
-      {user && <Notifications key={user.id} recent={activity?.recent} />}
-      <AppSidebar running={activity?.running} />
+      {user && <Notifications key={user.id} recent={activity.data?.recent} />}
+      <AppSidebar running={activity.data?.running} />
       <SidebarInset className="min-w-0">
-        <SiteHeader user={user} recent={activity?.recent} />
+        <SiteHeader activityError={activity.isError} user={user} recent={activity.data?.recent} />
         <div className="flex flex-1 flex-col">
           <section
             id="main-content"

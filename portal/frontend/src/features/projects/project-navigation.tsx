@@ -12,12 +12,6 @@ import {
 import { TabsList, TabsTrigger } from "@/components/ui/tabs"
 
 export function ProjectMenu({ admin, base, section }: { admin: boolean; base: string; section: string }) {
-  if (!admin)
-    return (
-      <Button asChild size="sm" variant="outline">
-        <Link to={base + "/members"}>Members</Link>
-      </Button>
-    )
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -28,7 +22,7 @@ export function ProjectMenu({ admin, base, section }: { admin: boolean; base: st
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {["members", "settings"].map((key) => (
+        {(admin ? ["members", "integrations", "settings"] : ["members", "integrations"]).map((key) => (
           <DropdownMenuItem key={key} asChild>
             <Link aria-current={section === key ? "page" : undefined} className="capitalize" to={base + "/" + key}>
               {key}
@@ -49,7 +43,8 @@ export function ProjectTabs({ section, workspaces }: { section: string; workspac
       if (!active) return
       const previous = active.previousElementSibling
       const left = previous instanceof HTMLElement ? previous.offsetLeft : active.offsetLeft
-      node.scrollLeft = active.offsetLeft + active.offsetWidth - left <= node.clientWidth ? left : active.offsetLeft
+      node.scrollLeft =
+        active.offsetLeft + active.offsetWidth - left <= node.clientWidth ? left : active.offsetLeft
     }
     const resize = new ResizeObserver(ensure)
     resize.observe(node)

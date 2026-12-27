@@ -1,12 +1,13 @@
+import { RelativeTime } from "@/components/common/refresh"
 import { Bell } from "lucide-react"
 import { Popover } from "radix-ui"
 import { Link } from "react-router"
 import { Button } from "@/components/ui/button"
 import type { Operation } from "@/components/operations/api"
-import { operationLabels } from "@/components/operations/labels"
+import { operationStatus, operationLabels } from "@/components/operations/labels"
 import { usePreference } from "@/hooks/use-preference"
 
-export function NotificationCenter({ recent = [] }: { recent?: Operation[] }) {
+export function NotificationCenter({ recent = [], error }: { error: boolean; recent?: Operation[] }) {
   const [saved, write] = usePreference("read-notifications")
   const read = new Set(saved.split(","))
   const count = recent.filter((op) => !read.has(op.id)).length
@@ -41,7 +42,12 @@ export function NotificationCenter({ recent = [] }: { recent?: Operation[] }) {
             </Button>
           </div>
           <div className="max-h-[55vh] divide-y overflow-y-auto">
-            {!recent.length && <p className="p-4 text-muted-foreground">No results in the last hour</p>}
+            {error && (
+              <p role="alert" className="p-3 text-destructive">
+                Could not refresh notifications.
+              </p>
+            )}
+            {!error && !recent.length && <p className="p-4 text-muted-foreground">No results in the last hour</p>}
             {recent.map((op) => {
               const { title, target } = operationLabels(op)
               return (
@@ -53,12 +59,19 @@ export function NotificationCenter({ recent = [] }: { recent?: Operation[] }) {
                   >
                     <div className="flex items-center gap-2">
                       {!read.has(op.id) && <span className="size-2 rounded-full bg-primary" />}
-                      <strong className={op.status === "Failed" ? "text-destructive" : ""}>{op.status}</strong>
+                      <strong className={op.status === "Failed" ? "text-destructive" : ""}>
+                        {operationStatus(op)}
+                      </strong>
                       <span className="truncate text-xs text-muted-foreground">
                         {target !== op.project && op.project}
                       </span>
                     </div>
                     {title} · {target}
+                    {op.updated_at && (
+                      <div>
+                        <RelativeTime time={Date.parse(op.updated_at)} />
+                      </div>
+                    )}
                   </Link>
                 </Popover.Close>
               )

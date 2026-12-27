@@ -13,6 +13,7 @@ type RecordRow = {
   total: number
   succeeded: number
   failed: number
+  unconfirmed?:number
   deployments: number
   workspaces: number
 }
@@ -49,7 +50,7 @@ export function Reports() {
               Deployments {i.deployments} · Workspace actions {i.workspaces}
             </span>
             <span>
-              {i.succeeded} succeeded · {i.total - i.succeeded - i.failed} running
+              {i.succeeded} succeeded · {i.total - i.succeeded - i.failed - (i.unconfirmed??0)} running{ i.unconfirmed ? " · "+i.unconfirmed+" unconfirmed":"" }
             </span>
             <span className={i.failed ? "font-medium text-destructive" : "text-muted-foreground"}>
               {i.failed} failed
