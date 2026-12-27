@@ -193,7 +193,7 @@ def release_router(ctx):
         )
         s = ctx.settings
         prod = await asyncio.to_thread(airflow.connection, s, project, "prod")
-        require(prod[0], "Connect production Airflow first.")
+        require(prod[0], "Ask an administrator to enable Production in project Integrations → Airflow.")
         dev = None
         paths = [LIVE, PREVIOUS, PORTAL, PUBLISHERS]
         if action == "promote":

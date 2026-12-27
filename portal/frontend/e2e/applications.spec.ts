@@ -96,3 +96,29 @@ test("uncertain submissions block repeats and Auto controls running task polling
   expect(calls[runs]).toBe(before)
   expect(calls[tasks]).toBe(1)
 })
+
+test("administrator enables Airflow for a project with selected images", async ({ page }) => {
+  const { responses: r } = await mockPortal(page)
+  r["/projects/alpha"] = alpha
+  r["/auth/session"] = { ...session, user: { ...session.user, admin: true } }
+  r["/integrations"] = { items: [airflow] }
+  const path = "/projects/alpha/integrations/airflow/access"
+  const uid = "abc"
+  const head = "a".repeat(40)
+  r[path] = { dev: { uid, status: "Ready to enable", count: 0 } }
+  await page.route("**/api/v1" + path + "/dev", async route => {
+    if (route.request().method() === "GET") {
+      return route.fulfill({json: {head, uid, fixed: false, images: {
+        python: {repository:"example/python",private:false}, api:{repository:"example/api",private:true},
+      }}})
+    }
+    expect(route.request().postDataJSON()).toEqual({uid, head, aliases:["python"]})
+    r[path] = { dev: { uid, status:"Enabled", count:0 } }
+    await route.fulfill({json:{commit:"abababab"}})
+  })
+  await page.goto("/projects/alpha/integrations")
+  await page.getByRole("button",{name:"Enable Development"}).click()
+  await expect(page.getByRole("checkbox",{name:/Private/})).not.toBeChecked()
+  await page.getByRole("button",{name:"Confirm Development"}).click()
+  await expect(page.getByText("Enabled",{exact:true})).toBeVisible()
+})

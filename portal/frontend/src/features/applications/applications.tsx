@@ -1,3 +1,4 @@
+import { AirflowAccess } from "./airflow-access"
 import { useState } from "react"
 import { Link, useSearchParams } from "react-router"
 import { useQuery } from "@tanstack/react-query"
@@ -69,7 +70,8 @@ function Binding({ item }: { item: Connection }) {
   )
 }
 
-function ApplicationCard({ app, manage }: { app: Application; manage: boolean }) {
+function ApplicationCard({ app, manage, project }: { app: Application; manage: boolean; project?: string }) {
+  const access = manage && project && app.id === "airflow"
   const Icon =
     (
       { airflow: Workflow, mlflow: FlaskConical, grafana: ChartNoAxesCombined, argocd: Rocket } as Record<
@@ -87,7 +89,7 @@ function ApplicationCard({ app, manage }: { app: Application; manage: boolean })
           <h2 className="font-semibold">{app.name}</h2>
           <span className="text-xs text-muted-foreground">{app.category}</span>
         </div>
-        {manage && (
+        {manage && !access && (
           <span
             className={app.status === "Unavailable" ? "text-sm text-destructive" : "text-sm text-muted-foreground"}
           >
@@ -96,7 +98,8 @@ function ApplicationCard({ app, manage }: { app: Application; manage: boolean })
         )}
       </div>
       {!manage && <p className="text-sm text-muted-foreground">{app.description}</p>}
-      {manage && app.connections.length > 0 && (
+      {access && <AirflowAccess project={project} />}
+      {manage && !access && app.connections.length > 0 && (
         <div>
           {app.connections.map((c) => (
             <Binding key={c.project} item={c} />
@@ -105,7 +108,7 @@ function ApplicationCard({ app, manage }: { app: Application; manage: boolean })
       )}
       {(app.url || app.path) && (
         <div className="mt-auto flex flex-wrap items-center gap-2">
-          {app.path && (
+          {!access && app.path && (
             <Button size="sm" asChild>
               <Link
                 to={
@@ -197,7 +200,7 @@ export default function Applications({ manage = false, project }: { manage?: boo
       )}
       <div className={manage ? "grid gap-4" : "grid gap-4 @2xl/main:grid-cols-2 @5xl/main:grid-cols-3"}>
         {rows.map((app) => (
-          <ApplicationCard key={app.id} app={app} manage={manage} />
+          <ApplicationCard key={app.id} app={app} manage={manage} project={user?.admin ? project : undefined} />
         ))}
       </div>
     </>

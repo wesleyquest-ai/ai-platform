@@ -203,11 +203,13 @@ async def test_atomic_commit_and_purge(monkeypatch, nfs, last):
         files[gitops.INDEX] = gitops.renderer.index(["project-a/namespace", "project-c/namespace"])
     with pytest.raises(HTTPException):
         await save("purge", changed, step="purge")
+    files[gitops.PIPELINE_ACCESS] = json.dumps({"project-c": {"uid": "c"}, "project-b": {"uid": "b"}})
     for step in ("freeze", "release"):
         await save("purge", changed, step=step)
         await save("purge", changed, step=step)
     await save("purge", changed, step="purge")
     await save("purge", changed, step="purge")
+    assert json.loads(files[gitops.PIPELINE_ACCESS]) == {"project-b": {"uid": "b"}}
     assert json.loads(files[gitops.CATALOG]) == ({} if last else {"project-a": other.model_dump()})
     assert json.loads(files[gitops.renderer.DELETED]) == ["project-c"]
     assert yaml.safe_load(files[gitops.INDEX])["resources"] == ([] if last else ["project-a/namespace"])

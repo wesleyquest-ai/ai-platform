@@ -23,6 +23,7 @@ from . import git_confirmation
 from .gitlab import GitLab
 from .trace import request
 
+PIPELINE_ACCESS = "platform/dataops/airflow/access/dev.json"
 LIMIT_RANGE = "projects/base/policies/limit-range.yaml"
 CATALOG = renderer.CATALOG
 POOL = renderer.POOL
@@ -159,6 +160,11 @@ def render(
                 return {}
             changed = renderer.manifests(project.model_dump(), templates, step)
             changed[marker] = json.dumps(step) + "\n"
+            # Remove the managed scheduler grant before draining the namespace.
+            if step == "freeze" and files.get(PIPELINE_ACCESS):
+                enabled = json.loads(files[PIPELINE_ACCESS])
+                if enabled.pop(key, None) is not None:
+                    changed[PIPELINE_ACCESS] = json.dumps(enabled, indent=2, sort_keys=True) + "\n"
             return {p: v for p, v in changed.items() if files[p] != v}
         current.pop(key)
         updates = {path: None for path in generated}
@@ -349,6 +355,8 @@ async def commit(
                 *(f"projects/templates/{name}.yaml" for name in TEMPLATES),
             ]
         )
+        if step == "freeze":
+            paths.append(PIPELINE_ACCESS)
         changing_quota = change.changes_capacity
         if changing_quota:
             paths.append(LIMIT_RANGE)

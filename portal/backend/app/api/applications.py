@@ -4,10 +4,12 @@ from ..catalog import ProjectId
 from ..integrations import airflow
 from ..services.applications import catalog
 from .dependencies import Context
+from .pipeline_access import router as access_router
 
 
 def router(ctx: Context):
     api = APIRouter()
+    api.include_router(access_router(ctx))
     Viewer = ctx.viewer
 
     def manager(user, project):
