@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { canManageServices, hasWorkspaceRole, visibleNavigation } from "@/config/navigation"
 import type { PortalUser } from "@/features/auth/api"
-import { usePreferences } from "@/features/projects/preferences"
+import { projectOrder, usePreferences } from "@/features/projects/preferences"
 import { projectsQuery } from "@/features/projects/api"
 import { mineQuery } from "@/features/workspaces/api"
 import { deploymentQuery } from "@/features/deployments/api"
@@ -30,9 +30,7 @@ function Results({ user }: { user: PortalUser | null }) {
   if (projects.data?.demo === false && user?.admin) {
     groups["Quick actions"].push({label:"New project",href:"/projects/new",context:"Admin"})
   }
-  const directory = [...(projects.data?.items ?? [])].sort((a,b) =>
-    Number(!!prefs?.[b.id]?.favorite) - Number(!!prefs?.[a.id]?.favorite) ||
-    (prefs?.[b.id]?.visited_at ?? "").localeCompare(prefs?.[a.id]?.visited_at ?? ""))
+  const directory = [...(projects.data?.items ?? [])].sort(projectOrder(prefs))
   for (const project of directory) {
     const id = project.id
     const base = "/projects/" + encodeURIComponent(id)

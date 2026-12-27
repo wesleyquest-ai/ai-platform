@@ -10,7 +10,7 @@ def router(ctx: Context):
     api = APIRouter(prefix="/service-operations")
     Viewer = ctx.viewer
 
-    async def read(user, project=None, oid=None, offset=0):
+    async def read(user, project=None, oid=None, offset=0, environment=None, service=None):
         if not user:
             raise HTTPException(401, "Sign in required.")
         store = ctx.auth.memberships
@@ -20,17 +20,36 @@ def router(ctx: Context):
             key for key in ctx.project_ids() if user.can_read(key) and (not project or project == key)
         ]
         owners = [key for key in allowed if user.admin or user.roles.get(key) == "owner"]
+        columns = "id,project,environment,service,action,started_at"
+        if oid:
+            columns += ",actor,username,phase,updated_at,failure,revision,target,resources,events"
+        elif service is not None:
+            columns += ",updated_at,failure,revision,target"
         async with store.pool.connection() as conn:
             rows = await conn.execute(
-                """SELECT id,actor,username,project,environment,service,action,phase,
-              started_at,updated_at,failure,revision,target,resources,events,
+                f"""SELECT {columns},
               CASE WHEN failure IS NOT NULL THEN 'Failed' WHEN phase='done' THEN 'Succeeded'
               ELSE 'Running' END AS status FROM service_operations
               WHERE issuer=%s AND ((%s AND (%s::text IS NULL OR project=%s))
                 OR (project=ANY(%s) AND (actor=%s OR project=ANY(%s))))
+              AND (%s::text IS NULL OR (environment=%s AND service=%s))
               AND (%s::uuid IS NULL OR id=%s)
               ORDER BY started_at DESC,id LIMIT 11 OFFSET %s""",
-                (store.issuer, user.admin, project, project, allowed, user.id, owners, oid, oid, offset),
+                (
+                    store.issuer,
+                    user.admin,
+                    project,
+                    project,
+                    allowed,
+                    user.id,
+                    owners,
+                    environment,
+                    environment,
+                    service,
+                    oid,
+                    oid,
+                    offset,
+                ),
             )
             return await rows.fetchall()
 
@@ -48,6 +67,49 @@ def router(ctx: Context):
                 for r in rows[:10]
             ],
             "more": len(rows) > 10,
+        }
+
+    @api.get("/history")
+    async def changes(
+        user: Viewer,
+        project: ProjectId,
+        environment: str = Query(max_length=32),
+        service: str = Query(max_length=128),
+    ):
+        rows = await read(user, project, environment=environment, service=service)
+        fields = (
+            "repository",
+            "previous",
+            "digest",
+            "cpu",
+            "memory",
+            "replicas",
+            "port",
+            "exposure",
+            "before_cpu",
+            "before_memory",
+            "before_replicas",
+            "before_exposure",
+        )
+        return {
+            "items": [
+                {
+                    **{
+                        k: r[k]
+                        for k in (
+                            "id",
+                            "action",
+                            "status",
+                            "started_at",
+                            "updated_at",
+                            "revision",
+                            "failure",
+                        )
+                    },
+                    "target": {k: r["target"][k] for k in fields if r["target"].get(k) is not None},
+                }
+                for r in rows[:10]
+            ]
         }
 
     @api.get("/{oid}")

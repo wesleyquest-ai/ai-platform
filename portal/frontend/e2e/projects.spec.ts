@@ -1,0 +1,313 @@
+import { expect, test, type Page } from "@playwright/test"
+import { mockPortal, alpha, session, project, inventory } from "./portal-fixture"
+const refresh = (page: Page) => page.getByRole("button", { name: "Refresh", exact: true })
+
+test("personal project cards prioritize favorites and distinguish usage from limits", async ({ page }) => {
+  const { responses } = await mockPortal(page)
+  responses["/projects"] = { demo: false, items: [project, { ...project, name: "Beta project", id: "beta" }] }
+  responses["/me/projects"] = { beta: { favorite: true } }
+  const sample = { cpu_cores: 1, memory_bytes: 1024 ** 3 }
+  responses["/overview/usage"] = {
+    status: "live",
+    evaluated_at: new Date().toISOString(),
+    membership: null,
+    projects: { beta: { usage: sample, limits: { cpu_cores: 4, memory_bytes: 8 * 1024 ** 3 } } },
+  }
+  await page.goto("/")
+  const cards = page.getByRole("region", { name: "My projects" })
+  await expect(cards.getByRole("link", { name: /project Healthy/ }).first()).toContainText("Beta project")
+  await expect(cards.getByText("1 core / 4 cores")).toBeVisible()
+  await expect(cards.getByText("1 GiB / 8 GiB")).toBeVisible()
+})
+
+test("project table retains the page across refresh and resets it on search", async ({ page }) => {
+  const { responses, calls } = await mockPortal(page)
+  const items = Array.from({ length: 12 }, (_, i) => ({ ...project, name: "Project " + i, id: "p-" + i }))
+  responses["/projects"] = { demo: false, items }
+  await page.goto("/projects")
+  const header = page.getByRole("columnheader", { name: "Project", exact: true })
+  await header.getByRole("button").click()
+  await expect(header).toHaveAttribute("aria-sort", "ascending")
+  await page.getByRole("button", { name: "Next page" }).click()
+  await expect(page.getByText("11–12 of 12")).toBeVisible()
+  const before = calls["/projects"]
+  responses["/projects"] = { demo: false, items: [...items, { ...project, name: "Project 12" }] }
+  await refresh(page).click()
+  await expect.poll(() => calls["/projects"]).toBeGreaterThan(before)
+  await expect(page.getByText("11–13 of 13")).toBeVisible()
+  const search = page.getByRole("searchbox")
+  await search.fill("Project 11")
+  await expect(page.getByText("1–1 of 1")).toBeVisible()
+  await page.getByRole("button", { name: "Clear search projects" }).click()
+  await expect(search).toBeFocused()
+  await page.getByRole("button", { name: "Columns" }).click()
+  await page.getByRole("menuitemcheckbox", { name: "Members" }).click()
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("columnheader", { name: "Members" })).toHaveCount(0)
+  await page.getByRole("combobox", { name: "Rows per page" }).click()
+  await page.getByRole("option", { name: "25" }).click()
+  await expect(page.getByText("1–13 of 13")).toBeVisible()
+  await page.setViewportSize({ width: 320, height: 760 })
+  await expect(page.getByRole("button", { name: "Columns" })).toBeHidden()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
+})
+
+test("quota bars distinguish CPU, memory and storage in both themes", async ({ page }) => {
+  const { responses } = await mockPortal(page)
+  responses["/projects/alpha"] = alpha
+  responses["/projects/alpha/production"] = { configured: false }
+  responses["/projects/alpha/workspaces"] = inventory
+  await page.goto("/projects/alpha")
+  const bars = page.getByRole("progressbar", { name: /^Development (CPU|Memory|Storage) allocated$/ })
+  await expect(bars).toHaveCount(3)
+  const colors = () => bars.evaluateAll((elements) => elements.map((el) => getComputedStyle(el).color))
+  const light = await colors()
+  expect(new Set(light).size).toBe(3)
+  await page.getByLabel("Switch to dark mode").click()
+  await expect.poll(colors).not.toEqual(light)
+  expect(new Set(await colors()).size).toBe(3)
+})
+
+test("administrator overview links pressure on a ready node to Nodes", async ({ page }) => {
+  const { responses } = await mockPortal(page)
+  responses["/auth/session"] = { ...session, user: { ...session.user, admin: true, roles: {} } }
+  responses["/admin/operations"] = { items: [] }
+  responses["/infrastructure"] = {
+    status: "live",
+    nodes: [{ ready: true, memory_pressure: true }],
+    usage_groups: [],
+  }
+  await page.goto("/")
+  const cluster = page.getByRole("region", { name: "Cluster overview" })
+  const nodes = cluster.getByRole("link", { name: /Memory pressure/ })
+  await expect(nodes).toHaveAttribute("href", "/infrastructure/nodes")
+  await expect(nodes).toContainText("1 / 1 nodes ready")
+})
+
+test("infrastructure separates resource and group colors and clears resolved warnings", async ({ page }) => {
+  const { responses } = await mockPortal(page)
+  responses["/auth/session"] = { ...session, user: { ...session.user, admin: true } }
+  responses["/admin/operations"] = { items: [] }
+  const compute = (cpu: number, memory: number) => ({ cpu_cores: cpu, memory_bytes: memory * 2 ** 30 })
+  const cluster = {
+    status: "live",
+    metrics_available: true,
+    evaluated_at: new Date().toISOString(),
+    capacity: compute(10, 20),
+    allocatable: compute(10, 20),
+    usage: compute(4, 8),
+    requests: compute(8.5, 20),
+    nodes: [{ name: "node-1", ready: true, disk_pressure: true }],
+    pending_pods: 2,
+    usage_groups: ["platform", "projects", "system", "other"].map((name) => ({
+      name,
+      usage: compute(1, 2),
+      namespaces: [],
+    })),
+  }
+  responses["/infrastructure"] = cluster
+  responses["/infrastructure/storage"] = { capacity_bytes: 1000, available_bytes: 80 }
+  await page.goto("/infrastructure")
+  await expect(page.getByText(/Less than 10% of NFS/)).toBeVisible()
+  const panel = page.getByRole("tabpanel")
+  const pending = panel.locator("dl > div").filter({ hasText: "Pending pods" })
+  const pressure = panel.getByRole("link", { name: /pressure needs attention/ })
+  await expect(pressure).toHaveAttribute("href", "/infrastructure/nodes")
+  await expect(pending.locator("svg")).toBeVisible()
+  const progress = panel.getByRole("progressbar", { name: /Requests/ })
+  await expect(progress).toHaveCount(2)
+  const stacks = panel.locator(".stacked-bar")
+  await expect(stacks).toHaveCount(2)
+  for (const theme of ["light", "dark"]) {
+    if (theme === "dark") await page.getByLabel("Switch to dark mode").click()
+    const resources = await progress.evaluateAll((bars) => bars.map((bar) => getComputedStyle(bar).color))
+    await expect(progress.first()).toHaveCSS("height", "8px")
+    const segments = stacks.first().getByRole("link")
+    const colors = await segments.evaluateAll((links) =>
+      links.map((link) => getComputedStyle(link).backgroundColor),
+    )
+    expect(new Set([...resources, ...colors]).size).toBe(6)
+    expect(
+      await stacks
+        .last()
+        .getByRole("link")
+        .evaluateAll((links) => links.map((link) => getComputedStyle(link).backgroundColor)),
+    ).toEqual(colors)
+    expect(await segments.nth(1).evaluate((el) => getComputedStyle(el, "::before").width)).toBe("2px")
+    await expect(panel.getByText("85%", { exact: true })).toHaveClass(/text-warning/)
+    await expect(panel.getByText("100%", { exact: true })).toHaveClass(/text-destructive/)
+  }
+  cluster.nodes[0].disk_pressure = false
+  cluster.pending_pods = 0
+  responses["/infrastructure/storage"] = { capacity_bytes: 1000, available_bytes: 100 }
+  await refresh(page).click()
+  await expect(pending.locator("dd")).toHaveText("0")
+  await expect(page.getByText(/Less than 10% of NFS/)).toHaveCount(0)
+  await expect(pressure).toHaveCount(0)
+  await expect(pending.locator("svg")).toHaveCount(0)
+  await page.setViewportSize({ width: 360, height: 780 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
+  await stacks
+    .first()
+    .getByRole("link", { name: /Projects/ })
+    .click()
+  await expect(page).toHaveURL(/infrastructure\/namespaces\?group=projects/)
+})
+
+test("project preset keeps the reviewed quota and allows customization", async ({ page }) => {
+  const { responses } = await mockPortal(page)
+  responses["/auth/session"] = { ...session, user: { ...session.user, admin: true } }
+  responses["/admin/operations"] = { items: [] }
+  responses["/admin/projects"] = { enabled: true, projects: {} }
+  responses["/admin/resource-pool"] = { cpuMillis: 0, memoryMiB: 0 }
+  responses["/admin/projects/quota-defaults"] = {
+    cpuRequestMillis: 100,
+    cpuLimitMillis: 100,
+    memoryRequestMiB: 128,
+    memoryLimitMiB: 128,
+    defaultStorageGi: 10,
+    defaultClaims: 5,
+  }
+  const allocatable = { cpu_cores: 8, memory_bytes: 16 * 2 ** 30 }
+  responses["/infrastructure"] = {
+    status: "live",
+    nodes: [
+      {
+        name: "worker",
+        ready: true,
+        cordoned: false,
+        allocatable,
+        capacity: allocatable,
+        requests: { cpu_cores: 1, memory_bytes: 0 },
+      },
+    ],
+  }
+  await page.goto("/projects/new")
+  await page.getByLabel("Project ID", { exact: true }).fill("project-test")
+  await page.getByLabel("Display name").fill("Test")
+  await page.getByText(/Node capacity/).click()
+  await expect(page.getByText(/Most CPU left/)).toContainText("7 cores")
+  await page.getByRole("button", { name: /Medium/ }).click()
+  await page.getByRole("button", { name: /Custom/ }).click()
+  await expect(page.getByLabel("CPU requests (cores)", { exact: true })).toHaveValue("2")
+  await page.getByRole("button", { name: /Small/ }).click()
+  await expect(page.getByLabel("CPU requests (cores)", { exact: true })).toHaveCount(0)
+  await page.getByRole("button", { name: "Review project" }).click()
+  await expect(page.getByText("CPU (cores)").locator("..")).toContainText("1 / 1")
+  await expect(page.getByRole("button", { name: "Create project" })).toBeEnabled()
+})
+
+test("infrastructure details follow the selected node and namespace", async ({ page }) => {
+  const { responses } = await mockPortal(page)
+  responses["/auth/session"] = { ...session, user: { ...session.user, admin: true } }
+  const usage = { cpu_cores: 1, memory_bytes: 2 ** 30 }
+  const values = { usage, requests: usage, limits: usage }
+  responses["/infrastructure"] = {
+    status: "live",
+    evaluated_at: new Date().toISOString(),
+    metrics_available: true,
+    usage,
+    nodes: ["worker-a", "worker-b"].map((name) => ({
+      name,
+      ready: true,
+      ...values,
+      capacity: usage,
+      allocatable: usage,
+      host_usage: usage,
+    })),
+    usage_groups: [{ name: "projects", namespaces: [{ namespace: "alpha-dev", ...values }] }],
+  }
+  await page.goto("/infrastructure/nodes")
+  await page.getByRole("button", { name: /worker-a/ }).click()
+  await page.getByRole("button", { name: "worker-b" }).click()
+  await expect(page.getByRole("region", { name: "Node details" })).toContainText("worker-b")
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("region", { name: "Node details" })).toBeHidden()
+  await page.goto("/infrastructure/namespaces")
+  await page.getByRole("button", { name: /alpha-dev/ }).click()
+  await expect(page.getByRole("region", { name: "Namespace details" })).toContainText("alpha-dev")
+})
+
+test("members cannot open the admin directory", async ({ page }) => {
+  await mockPortal(page)
+  await page.goto("/directory")
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible()
+})
+
+test("mobile dark administration pages and placement handle missing node metrics", async ({ page }) => {
+  const { responses } = await mockPortal(page)
+  responses["/auth/session"] = { ...session, user: { ...session.user, admin: true } }
+  responses["/admin/directory"] = {
+    users: [{ id: "a", username: "researcher", roles: { alpha: "viewer" } }],
+    groups: [],
+  }
+  responses["/admin/report"] = {
+    items: [{ project: "alpha", total: 4, succeeded: 3, failed: 1, deployments: 3, workspaces: 1 }],
+  }
+  responses["/infrastructure/placement"] = {
+    nodes: [
+      { name: "node-1", cpu: 4, memory: 8589934592, gpu: 1, total_gpu: 2, fits: true, reasons: [] },
+      { name: "node-2", cpu: null, memory: null, gpu: null, total_gpu: 0, fits: null, reasons: [] },
+    ],
+  }
+  responses["/infrastructure/storage"] = {}
+  responses["/admin/audit"] = {
+    items: [
+      {
+        id: "event",
+        actor: "one",
+        username: "Operator",
+        category: "group",
+        action: "create",
+        target: "research",
+        changes: { role: "developer" },
+        occurred_at: new Date().toISOString(),
+      },
+    ],
+  }
+  await page.setViewportSize({ width: 320, height: 740 })
+  for (const [path, label] of [
+    ["reports", "Fits up to 4"],
+    ["directory", "researcher"],
+    ["audit", "group · create"],
+  ]) {
+    await page.goto("/" + path)
+    await page.evaluate(() => document.documentElement.classList.add("dark"))
+    await expect(page.getByText(label, { exact: true })).toBeVisible()
+    if (path === "reports") await expect(page.getByText("Unknown", { exact: true })).toBeVisible()
+    if (path === "directory") {
+      await page.getByRole("button", { name: "New group" }).click()
+      await page.getByLabel("Group name").fill("team")
+    }
+    if (path === "audit") {
+      await page.locator("summary").press("Enter")
+      await expect(page.getByText("Actor · one")).toBeVisible()
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
+  }
+})
+
+test("project quotas distinguish exhausted, unknown and remaining capacity", async ({ page }) => {
+  const { responses } = await mockPortal(page)
+  responses["/projects/alpha"] = {
+    ...alpha,
+    quotas: [
+      {
+        name: "project-capacity",
+        entries: [
+          ...alpha.quotas[0].entries,
+          { resource: "pods", used: "4", hard: "4" },
+          { resource: "requests.nvidia.com/gpu", used: null, hard: "1" },
+          { resource: "persistentvolumeclaims", used: "1", hard: "4" },
+        ],
+      },
+    ],
+  }
+  responses["/projects/alpha/production"] = { configured: false }
+  responses["/projects/alpha/workspaces"] = inventory
+  await page.goto("/projects/alpha")
+  await expect(page.getByText("Quota reached")).toBeVisible()
+  await expect(page.getByText("Usage unavailable", { exact: true })).toBeVisible()
+  await expect(page.getByText("3 available", { exact: true })).toBeVisible()
+  await expect(page.getByRole("progressbar", { name: "Development GPU allocated" })).toHaveCount(0)
+})

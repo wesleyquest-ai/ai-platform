@@ -121,6 +121,11 @@ def test_history(tmp_path, monkeypatch):
         path = url + "/" + oid
         assert client.get(url).json()["items"][0]["status"] == "Running"
 
+        history = url + "/history?project=project-a&environment=dev&service=test"
+        entry = client.get(history).json()["items"][0]
+        assert entry["id"] == oid and entry["target"] == {}
+        assert client.get(history + "2").json()["items"] == []
+
         async def advance():
             async with store.pool.connection() as conn:
                 await conn.execute(
@@ -142,6 +147,7 @@ def test_history(tmp_path, monkeypatch):
             "done",
         ]
         login(False)
+        assert client.get(history).json()["items"] == []
         assert client.get(path).status_code == 404
         assert client.get(url).json()["items"] == []
 

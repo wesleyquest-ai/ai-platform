@@ -10,6 +10,23 @@ export type Release = {
   history: {revision: string | null; deployed: string | null}[]
 }
 
+export type DeploymentDetailData = Release & {
+  traffic?: {requests:number;errors:number;end:number}|null
+  access?: { url: string; port: number; workspace: boolean } | null
+  source_repository?: string
+  started?: string
+  finished?: string
+  resources?: { kind: string; name: string; sync: string | null }[]
+  rollout?: {
+    updated: number
+    available: number
+    issues: string[]
+    replicas: string[]
+    pods: { name: string; phase: string; is_ready: boolean; reason: string | null; restarts: number }[]
+    events: { time: string; object: string; type: string; reason: string; hint?: string | null }[]
+  }
+}
+
 export const deploymentKey = ["deployments"] as const
 
 export function deploymentDetailsQuery<T extends Release>(params: URLSearchParams) {
@@ -25,11 +42,13 @@ export const attention = (r: Release) => r.sync !== "Synced" || failed(r) ||
   (r.health==="Healthy" && r.ready!=null && r.desired!=null && r.ready<r.desired) ||
   !["Healthy","Progressing"].includes(r.health)
 
+export const progressing = (r:Release) => r.operation==="Running" || r.health==="Progressing"
+
 export function refreshInterval(query: { state: { data?: Release[] } }) {
-  return query.state.data?.some(r => r.operation === "Running" || r.health === "Progressing")
+  return query.state.data?.some(progressing)
     ? runningRefreshMs : dashboardRefreshMs
 }
 
 export function releaseState(row: Release) {
-  return attention(row) ? "attention" : row.health
+  return attention(row) ? "attention" : progressing(row) ? "Progressing" : row.health
 }

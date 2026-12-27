@@ -3,6 +3,7 @@
 import base64
 import json
 import re
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
@@ -19,6 +20,7 @@ from .kubernetes import _TIMEOUT, _pages, _pod
 APP = "app.kubernetes.io/name"
 INSTANCE = "app.kubernetes.io/instance"
 OWNER = "platform.ai-platform.io/owner"
+RESTART = "platform.ai-platform.io/restart"
 SPEC = "platform.ai-platform.io/workspace"
 NAME = "portal-workspace"
 SERVICE_ACCESS = "platform.ai-platform.io/workspace-access"
@@ -45,6 +47,10 @@ class Options(BaseModel):
     memory: int = Field(ge=256, le=1048576)
     gpu: int = Field(ge=0, le=16)
     home: int = Field(ge=1, le=4096)
+
+
+class SettingsEdit(Options):
+    version: str = Field(min_length=1, max_length=128)
 
 
 def identity(issuer, subject):
@@ -263,6 +269,10 @@ def placements(core, namespace, selector):
         if status.phase in ("Succeeded", "Failed"):
             continue
         row = status.model_dump(include={"name", "node_name", "phase", "reason"})
+        if status.phase == "Running" and (started := getattr(pod.status, "start_time", None)):
+            row["started_at"] = started.isoformat()
+        if status.phase == "Pending" and (created := getattr(pod.metadata, "creation_timestamp", None)):
+            row["delayed"] = datetime.now(UTC) - created >= timedelta(minutes=5)
         # Scheduler messages can include other tenants' topology. Return known causes only.
         for condition in pod.status.conditions or [] if pod.status else []:
             if condition.type != "PodScheduled" or condition.status != "False":
@@ -281,7 +291,18 @@ def placements(core, namespace, selector):
 
 
 class Workspaces:
-    def __init__(self, api, project, owner, images, pull_secret=None, egress=None, architecture="amd64"):
+    def __init__(
+        self,
+        api,
+        project,
+        owner,
+        images,
+        pull_secret=None,
+        egress=None,
+        architecture="amd64",
+        image_notes=None,
+    ):
+        self.image_notes = image_notes or {}
         self.architecture = architecture
         self.core = api
         self.apps = client.AppsV1Api(api.api_client)
@@ -335,17 +356,25 @@ class Workspaces:
                     if dep.metadata.deletion_timestamp
                     else ("Running" if dep.status.ready_replicas else "Starting")
                 )
+            pods = (placement.get(meta.name, []) if placement is not None else None) if dep else []
             rows.append(
                 {
                     "id": meta.name,
                     "state": state,
-                    "pods": (placement.get(meta.name, []) if placement is not None else None)
-                    if dep
-                    else [],
+                    "version": getattr(meta, "resource_version", None),
+                    "storage_ready": getattr(getattr(home, "status", None), "phase", None) == "Bound",
+                    "pods": pods,
                     **Options.model_validate_json(meta.annotations[SPEC]).model_dump(),
                 }
             )
-        return {"items": rows, "images": sorted(self.images)}
+        return {
+            "items": rows,
+            "images": sorted(self.images),
+            "image_info": {
+                key: {"digest": value.split("@")[-1][:19], "notes": self.image_notes.get(key, "")}
+                for key, value in self.images.items()
+            },
+        }
 
     def check_policy(self):
         policies = client.NetworkingV1Api(self.core.api_client).list_namespaced_network_policy(
@@ -421,6 +450,38 @@ class Workspaces:
             raise HTTPException(409, "Workspace home unavailable. Refresh the workspace list.")
         return home
 
+    def check_gpu(self, options):
+        # Only reject impossible GPU requests, not temporarily busy GPUs.
+        if options.gpu and not any(
+            (n.metadata.labels or {}).get("kubernetes.io/arch") == self.architecture
+            and n.status
+            and int((n.status.allocatable or {}).get("nvidia.com/gpu", 0)) >= options.gpu
+            for n in _pages(self.core.list_node)
+        ):
+            raise HTTPException(422, "No compatible node advertises this many NVIDIA GPUs.")
+
+    def configure(self, home, edit: SettingsEdit):
+        meta = home.metadata
+        saved = Options.model_validate_json(meta.annotations[SPEC])
+        if meta.resource_version != edit.version or self.deployment(home):
+            raise HTTPException(409, "Refresh and edit a stopped workspace.")
+        if (saved.name, saved.home) != (edit.name, edit.home):
+            raise HTTPException(422, "Workspace name and home size are fixed.")
+        if edit.image not in self.images:
+            raise HTTPException(422, "Select an approved workspace image.")
+        self.check_gpu(edit)
+        options = Options.model_validate(edit.model_dump(exclude={"version"}))
+        path = "/metadata/annotations/" + SPEC.replace("~", "~0").replace("/", "~1")
+        self.core.patch_namespaced_persistent_volume_claim(
+            meta.name,
+            self.ns,
+            [
+                {"op": "test", "path": "/metadata/resourceVersion", "value": edit.version},
+                {"op": "replace", "path": path, "value": options.model_dump_json()},
+            ],
+            _request_timeout=_TIMEOUT,
+        )
+
     def create(self, options):
         if options.image not in self.images:
             raise HTTPException(422, "Select an approved workspace image.")
@@ -432,14 +493,7 @@ class Workspaces:
         self.ensure_pull_secret()
         home = self.existing_home(options)
         if home is None:
-            # Only reject impossible GPU requests, not temporarily busy GPUs.
-            if options.gpu and not any(
-                (n.metadata.labels or {}).get("kubernetes.io/arch") == self.architecture
-                and n.status
-                and int((n.status.allocatable or {}).get("nvidia.com/gpu", 0)) >= options.gpu
-                for n in _pages(self.core.list_node)
-            ):
-                raise HTTPException(422, "No compatible node advertises this many NVIDIA GPUs.")
+            self.check_gpu(options)
             home = self.core.create_namespaced_persistent_volume_claim(
                 self.ns, claim_manifest(self.owner, options), _request_timeout=_TIMEOUT
             )
@@ -475,7 +529,7 @@ class Workspaces:
     def change(self, name, action):
         self.change_home(self.require(name), action)
 
-    def change_home(self, home, action):
+    def change_home(self, home, action, *, operation_id=None):
         name = home.metadata.name
         dep = self.deployment(home)
         if action == "delete":
@@ -489,12 +543,7 @@ class Workspaces:
             self.ensure_pull_secret()
             self.start(home)
         elif action == "stop" and dep:
-            self.apps.delete_namespaced_deployment(
-                name,
-                self.ns,
-                body={"propagationPolicy": "Foreground", "preconditions": {"uid": dep.metadata.uid}},
-                _request_timeout=_TIMEOUT,
-            )
+            self.stop_deployment(name, dep)
         elif action == "restart" and dep and not dep.metadata.deletion_timestamp:
             self.check_policy()
             self.apps.patch_namespaced_deployment(
@@ -503,12 +552,18 @@ class Workspaces:
                 {
                     "metadata": {"resourceVersion": dep.metadata.resource_version},
                     "spec": {
-                        "template": {
-                            "metadata": {"annotations": {"platform.ai-platform.io/restart": str(uuid4())}}
-                        }
+                        "template": {"metadata": {"annotations": {RESTART: str(operation_id or uuid4())}}}
                     },
                 },
                 _request_timeout=_TIMEOUT,
             )
         else:
             raise HTTPException(409, "Workspace state changed. Refresh and try again.")
+
+    def stop_deployment(self, name, dep):
+        self.apps.delete_namespaced_deployment(
+            name,
+            self.ns,
+            body={"propagationPolicy": "Foreground", "preconditions": {"uid": dep.metadata.uid}},
+            _request_timeout=_TIMEOUT,
+        )

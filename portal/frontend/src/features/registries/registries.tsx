@@ -1,3 +1,4 @@
+import {activityKey} from "@/components/operations/api"
 import { useDashboardQuery, validationRefreshMs } from "@/lib/dashboard-query"
 import { useState, type FormEvent } from "react"
 import { Link } from "react-router"
@@ -39,7 +40,8 @@ function RegistryForm({config, name, close}:{config:Config; name:string; close:(
         setResult("Manifest verified · "+digest)
       } else {
         form.reset()
-        await client.invalidateQueries({queryKey:catalog.queryKey})
+        void client.invalidateQueries({queryKey:activityKey})
+      await client.invalidateQueries({queryKey:catalog.queryKey})
         close("Registry saved. Automatic environments update on the next sync.")
       }
     } catch(e) {
@@ -83,7 +85,7 @@ export function Registries() {
     setMessage("")
   }
   return <div className="grid min-w-0 gap-5">
-    <PageHeading title="Registries" demo={false} description="Assign registries in project Settings."
+    <PageHeading title="Registries" demo={false} description={<Link className="underline" to="/activity?resource=registry">Registry history</Link>}
       action={<Button onClick={()=>open("")} disabled={!config || !!edit}>New registry</Button>}/>
     {query.error && <p role="alert">{query.error.message}</p>}
     {message && <p role="status" className={hint}>{message}</p>}
@@ -140,6 +142,7 @@ function Assignment({project,config,notify}:{project:string;config:Config;notify
       notify("")
       await postApi(base+"/projects/"+project,{...rule,revision:config.revision},"Unable to save registry settings.")
       notify("Settings saved. Active scopes above refresh automatically after synchronization.")
+      void client.invalidateQueries({queryKey:activityKey})
       await client.invalidateQueries({queryKey:catalog.queryKey})
     } catch(e) { setError((e as Error).message) }
     finally { setBusy(false) }

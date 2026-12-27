@@ -5,7 +5,7 @@ import { readApi } from "@/lib/api"
 export type Operation = {
   id: string
   project: string
-  kind: "create" | "update" | "delete" | "service" | "workspace"
+  kind: "create" | "update" | "delete" | "service" | "workspace" | "registry"
   own?: boolean
   workspace?: string
   workspace_id?: string | null
@@ -19,9 +19,9 @@ export type Operation = {
   started_at: string
   updated_at: string
   username: string
-  actor: string
+  actor?: string
   failure: string | null
-  revision: string | null
+  revision?: string | null
   commit_base?: string | null
 }
 export type Entry = {
@@ -39,21 +39,22 @@ type Page = {
 }
 type Timeline = { op: Operation; events: Entry[] }
 
-export const operations = (params = "latest=true") =>
-  queryOptions({
-    queryKey: ["operations", "list", params],
-    queryFn: ({ signal }) => readApi<Page>("/admin/operations?" + params, signal),
-    refetchInterval: (query) =>
-      query.state.data?.counts?.running || query.state.data?.items.some((o) => o.status === "Running")
-        ? runningRefreshMs
-        : dashboardRefreshMs,
-  })
+function operationInterval(query:{state:{data?:Page}}) {
+  return query.state.data?.items.some(op=>op.status==="Running") ? runningRefreshMs : dashboardRefreshMs
+}
 
-export const activityQuery = (params = "q=&page=1") =>
+export const latestProjects = queryOptions({
+  queryKey: ["operations", "list", "latest"],
+  queryFn: ({signal}) => readApi<Page>("/admin/operations?latest=true", signal),
+  refetchInterval: operationInterval,
+})
+
+export const activityKey=["activity"] as const
+export const activityQuery = (params: string) =>
   queryOptions({
-    queryKey: ["activity", params],
+    queryKey: [...activityKey, params],
     queryFn: ({ signal }) => readApi<Page>("/activity?" + params, signal),
-    refetchInterval: query => query.state.data?.counts?.running ? runningRefreshMs : dashboardRefreshMs,
+    refetchInterval: operationInterval,
   })
 
 export const timeline = (id: string, service = false) =>

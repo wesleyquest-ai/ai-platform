@@ -70,7 +70,7 @@ async def track(ctx, user, project, env, name, action, target, submit):
             await record(conn, oid, "commit", reason, failed=True)
         raise
     async with store.pool.connection() as conn:
-        if runtime := result.pop("_runtime", None):
+        if runtime := {**result.pop("_runtime", {}), **result.pop("_before", {})}:
             await conn.execute(
                 "UPDATE service_operations SET target=target || %s WHERE id=%s", (Jsonb(runtime), oid)
             )

@@ -1,3 +1,4 @@
+import {activityKey} from "@/components/operations/api"
 import { useDraftGuard } from "@/components/common/unsaved-changes"
 import { useDevelopmentQuota } from "./use-development-quota"
 import { ProjectReview } from "./project-review"
@@ -155,13 +156,13 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
     <p>Saved to GitOps. Checking the catalog and Kubernetes quota.</p>
     <ProjectState id={mutation.variables.id} expected={mutation.variables.project} operation={action} />
     {action === "create" && <p>When the project is active, open Members to assign roles.</p>}
-    {mutation.data.operation_id && <Link className="mr-4 text-primary underline" to={"/projects?operation="+mutation.data.operation_id}>View operation</Link>}
+    {mutation.data.operation_id && <Link className="mr-4 text-primary underline" to={"/activity?resource=project&operation="+mutation.data.operation_id}>View operation</Link>}
     <a className="mr-4 text-primary underline" href={mutation.data.url} target="_blank" rel="noreferrer">
       View commit {mutation.data.commit.slice(0, 8)}
     </a>
     <Button variant="outline" onClick={() => {
       void client.invalidateQueries({queryKey:optionsQuery.queryKey})
-      void client.invalidateQueries({queryKey:["activity"]})
+      void client.invalidateQueries({queryKey:activityKey})
       void client.invalidateQueries(projectsQuery)
       void client.invalidateQueries(projectQuery(mutation.variables.id))
       void client.invalidateQueries(productionQuery(mutation.variables.id))

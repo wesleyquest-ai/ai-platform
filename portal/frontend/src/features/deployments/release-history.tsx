@@ -2,28 +2,63 @@ import { CopyButton } from "@/components/operations/copy-button"
 import { RelativeTime } from "@/components/common/refresh"
 import type { Release } from "./api"
 
-export function ReleaseHistory({ history }: Pick<Release, "history">) {
-  return <section className="space-y-2">
-    <h3 className="font-medium">Recent deployments · GitOps revisions</h3>
-    {!history.length && <p>No history available.</p>}
-    <ol className="divide-y">
-      {history.map(({ revision, deployed }, i) => {
-        const prior = history[i+1]?.revision
-        return <li className="space-y-1 py-2" key={revision + "-" + i}>
+import type { ReactNode } from "react"
+
+export function ReleaseHistory({
+  history,
+  changes,
+}: {
+  history: Release["history"]
+  changes: { id: string; revision?: string; started_at: string; content: ReactNode }[]
+}) {
+  const pending = new Set(changes)
+  const rows = history.map(({ revision, deployed }, i) => {
+    const prior = history[i + 1]?.revision
+    // A retry can share a commit with an earlier request. Keep ambiguous records separate.
+    const matching = revision ? changes.filter((c) => c.revision === revision) : []
+    const change =
+      matching.length === 1 && history.filter((h) => h.revision === revision).length === 1
+        ? matching[0]
+        : undefined
+    if (change) pending.delete(change)
+    return {
+      key: "git-" + i,
+      time: Date.parse(deployed ?? change?.started_at ?? "") || 0,
+      content: (
+        <>
           <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
             <span className={i === 0 ? "font-semibold text-primary" : "text-muted-foreground"}>
               {i === 0 ? "Latest" : i === 1 ? "Previous" : "Earlier"}
               {revision && prior && (revision === prior ? " · Same revision" : " · Revision changed")}
             </span>
-            {deployed && <RelativeTime time={Date.parse(deployed)}/>}
+            {deployed && <RelativeTime time={Date.parse(deployed)} />}
           </div>
           <div className="flex items-center gap-2">
             <code className="min-w-0 break-all text-xs">{revision ?? "—"}</code>
-            {revision && <CopyButton text={revision} label="Copy revision"/>}
+            {revision && <CopyButton text={revision} label="Copy revision" />}
           </div>
           {deployed && <p className="text-xs text-muted-foreground">{new Date(deployed).toLocaleString()}</p>}
-        </li>
-      })}
-    </ol>
-  </section>
+
+          {change?.content}
+        </>
+      ),
+    }
+  })
+  for (const op of pending)
+    rows.push({ key: op.id, time: Date.parse(op.started_at) || 0, content: <>{op.content}</> })
+  return (
+    <section className="space-y-2">
+      <h3 className="font-medium">Deployment history</h3>
+      {!rows.length && <p>No history available.</p>}
+      <ol className="divide-y">
+        {rows
+          .sort((a, b) => b.time - a.time)
+          .map((r) => (
+            <li key={r.key} className="space-y-1 py-3 text-xs">
+              {r.content}
+            </li>
+          ))}
+      </ol>
+    </section>
+  )
 }

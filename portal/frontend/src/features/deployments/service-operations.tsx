@@ -1,35 +1,59 @@
+import { activityKey } from "@/components/operations/api"
 import { History } from "lucide-react"
-import { Link, useSearchParams } from "react-router"
-import { useQueryClient } from "@tanstack/react-query"
-import { OperationSheet } from "@/components/operations/operation-sheet"
+import { Link, useNavigate } from "react-router"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
-import { deploymentKey } from "./api"
+import { type Release, deploymentKey } from "./api"
 
 export function useServiceProgress() {
-  const [, setParams] = useSearchParams()
+  const navigate = useNavigate()
   const client = useQueryClient()
   return (result: { operation_id: string }) => {
-    void client.invalidateQueries({ queryKey: ["activity"] })
+    void client.invalidateQueries({ queryKey: activityKey })
     void client.invalidateQueries({ queryKey: deploymentKey })
     if (!result.operation_id) return
-    setParams(
-      (prev) => {
-        const next = new URLSearchParams(prev)
-        next.delete("release")
-        next.delete("create")
-        next.set("operation", result.operation_id)
-        return next
-      },
-      { replace: true },
-    )
+    void navigate("/activity?" + new URLSearchParams({ resource: "deployment", operation: result.operation_id }), {
+      replace: true,
+    })
   }
 }
 
+export function releasePath(row: Release) {
+  return "/projects/" + row.project + "/releases/" + row.environment + "/" + row.service
+}
+
+// Finish local drafts before navigating. Never replay a write after a network failure.
+export function useServiceChange<T extends { operation_id: string }>({
+  mutationFn,
+  onSuccess,
+  row,
+}: {
+  mutationFn: () => Promise<T>
+  onSuccess: () => void
+  row?: Release
+}) {
+  const progress = useServiceProgress()
+  const client = useQueryClient()
+  return useMutation({
+    retry: false,
+    mutationFn,
+    onSuccess: (result) => {
+      onSuccess()
+      if (row) void client.invalidateQueries({ queryKey: [releasePath(row)] })
+      progress(result)
+    },
+  })
+}
+
 export function ServiceOperations({ project }: { project?: string }) {
-  const params = new URLSearchParams({resource:"deployment"})
-  if (project) params.set("project",project)
-  return <>
-    <OperationSheet service />
-    <Button variant="outline" asChild><Link aria-label="Deployment activity" to={"/activity?"+params}><History/>Activity</Link></Button>
-  </>
+  const params = new URLSearchParams({ resource: "deployment" })
+  if (project) params.set("project", project)
+  return (
+    <Button variant="outline" asChild>
+      <Link aria-label="Deployment activity" to={"/activity?" + params}>
+        <History />
+        Activity
+      </Link>
+    </Button>
+  )
 }

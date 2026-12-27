@@ -1,3 +1,4 @@
+import { cpuLabel, memoryLabel } from "@/lib/format-compute"
 import { RuntimeFields, type runtimeRows, invalid } from "@/components/common/runtime-fields"
 import { ServiceExposure, modeName } from "./service-exposure"
 import { bounds, scale, toApi } from "@/lib/resource-units"
@@ -40,6 +41,9 @@ export function ReviewForm({
   const [resources, setResources] = useState(data.resources)
   const [confirmed, setConfirmed] = useState(false)
   const first = !data.production_uid
+  function totals(r:Resources,count=r.replicas) {
+    return [count+" pods",cpuLabel(count*r.cpu/1000),memoryLabel(count*r.memory*2**20)].join(" · ")
+  }
   const same = !data.initial && data.current === data.digest
   return (
     <form onChangeCapture={edit}
@@ -115,10 +119,11 @@ export function ReviewForm({
                 rollout.
               </p>
             )}
-            <p>
-              Including one temporary pod · {resources.replicas + 1} pods ·{" "}
-              {(resources.replicas + 1) * resources.cpu / 1000} cores · {(resources.replicas + 1) * resources.memory / 1024} GiB
-            </p>
+            <div className="space-y-1 rounded-lg bg-muted p-3 tabular-nums">
+              <p>Before · {first?"Not deployed":totals(data.resources)}</p>
+              <p>After · {totals(resources)}</p>
+              <p>Including one temporary pod · {totals(resources,resources.replicas+1)}</p>
+            </div>
             <label className="flex items-start gap-2 rounded-md border border-warning p-3">
               <input
                 type="checkbox"

@@ -7,7 +7,7 @@ import { StatusBadge } from "@/components/common/status-badge"
 import { Card, CardTitle } from "@/components/ui/card"
 
 export function RecentOperations({ project }: { project?: string }) {
-  const params = project ? "project=" + encodeURIComponent(project) : "q=&page=1"
+  const params = "q=&page=1" + (project ? "&project=" + encodeURIComponent(project) : "")
   const query = useDashboardQuery(activityQuery(params))
   const items = query.data?.items.slice(0, 5)
   return (
@@ -29,7 +29,7 @@ export function RecentOperations({ project }: { project?: string }) {
           >
             <div className="min-w-0 break-all">
               <strong>{operationLabels(o).title}</strong> · {operationLabels(o).target}
-              {!project && (o.workspace || o.service) && " · " + o.project}
+              {!project && o.kind!=="registry" && (o.workspace || o.service) && " · " + o.project}
               <div className="text-xs text-muted-foreground">
                 {o.username} · {new Date(o.started_at).toLocaleString()}
               </div>

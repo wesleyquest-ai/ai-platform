@@ -242,15 +242,33 @@ def _quota_status(api, namespace, mode, kubeconfig, expected):
     return "Active"
 
 
+def claim_consumers(api, namespace):
+    consumers = {}
+    try:
+        for pod in _pages(api.list_namespaced_pod, namespace):
+            if pod.status and pod.status.phase in ("Failed", "Succeeded"):
+                continue
+            for volume in pod.spec.volumes or []:
+                if claim := volume.persistent_volume_claim:
+                    consumers.setdefault(claim.claim_name, set()).add(pod.metadata.name)
+    except (ApiException, HTTPError, OSError):
+        return None
+    return consumers
+
+
 def read_inventory(
     namespace: str, mode: KubernetesMode, kubeconfig: str | None, section: str
 ) -> list[dict[str, str]]:
     with _core_api(mode, kubeconfig) as api:
         if section == "storage":
+            consumers = claim_consumers(api, namespace)
             return [
                 {
                     "name": p.metadata.name,
                     "status": p.status.phase or "Unknown",
+                    "pods": ", ".join(sorted(consumers.get(p.metadata.name, ())))
+                    if consumers is not None
+                    else "Unknown",
                     "access_modes": ", ".join(p.spec.access_modes or []) or "—",
                     "storage_class": p.spec.storage_class_name or "—",
                     "capacity": (p.status.capacity or {}).get("storage", "—"),

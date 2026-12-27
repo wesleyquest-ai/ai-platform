@@ -8,24 +8,15 @@ from fastapi import APIRouter, HTTPException, Query
 from ..catalog import ProjectId
 from .dependencies import Context
 
+ACCESS = """issuer=%(issuer)s AND (%(admin)s OR (resource<>'registry' AND (project=ANY(%(owners)s)
+                       OR (project=ANY(%(allowed)s) AND actor=%(actor)s))))"""
+
 
 def router(ctx: Context):
     api = APIRouter(prefix="/activity")
     Viewer = ctx.viewer
 
-    @api.get("")
-    async def listing(
-        user: Viewer,
-        q: str = Query("", max_length=100),
-        project: ProjectId | None = None,
-        resource: Literal["project", "workspace", "deployment"] | None = None,
-        service: str | None = Query(None, max_length=63),
-        environment: Literal["dev", "prod"] | None = None,
-        status: Literal["Running", "Failed", "Succeeded"] | None = None,
-        hours: Literal["24", "168", "720"] | None = None,
-        page: int = Query(1, ge=1, le=100000),
-        operation: UUID | None = None,
-    ):
+    def scope(user):
         if not user:
             raise HTTPException(401, "Sign in required.")
         db = ctx.auth.memberships
@@ -33,19 +24,60 @@ def router(ctx: Context):
             raise HTTPException(503, "Activity unavailable.")
         allowed = [p for p in ctx.project_ids() if user.can_read(p)] if not user.admin else []
         owners = [p for p in allowed if user.roles.get(p) == "owner"]
+        return db, dict(issuer=db.issuer, admin=user.admin, actor=user.id, owners=owners, allowed=allowed)
+
+    @api.get("/running")
+    async def running(user: Viewer, watch: bool = False):
+        db, access = scope(user)
+        async with db.pool.connection() as conn:
+            rows = await conn.execute(
+                """SELECT count(*) AS running FROM management_activity
+                   WHERE phase NOT IN ('done','verified') AND failure IS NULL AND """
+                + ACCESS,
+                access,
+            )
+            result = await rows.fetchone()
+            if watch:
+                recent = await conn.execute(
+                    """SELECT id,project,kind,action,service,workspace,environment,
+                    CASE WHEN failure IS NULL THEN 'Succeeded' ELSE 'Failed' END AS status
+                    FROM management_activity WHERE updated_at>=now()-interval '1 hour'
+                    AND (failure IS NOT NULL OR phase IN ('done','verified')) AND """
+                    + ACCESS
+                    + " ORDER BY updated_at DESC,id LIMIT 30",
+                    access,
+                )
+                result["recent"] = await recent.fetchall()
+            return result
+
+    @api.get("")
+    async def listing(
+        user: Viewer,
+        q: str = Query("", max_length=100),
+        project: ProjectId | None = None,
+        resource: Literal["project", "workspace", "deployment", "registry"] | None = None,
+        service: str | None = Query(None, max_length=63),
+        environment: Literal["dev", "prod"] | None = None,
+        status: Literal["Running", "Failed", "Succeeded"] | None = None,
+        hours: Literal["24", "168", "720", "2160"] | None = None,
+        page: int = Query(1, ge=1, le=100000),
+        operation: UUID | None = None,
+    ):
+        db, access = scope(user)
         async with db.pool.connection() as conn:
             rows = await conn.execute(
                 """WITH visible AS (
                     SELECT id,username,project,resource,kind,action,service,environment,workspace,
                       actor=%(actor)s AS own,workspace_id,phase,started_at,updated_at,
                       CASE WHEN failure IS NOT NULL THEN 'Failed'
-                           WHEN phase='done' THEN 'Succeeded' ELSE 'Running' END AS status,
+                           WHEN phase IN ('done','verified') THEN 'Succeeded' ELSE 'Running' END AS status,
                       CASE WHEN resource='project' AND NOT %(admin)s AND failure IS NOT NULL
                            THEN 'Project operation failed. Contact a platform administrator.'
                            ELSE failure END AS failure
-                    FROM portal_activity
-                    WHERE issuer=%(issuer)s AND (%(admin)s OR project=ANY(%(owners)s)
-                       OR (project=ANY(%(allowed)s) AND actor=%(actor)s))
+                    FROM management_activity
+                    WHERE """
+                + ACCESS
+                + """
                     AND (%(operation)s::uuid IS NULL OR id=%(operation)s)
                 ), matches AS (
                     SELECT * FROM visible WHERE (%(project)s::text IS NULL OR project=%(project)s)
@@ -54,8 +86,9 @@ def router(ctx: Context):
                     AND (%(environment)s::text IS NULL OR environment=%(environment)s)
                     AND (%(hours)s::integer IS NULL OR
                          started_at>=now()-make_interval(hours=>%(hours)s::integer))
-                    AND strpos(lower(concat_ws(' ',action,CASE WHEN kind='service' THEN 'service'
-                        ELSE resource END,project,workspace,service,environment,username)),lower(%(q)s))>0
+                    AND (%(q)s='' OR
+                         strpos(lower(concat_ws(' ',action,CASE WHEN kind='service' THEN 'service'
+                        ELSE resource END,project,workspace,service,environment,username)),lower(%(q)s))>0)
                 ), page AS (
                     SELECT * FROM matches WHERE (%(status)s::text IS NULL OR status=%(status)s)
                     ORDER BY started_at DESC,id LIMIT 16 OFFSET %(offset)s
@@ -66,11 +99,7 @@ def router(ctx: Context):
                     (SELECT json_agg(page ORDER BY started_at DESC,id) FROM page) AS items
                 FROM matches""",
                 dict(
-                    issuer=db.issuer,
-                    admin=user.admin,
-                    actor=user.id,
-                    owners=owners,
-                    allowed=allowed,
+                    **access,
                     project=project,
                     resource=resource,
                     service=service,
@@ -84,6 +113,16 @@ def router(ctx: Context):
             )
             counts = await rows.fetchone()
             items = counts.pop("items") or []
+            configured = {
+                r["id"]: r for r in items[:15] if r["kind"] == "workspace" and r["action"] == "configure"
+            }
+            if configured:
+                changes = await conn.execute(
+                    "SELECT id,changes FROM workspace_operations WHERE issuer=%s AND id=ANY(%s::uuid[])",
+                    (db.issuer, list(configured)),
+                )
+                for record in await changes.fetchall():
+                    configured[str(record["id"])]["target"] = record["changes"]
             return {"items": items[:15], "more": len(items) > 15, "counts": counts}
 
     return api

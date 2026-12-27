@@ -188,6 +188,12 @@ def test_manage(monkeypatch):
     monkeypatch.setattr(services.service_runtime, "store", store)
     data = {"variables": {"APP_ENV": "prod"}, "secrets": {"APP_TOKEN": "private-value"}}
     result = submit("configure", confirmation=APP, resources=resources, runtime=data)
+    assert result["_before"] == {
+        "before_cpu": SPEC.cpu,
+        "before_memory": SPEC.memory,
+        "before_replicas": SPEC.replicas,
+        "before_exposure": SPEC.exposure,
+    }
     assert "private-value" not in str(result) + str(git.write.call_args)
     assert store.call_args.args[1] == KEY + "-prod"
     env_files = PROD | git.write.call_args.args[1]

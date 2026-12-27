@@ -9,7 +9,7 @@ import { Deployments } from "../deployments/deployments"
 import { Inventory, Pods } from "./development-resources"
 import { QueryFeedback } from "@/components/common/feedback"
 import { hasWorkspaceRole } from "@/config/navigation"
-import { quantity, quotaLabel } from "./quota-meter"
+import { quantity, quotaLabel } from "@/lib/quota"
 import { Favorite, usePreferences, useVisit, roleFor } from "./preferences"
 import { RecentOperations } from "../activity/recent-operations"
 import { SquareTerminal } from "lucide-react"
@@ -128,8 +128,8 @@ function Resources({data,production=false}:{data:KubernetesProjectDetail;product
     {section && <Link className="text-sm text-primary underline" to={"?env="+(production?"prod":"dev")}>All resources</Link>}
     {(!section || section==="storage") && <Card className="min-w-0 gap-3 p-5 shadow-none">
       <CardTitle>Storage volumes</CardTitle>
-      <CardDescription>Requests against quota · Volume capacity does not measure disk usage.</CardDescription>
-      {entries.map(e=><div key={e.resource} className="space-y-1 text-sm">
+      <CardDescription>Capacity is reserved space. Used is measured separately.</CardDescription>
+      {(section || !data.quotas.some(q=>q.name==="project-capacity")) && entries.map(e=><div key={e.resource} className="space-y-1 text-sm">
         <p>{e.resource==="requests.storage"?"Storage requested":"PVC count"} · {quotaLabel(e.resource,quantity(e.used))} / {quotaLabel(e.resource,quantity(e.hard))}</p>
         <QuotaMeter label={e.resource} resource={e.resource} used={quantity(e.used)} hard={quantity(e.hard)}/>
       </div>)}

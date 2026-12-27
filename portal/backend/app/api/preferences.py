@@ -33,7 +33,7 @@ def router(ctx: Context):
             rows = await conn.execute(
                 """
               WITH visible AS (SELECT unnest(%s::text[]) AS project),
-              counts AS (SELECT project,count(*) AS members FROM project_members
+              counts AS (SELECT project,count(*) AS members FROM effective_members
                 WHERE issuer=%s GROUP BY project),
               changes AS (SELECT project,min(started_at) FILTER (WHERE kind='create') AS created_at,
                 max(updated_at) AS updated_at FROM project_changes

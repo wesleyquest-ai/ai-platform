@@ -2,15 +2,37 @@ import { dashboardRefreshMs, runningRefreshMs } from "@/lib/dashboard-query"
 import { apiQuery } from "@/lib/api"
 
 export type Workspace = {
-  pods?: null | {name?: string;node_name:string|null;phase:string;reason:string|null;causes?:string[]}[]
-  id: string; name: string; state: string; image: string
-  cpu: number; memory: number; gpu: number; home: number
+  version?: string
+  storage_ready?: boolean
+  pods?:
+    | null
+    | {
+        delayed?: boolean
+        started_at?: string
+        name?: string
+        node_name: string | null
+        phase: string
+        reason: string | null
+        causes?: string[]
+      }[]
+  id: string
+  name: string
+  state: string
+  image: string
+  cpu: number
+  memory: number
+  gpu: number
+  home: number
 }
-export type Inventory = { items: Workspace[]; images: string[] }
-type Mine = {enabled:boolean;projects:Record<string,Inventory|null>}
+export type Inventory = {
+  image_info?: Record<string, { digest: string; notes: string }>
+  items: Workspace[]
+  images: string[]
+}
+export type Mine = { enabled: boolean; projects: Record<string, Inventory | null> }
 
 function transitioning(inventory?: Inventory | null) {
-  return inventory?.items.some(item => ["Starting", "Stopping", "Deleting"].includes(item.state))
+  return inventory?.items.some((item) => ["Starting", "Stopping", "Deleting"].includes(item.state))
 }
 
 export const mineQuery = {
@@ -19,7 +41,12 @@ export const mineQuery = {
     Object.values(query.state.data?.projects ?? {}).some(transitioning) ? runningRefreshMs : dashboardRefreshMs,
 }
 
-export function workspaceQuery(path: string) {
+export function workspacePath(project: string) {
+  return "/projects/" + encodeURIComponent(project) + "/workspaces"
+}
+
+export function workspaceQuery(project: string) {
+  const path = workspacePath(project)
   return {
     ...apiQuery<Inventory>(path),
     refetchInterval: (query: { state: { data?: Inventory } }) =>
@@ -28,7 +55,12 @@ export function workspaceQuery(path: string) {
 }
 
 export function problemPod(w: Workspace) {
-  return w.pods?.find(p => p.phase === "Failed" || (p.reason && !["ContainerCreating", "PodInitializing", "Completed"].includes(p.reason)))
+  return w.pods?.find(
+    (p) =>
+      p.delayed ||
+      p.phase === "Failed" ||
+      (p.reason && !["ContainerCreating", "PodInitializing", "Completed"].includes(p.reason)),
+  )
 }
 
 export function workspaceIssue(w: Workspace) {

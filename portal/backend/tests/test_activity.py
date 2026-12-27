@@ -1,4 +1,7 @@
 import os
+from contextlib import nullcontext
+from types import SimpleNamespace as NS
+from unittest.mock import Mock
 from uuid import uuid4
 
 import httpx
@@ -10,12 +13,16 @@ from test_releases import PROJECT, context
 from app.api import activity
 from app.api.workspaces import record_request
 from app.db import Memberships
+from app.services import workspaces as ws
 
 
 @pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="dedicated PostgreSQL")
-def test_activity_scope_counts_filters_and_workspace_outcomes():
+def test_activity_scope_counts_filters_and_workspace_outcomes(monkeypatch):
     ctx, user = context()
     db = ctx.auth.memberships = Memberships(os.environ["TEST_DATABASE_URL"], str(uuid4()))
+    ctx.settings.workspace_enabled = True
+    ctx.auth.issuer = db.issuer
+    monkeypatch.setattr(ws, "confirmed", lambda ctx, op: op["workspace_id"] == "ws-ok")
     app = FastAPI()
     app.include_router(activity.router(ctx))
 
@@ -34,12 +41,12 @@ def test_activity_scope_counts_filters_and_workspace_outcomes():
                     VALUES (%s,'another','Alice',%s,'prod','api','deploy','{"admin":true}')""",
                     (db.issuer, PROJECT),
                 )
-            async with record_request(db, user, PROJECT, "create", "training"):
+            async with record_request(db, user, PROJECT, "create", "training", "ws-ok"):
                 pass
             with pytest.raises(HTTPException):
                 async with record_request(db, user, PROJECT, "stop", "training"):
                     raise HTTPException(409, "private diagnostic")
-            async with record_request(db, user, "removed", "delete", "old"):
+            async with record_request(db, user, "project-removed", "delete", "old"):
                 pass
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url=ctx.auth.origin
@@ -51,6 +58,9 @@ def test_activity_scope_counts_filters_and_workspace_outcomes():
                     assert "private diagnostic" not in response.text or user.admin
                     return response.json()
 
+                assert (await client.get("/activity/running")).json() == {"running": 2}
+                await ws.verify_pending(ctx)
+                assert (await client.get("/activity/running")).json() == {"running": 1}
                 result = await feed(status="Failed")
                 assert result["counts"] == dict(total=4, failed=2, running=1, succeeded=1)
                 assert len(result["items"]) == 2
@@ -59,14 +69,67 @@ def test_activity_scope_counts_filters_and_workspace_outcomes():
                 assert not (await feed(service="api", environment="dev"))["items"]
                 assert (await feed(service="api", environment="prod"))["items"] == [item]
                 user.roles[PROJECT] = "developer"
+                assert (await client.get("/activity/running")).json() == {"running": 0}
                 assert not (await feed(operation=item["id"]))["items"]
                 assert (await feed(project=PROJECT, q="training"))["counts"]["total"] == 2
                 user.projects = []
                 assert not (await feed())["items"]
                 user.admin = True
                 assert (await feed())["counts"]["total"] == 5
+                async with db.pool.connection() as conn:
+                    await conn.execute(
+                        """UPDATE workspace_operations SET started_at=now()-interval '16 minutes'
+                                          WHERE issuer=%s AND phase='verify'""",
+                        (db.issuer,),
+                    )
+                await ws.verify_pending(ctx)
+                assert (await feed(project="project-removed"))["counts"]["failed"] == 1
                 assert (await feed(operation=item["id"]))["items"] == [item]
+                async with record_request(db, user, PROJECT, "configure", "training", "ws-ok") as record:
+                    record["changes"] = {"before_cpu": 500, "cpu": 1000}
+                (configuration,) = (await feed(operation=str(record["operation_id"])))["items"]
+                assert configuration["target"] == record["changes"]
+                assert configuration["status"] == "Succeeded"
+                user.admin = False
+                user.id = "unrelated"
+                assert (await feed(operation=str(record["operation_id"])))["items"] == []
         finally:
             await db.pool.close()
 
     run(exercise)
+
+
+def test_verify_observes_readiness_restart_token_shutdown_and_cleanup(monkeypatch):
+    ctx, _ = context()
+    ctx.auth.issuer = "test"
+    manager = Mock()
+    monkeypatch.setattr(ws, "connect", lambda *_: nullcontext(manager))
+    op = dict(id=uuid4(), actor="user", project=PROJECT, workspace_id="ws-test", action="create")
+    manager.deployment.return_value = NS(metadata=NS(deletion_timestamp=None), status=NS(ready_replicas=1))
+    ready = NS(type="Ready", status="False")
+    pod = NS(
+        metadata=NS(deletion_timestamp=None, annotations={}), status=NS(phase="Running", conditions=[ready])
+    )
+    pods = manager.core.list_namespaced_pod.return_value
+    pods.items = [pod]
+    assert not ws.confirmed(ctx, op)
+    ready.status = "True"
+    assert ws.confirmed(ctx, op)
+    assert ws.confirmed(ctx, op | {"action": "start"})
+    op["action"] = "restart"
+    assert not ws.confirmed(ctx, op)
+    pod.metadata.annotations[ws.RESTART] = str(op["id"])
+    assert ws.confirmed(ctx, op)
+    pod.metadata.deletion_timestamp = "now"
+    assert not ws.confirmed(ctx, op)
+    manager.deployment.return_value = None
+    op["action"] = "stop"
+    assert not ws.confirmed(ctx, op)
+    pods.items = []
+    assert ws.confirmed(ctx, op)
+    op["action"] = "delete"
+    manager.core.read_namespaced_persistent_volume_claim.return_value = None
+    manager.apps.read_namespaced_deployment.return_value = None
+    assert not ws.confirmed(ctx, op)
+    manager.core.read_namespaced_service.return_value = None
+    assert ws.confirmed(ctx, op)

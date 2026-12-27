@@ -149,6 +149,27 @@ def test_grants_and_origin(portal):
     manager.create.assert_called_once()
 
 
+def test_settings_endpoint_is_locked_and_owner_scoped(portal):
+    client, manager, auth = portal
+    conn = AsyncMock()
+    auth.memberships.pool.connection.return_value = nullcontext(conn)
+    name = f"ws-{uuid4()}"
+    url = BASE + "/" + name + "/settings"
+    data = {**OPTS, "version": "3"}
+    manager.require.return_value.metadata.annotations = {w.SPEC: json.dumps(OPTS)}
+    assert client.post(url, json=data).status_code == 403
+    conn.execute.return_value.fetchone.return_value = {"held": False}
+    assert client.post(url, json=data, headers={"Origin": ORIGIN}).status_code == 409
+    manager.configure.assert_not_called()
+    conn.execute.return_value.fetchone.return_value = {"held": True}
+    assert client.post(url, json=data, headers={"Origin": ORIGIN}).status_code == 200
+    manager.require.assert_called_with(name)
+    manager.configure.assert_called_once_with(manager.require.return_value, w.SettingsEdit(**data))
+    assert conn.execute.call_args.args[1][0] == "verified"
+    auth.memberships.roles.return_value = {PROJECT: "viewer"}
+    assert client.post(url, json=data, headers={"Origin": ORIGIN}).status_code == 403
+
+
 def test_ticket_and_revocation(portal):
     client, manager, auth = portal
     url = f"{BASE}/ws-{uuid4()}/access/open"
@@ -517,7 +538,14 @@ def test_workspace_placement_is_scoped_and_preserves_pending_reason():
             message="0/3 nodes are available: 1 Insufficient memory, 2 Insufficient cpu. other-tenant",
         )
     ]
+    from datetime import UTC, datetime
+
+    started = datetime(2026, 1, 1, tzinfo=UTC)
+    core.list_namespaced_pod.return_value.items[1].metadata.creation_timestamp = started
+    core.list_namespaced_pod.return_value.items[0].status.start_time = started
     result = w.placements(core, PROJECT, selector)
+    assert result["a"][0].pop("started_at") == started.isoformat()
+    assert result["b"][0]["delayed"]
     assert result["b"][0]["causes"] == ["cpu", "memory"]
     assert "other-tenant" not in json.dumps(result)
     assert core.list_namespaced_pod.call_args.kwargs["label_selector"] == selector
@@ -586,3 +614,32 @@ def test_storage_scope(portal):
     assert client.get("/api/v1/infrastructure/storage").status_code == 403
     assert client.get("/api/v1/projects/project-other/storage-usage").status_code == 403
     assert client.get(f"/api/v1/projects/{PROJECT}/storage-usage").json() == {}
+
+
+def test_settings_only_patch_stopped_home():
+    owner = w.identity("issuer", "alice")
+    meta = w.claim_manifest(owner, w.Options(**OPTS))["metadata"]
+    home = SimpleNamespace(metadata=SimpleNamespace(**meta, uid="uid", resource_version="9"))
+    api = Mock()
+    ws = w.Workspaces(api, PROJECT, owner, {"python": IMAGE})
+    ws.apps = Mock()
+    edit = w.SettingsEdit(**{**OPTS, "memory": 2048}, version="9")
+    ws.apps.read_namespaced_deployment.return_value.metadata.owner_references = [
+        SimpleNamespace(uid="uid", kind="PersistentVolumeClaim")
+    ]
+    with pytest.raises(HTTPException):
+        ws.configure(home, edit)
+    ws.apps.read_namespaced_deployment.return_value = None
+    for invalid in ({"version": "8"}, {"name": "other"}, {"home": 12}, {"image": "unknown"}):
+        with pytest.raises(HTTPException):
+            ws.configure(home, edit.model_copy(update=invalid))
+    patch = api.patch_namespaced_persistent_volume_claim
+    patch.assert_not_called()
+    ws.configure(home, edit)
+    name, namespace, changes = patch.call_args.args
+    assert name == home.metadata.name and namespace == PROJECT + "-dev"
+    assert changes[0] == {"op": "test", "path": "/metadata/resourceVersion", "value": "9"}
+    assert changes[1]["path"] == "/metadata/annotations/platform.ai-platform.io~1workspace"
+    assert len(changes) == 2 and json.loads(changes[1]["value"]) == {**OPTS, "memory": 2048}
+    api.delete_namespaced_persistent_volume_claim.assert_not_called()
+    ws.apps.create_namespaced_deployment.assert_not_called()

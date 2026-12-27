@@ -1,6 +1,6 @@
-export function EnvironmentBadge({ environment }: { environment: string }) {
+export function EnvironmentBadge({ environment, full = false }: { environment: string; full?:boolean }) {
   const tone = environment === "prod" ? "bg-environment-prod-subtle text-environment-prod" : "bg-info-subtle text-environment-dev"
   return <span className={"inline-flex shrink-0 rounded px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide " + tone}>
-    {environment}
+    {full && environment==="prod" ? "Production" : full && environment==="dev" ? "Development" : environment}
   </span>
 }

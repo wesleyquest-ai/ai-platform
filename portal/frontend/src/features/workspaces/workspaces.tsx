@@ -1,7 +1,8 @@
+import {pageNumber} from "@/lib/list"
 import { WorkspaceSplit } from "./workspace-split"
 import { StatusFilters } from "@/components/common/status-filters"
 import { Button } from "@/components/ui/button"
-import { useVisibility } from "@/hooks/use-preference"
+import { usePreference,useVisibility } from "@/hooks/use-preference"
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu"
 import { filterParams } from "@/lib/filter-params"
 import { QueryFeedback } from "@/components/common/feedback"
@@ -57,14 +58,18 @@ function PersonalWorkspaces() {
   const query=useDashboardQuery(mineQuery)
   const [params,setParams]=useSearchParams()
   const project=params.get("project")??""
-  const state=params.get("state")??""
+  const [savedState,saveState]=usePreference("workspace-status")
+  const state=params.get("state")??(params.size===0?savedState:"")
   const search=params.get("q")??""
   const [resources,setResources] = useVisibility("workspace-resources")
   const [gpu,setGpu] = useVisibility("workspace-gpu")
   const [requested,setRequested] = useVisibility("workspace-requested")
   function filter(key:string,value:string) {
     const reset = key === "project" ? ["create", "page"] : key === "page" ? [] : ["page"]
-    setParams(filterParams(params, key, value, [...reset,"workspace","workspaceProject"]), {replace:true})
+    if(key==="state")saveState(value)
+    const current=new URLSearchParams(params)
+    if(state)current.set("state",state)
+    setParams(filterParams(current, key, value, [...reset,"workspace","workspaceProject"]), {replace:true})
   }
   if (!query.data) return <QueryFeedback query={query} />
   const entries=Object.entries(query.data.projects)
@@ -88,7 +93,7 @@ function PersonalWorkspaces() {
   }).filter(([,inv]) => !filtered || !inv || inv.items.length)
   const size = 8
   const pages = Math.max(1, Math.ceil(visible.length / size))
-  const page = Math.min(pages, Math.max(1, Math.floor(Number(params.get("page"))) || 1))
+  const page = Math.min(pages, pageNumber(params.get("page")))
   const pageRows = visible.slice((page-1)*size,page*size)
   const count = visible.reduce((n,[,inv]) => n + (inv?.items.length ?? 0), 0)
   return <>
@@ -112,7 +117,7 @@ function PersonalWorkspaces() {
             <DropdownMenuCheckboxItem checked={requested} onCheckedChange={setRequested}>Home requested</DropdownMenuCheckboxItem>
           </DropdownMenuContent>
         </DropdownMenu>}
-        {(project || state || search) && <ClearFilters clear={()=>setParams({})}/>}
+        {(project || state || search) && <ClearFilters clear={()=>{saveState("");setParams({})}}/>}
       </div>
       <p role="status" className={visible.length ? "sr-only" : "text-sm text-muted-foreground"}>{project && !(project in query.data.projects) ? "Project unavailable." :
         !visible.length ? "No matching workspaces." : count+" workspace"+(count===1?"":"s")}</p>

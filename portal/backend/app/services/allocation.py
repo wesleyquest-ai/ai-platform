@@ -36,25 +36,28 @@ async def read_capacity(settings: Settings) -> InfrastructureSnapshot:
         raise HTTPException(503, "Cannot verify Kubernetes nodes. Check list nodes permission.") from exc
 
 
-async def workspace_fit(settings: Settings, cpu: int, memory: int, gpu: int = 0) -> bool | None:
-    """Estimate one pod's fit without exposing cluster inventory to a project member."""
-    if not settings.infrastructure_enabled or not settings.prometheus_url:
-        return None
+async def placement(settings: Settings, cpu: int, memory: int, gpu: int):
+    capacity = await read_capacity(settings)
     try:
-        capacity = await read_capacity(settings)
-        requests = await infrastructure.scheduled_requests(settings.prometheus_url)
+        requests = (
+            await infrastructure.scheduled_requests(settings.prometheus_url)
+            if settings.prometheus_url
+            else {}
+        )
     except (HTTPException, httpx.HTTPError, ValueError):
-        return None
-
-    unknown = not capacity.nodes
+        requests = {}
+    rows = []
     for node in capacity.nodes:
-        if node.ready is False or node.cordoned is True or node.blocked:
-            continue
-        if node.architecture != settings.workspace_architecture or node.allocatable.gpu < gpu:
-            continue
         used = requests.get(node.name)
         total = node.allocatable
-        if (
+        reasons = []
+        if node.ready is False or node.cordoned or node.blocked:
+            reasons.append("Unavailable")
+        if node.architecture != settings.workspace_architecture:
+            reasons.append("Architecture")
+        if total.gpu < gpu:
+            reasons.append("GPU")
+        unknown = (
             node.ready is None
             or node.cordoned is None
             or used is None
@@ -62,16 +65,43 @@ async def workspace_fit(settings: Settings, cpu: int, memory: int, gpu: int = 0)
             or total.memory_bytes is None
             or used.cpu_cores is None
             or used.memory_bytes is None
-        ):
-            unknown = True
-            continue
-        if (
-            round((total.cpu_cores - used.cpu_cores) * 1000, 6) >= cpu
-            and total.memory_bytes - used.memory_bytes >= memory * 2**20
-            and (not gpu or total.gpu - used.gpu >= gpu)
-        ):
-            return True
-    return None if unknown else False
+        )
+        cores = ram = free_gpu = None
+        if not unknown:
+            cores = round(total.cpu_cores - used.cpu_cores, 9)
+            ram = total.memory_bytes - used.memory_bytes
+            free_gpu = total.gpu - used.gpu
+            if round(cores * 1000, 6) < cpu:
+                reasons.append("CPU")
+            if ram < memory * 2**20:
+                reasons.append("Memory")
+            if gpu and free_gpu < gpu and "GPU" not in reasons:
+                reasons.append("GPU")
+        rows.append(
+            dict(
+                name=node.name,
+                cpu=cores,
+                memory=ram,
+                gpu=free_gpu,
+                total_gpu=total.gpu,
+                fits=False if reasons else None if unknown else True,
+                reasons=reasons,
+            )
+        )
+    return rows
+
+
+async def workspace_fit(settings: Settings, cpu: int, memory: int, gpu: int = 0) -> bool | None:
+    """Only administrators receive node names and per-node estimates."""
+    if not settings.infrastructure_enabled or not settings.prometheus_url:
+        return None
+    try:
+        rows = await placement(settings, cpu, memory, gpu)
+    except (HTTPException, httpx.HTTPError, ValueError):
+        return None
+    if any(r["fits"] for r in rows):
+        return True
+    return None if not rows or any(r["fits"] is None for r in rows) else False
 
 
 def project_namespaces(settings, ids):

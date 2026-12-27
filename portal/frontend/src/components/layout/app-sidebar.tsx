@@ -1,5 +1,8 @@
-import { useDashboardQuery } from "@/lib/dashboard-query"
-import { activityQuery } from "@/components/operations/api"
+import {activityKey} from "@/components/operations/api"
+import { Notifications } from "@/components/operations/notifications"
+import type { Operation } from "@/components/operations/api"
+import { useDashboardQuery, dashboardRefreshMs, runningRefreshMs } from "@/lib/dashboard-query"
+import { apiQuery } from "@/lib/api"
 import { useQuery } from "@tanstack/react-query"
 import { sessionQuery } from "@/features/auth/api"
 import { Layers3 } from "lucide-react"
@@ -17,7 +20,12 @@ const revision = import.meta.env.VITE_COMMIT_SHA ?? ""
 // The collapsible navigation follows sidebar-07.
 export function AppSidebar() {
   const user = useQuery(sessionQuery).data?.user
-  const running = useDashboardQuery({...activityQuery(),enabled:!!user}).data?.counts?.running
+  const activity = useDashboardQuery({
+    ...apiQuery<{running:number;recent?:Operation[]}>("/activity/running?watch=true",[...activityKey,"running",user?.id]),
+    enabled:!!user,
+    refetchInterval: query => query.state.data?.running ? runningRefreshMs : dashboardRefreshMs,
+  }).data
+  const running=activity?.running
   const { isMobile, setOpenMobile } = useSidebar()
   function closeMobileMenu() {
     if (isMobile) setOpenMobile(false)
@@ -25,6 +33,7 @@ export function AppSidebar() {
 
   return (
     <Sidebar collapsible="icon">
+      {user && <Notifications key={user.id} recent={activity?.recent}/>}
       <SidebarHeader className="px-3 py-2 group-data-[collapsible=icon]:px-2">
         <SidebarMenu>
           <SidebarMenuItem>

@@ -16,6 +16,7 @@ class Settings(BaseSettings, OIDCSettings):
     workspace_egress: list[dict] = []
     workspace_enabled: bool = False
     workspace_architecture: Literal["amd64", "arm64"] = "amd64"
+    workspace_image_notes: dict[str, str] = {}
     workspace_images: dict[str, str] = {}
     workspace_domain: str | None = Field(None, pattern=r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
 

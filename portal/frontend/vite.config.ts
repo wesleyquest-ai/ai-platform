@@ -9,7 +9,7 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), tailwindcss()],
     resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
     build: {
-      rollupOptions: { output: { manualChunks: { charts: ["recharts"], tables: ["@tanstack/react-table"], queries: ["@tanstack/react-query"] } } },
+      rollupOptions: { output: { manualChunks: { router: ["react-router"], charts: ["recharts"], tables: ["@tanstack/react-table"], queries: ["@tanstack/react-query"] } } },
     },
     server: { proxy: { "/api": { target: env.PORTAL_API_TARGET || "http://127.0.0.1:8000" } } },
   }

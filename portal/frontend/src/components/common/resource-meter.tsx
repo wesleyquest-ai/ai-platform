@@ -17,6 +17,13 @@ export function resourceColor(resource: string) {
   return colors[key] ?? "var(--muted-foreground)"
 }
 
+export function ResourceLabel({resource, children}: {resource:string; children:React.ReactNode}) {
+  return <span className="inline-flex items-center gap-1.5 font-medium">
+    <span aria-hidden className="size-2 shrink-0 rounded-full" style={{backgroundColor:resourceColor(resource)}}/>
+    {children}
+  </span>
+}
+
 export function usageTone(percent: number | null) {
   if (percent == null || percent < 85) return undefined
   return percent >= 100 ? "text-destructive" : "text-warning"

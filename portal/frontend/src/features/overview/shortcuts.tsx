@@ -6,7 +6,7 @@ import { Card, CardTitle } from "@/components/ui/card"
 import { StatusBadge } from "@/components/common/status-badge"
 import { infrastructureQuery } from "../infrastructure/api"
 import { platformRows } from "../infrastructure/platform"
-import { usePreferences } from "../projects/preferences"
+import { projectOrder, usePreferences } from "../projects/preferences"
 import type { ProjectDirectory } from "../projects/api"
 
 export function Shortcuts({ projects }: { projects: ProjectDirectory }) {
@@ -14,11 +14,7 @@ export function Shortcuts({ projects }: { projects: ProjectDirectory }) {
   if (!data) return null
   const rows = projects.items
     .filter((p) => data[p.id]?.favorite || data[p.id]?.visited_at)
-    .sort(
-      (a, b) =>
-        Number(data[b.id].favorite) - Number(data[a.id].favorite) ||
-        (data[b.id].visited_at ?? "").localeCompare(data[a.id].visited_at ?? ""),
-    )
+    .sort(projectOrder(data))
     .slice(0, 4)
   if (!rows.length) return null
   return (

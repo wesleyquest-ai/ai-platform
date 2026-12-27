@@ -15,6 +15,7 @@ from .api import (
     administration,
     delivery,
     editor,
+    management,
     members,
     operations,
     overview,
@@ -75,6 +76,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         administration,
         delivery,
         members,
+        management,
         operations,
         preferences,
         workspaces,
@@ -93,6 +95,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         changes.worker(auth.memberships, settings, promotions.first_sync),
                         service_registry.worker(ctx),
                         delivery.worker(ctx),
+                        workspace_service.verify_worker(ctx),
                         *([workspace_service.worker(ctx)] if settings.workspace_enabled else []),
                     )
             elif auth.issuer and settings.projects_file:

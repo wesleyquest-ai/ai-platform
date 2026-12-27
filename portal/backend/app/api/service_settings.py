@@ -293,6 +293,13 @@ async def manage(ctx, user, project, env, name, edit=None):
                     "DELETE FROM development_delivery WHERE issuer=%s AND uid=%s", (auth.issuer, uid)
                 )
             result = {"revision": revision, "submitted": submitted}
+            if edit.action == "configure":
+                result["_before"] = {
+                    "before_" + key: value
+                    for key, value in original_spec.model_dump(
+                        include={"cpu", "memory", "replicas", "exposure"}
+                    ).items()
+                }
             if entries != previous:
                 _, active = service_runtime.describe(name, entries)
                 result["_runtime"] = {

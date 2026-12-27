@@ -5,14 +5,13 @@ import { useDashboardQuery } from "@/lib/dashboard-query"
 import { Favorite,roleFor,usePreferences,type ProjectInfo } from "./preferences"
 import { useUrlFilter } from "@/hooks/use-url-filter"
 import { useMemo } from "react"
-import { useNavigate, useSearchParams } from "react-router"
+import { useNavigate } from "react-router"
 import { Button } from "@/components/ui/button"
 import { sessionQuery } from "../auth/api"
 import { Ellipsis, Plus } from "lucide-react"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import type { Editor } from "./project-manager"
-import { operations } from "@/components/operations/api"
-import { OperationSheet } from "@/components/operations/operation-sheet"
+import { latestProjects } from "@/components/operations/api"
 import { useQuery } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
 import { FolderKanban } from "lucide-react"
@@ -77,12 +76,10 @@ export function ProjectTable({ projects, preview = false, edit }: {
   edit?: (editor: Editor) => void
   projects: ProjectDirectory; preview?: boolean
 }) {
-  const [params] = useSearchParams()
   const user=useQuery(sessionQuery).data?.user
   const prefs=usePreferences(!preview && !projects.demo)
   const [scope,setScope]=useUrlFilter("scope","all")
-  // The sidebar owns the polling interval for the latest operations.
-  const jobs = useDashboardQuery({ ...operations(), enabled: !!edit, refetchInterval: false })
+  const jobs = useDashboardQuery({ ...latestProjects, enabled: !!edit, refetchInterval:false })
   const mine=useDashboardQuery({...mineQuery,enabled:!preview && !projects.demo && hasWorkspaceRole(user)})
   const liveColumns: ColumnDef<ProjectRow>[] = [projectColumn, statusColumn]
   if (!preview) {
@@ -107,7 +104,7 @@ export function ProjectTable({ projects, preview = false, edit }: {
       const op=jobs.data?.items.find(j => j.project===row.original.id)
       const status=("lifecycle" in row.original && row.original.lifecycle) || "Unavailable"
       if (!op) return <StatusBadge status={status}/>
-      return <Link className="focus-ring" to={"?"+new URLSearchParams({...Object.fromEntries(params),operation:op.id})} aria-label={"View latest operation for "+op.project}>
+      return <Link className="focus-ring" to={"/activity?"+new URLSearchParams({resource:"project",operation:op.id})} aria-label={"View latest operation for "+op.project}>
         <StatusBadge status={op.status==="Running" ? (op.kind==="delete" ? "Deleting" : op.kind==="create" ? "Provisioning":"Updating") : status} />
       </Link>
     } })
@@ -149,14 +146,13 @@ export function ProjectTable({ projects, preview = false, edit }: {
 }
 
 function RecentOperations() {
-  const [params] = useSearchParams()
-  const query=useDashboardQuery({ ...operations(), refetchInterval: false })
+  const query=useDashboardQuery(latestProjects)
   const items=query.data?.items.filter(op=>op.status!=="Succeeded") ?? []
   if (!items.length) return <QueryFeedback query={query} />
   return <section className="rounded-xl border bg-card p-4 text-sm">
     <div className="mb-2 flex justify-between"><strong>Project operations</strong><Link className="text-primary underline" to="/activity?resource=project">View activity</Link></div>
     <QueryFeedback query={query} />
-    {items.map(op=><Link className="flex flex-wrap items-center gap-3 py-2 hover:underline" key={op.id} to={"?"+new URLSearchParams({...Object.fromEntries(params),operation:op.id})}>
+    {items.map(op=><Link className="flex flex-wrap items-center gap-3 py-2 hover:underline" key={op.id} to={"/activity?"+new URLSearchParams({resource:"project",operation:op.id})}>
       <StatusBadge status={op.status}/><span>{operationLabels(op).title}</span>{op.project}
     </Link>)}
   </section>
@@ -191,7 +187,7 @@ export function Projects() {
         <dd className="mt-1 text-2xl font-semibold tabular-nums">{value}</dd>
       </div>)}
     </dl>}
-    {operator && <><RecentOperations /><OperationSheet /></>}
+    {operator && <RecentOperations />}
     {projects && !projects.items.length && <EmptyState message={operator?"Create a project to begin.":"Ask a project owner to add your account to a project."} />}
     {projects && projects.items.length>0 && <ProjectTable projects={projects} edit={operator ? ({id, mode}) => navigate(`/projects/${id}/settings?section=${mode}`) : undefined} />}
   </>

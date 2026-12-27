@@ -17,6 +17,8 @@ class Member(BaseModel):
     id: str
     username: str
     role: Role
+    indirect_only: bool = Field(default=False, exclude_if=lambda value: not value)
+    inherited: Role | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class Edit(BaseModel):
@@ -70,7 +72,7 @@ class Memberships:
     async def roles(self, subject: str) -> dict[str, Role]:
         async with self.pool.connection() as conn:
             rows = await conn.execute(
-                "SELECT project,role FROM project_members m WHERE issuer=%s AND subject=%s "
+                "SELECT project,role FROM effective_members m WHERE issuer=%s AND subject=%s "
                 "AND NOT EXISTS (SELECT 1 FROM project_deletions d WHERE d.issuer=m.issuer "
                 "AND d.project=m.project)",
                 (self.issuer, subject),
@@ -80,8 +82,17 @@ class Memberships:
     async def members(self, project: str, first: int):
         async with self.pool.connection() as conn:
             rows = await conn.execute(
-                """SELECT subject AS id,username,role FROM project_members
-                JOIN portal_users USING(issuer,subject) WHERE issuer=%s AND project=%s
+                """SELECT subject AS id,username,coalesce(d.direct,m.role) AS role,
+                g.inherited,d.direct IS NULL AS indirect_only
+                FROM effective_members m JOIN portal_users USING(issuer,subject)
+                LEFT JOIN (SELECT issuer,project,subject,role AS direct FROM project_members) d
+                  USING(issuer,project,subject)
+                LEFT JOIN LATERAL (
+                  SELECT CASE WHEN bool_or(role='developer') THEN 'developer'
+                              WHEN count(*)>0 THEN 'viewer' END AS inherited
+                  FROM portal_groups t WHERE t.issuer=m.issuer AND t.project=m.project
+                    AND m.subject=ANY(t.subjects)
+                ) g ON true WHERE issuer=%s AND project=%s
                 ORDER BY username,subject LIMIT 51 OFFSET %s""",
                 (self.issuer, project, first),
             )
@@ -99,6 +110,10 @@ class Memberships:
             )
             await conn.execute(
                 "DELETE FROM development_delivery WHERE issuer=%s AND project=ANY(%s)",
+                (self.issuer, sorted(projects)),
+            )
+            await conn.execute(
+                "DELETE FROM portal_groups WHERE issuer=%s AND project=ANY(%s)",
                 (self.issuer, sorted(projects)),
             )
             # Concurrent replicas only audit the rows they actually removed.

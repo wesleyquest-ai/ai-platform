@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input"
 import { apiQuery, postApi } from "@/lib/api"
 
 type Role = "viewer" | "developer" | "owner"
-type Member = { id: string; username: string; role: Role }
+type Member = { id: string; username: string; role: Role; inherited?: Role; indirect_only?: boolean }
 type Change = { action: "add" | "remove" | "update"; username: string; member_id?: string; role?: Role; previous?: Role }
 
 function RoleSelect({ role, label, admin, disabled, onChange }: {
@@ -35,6 +35,7 @@ export function Members({ id, admin }: { id: string; admin: boolean }) {
     },
     onSuccess: async (_, change) => {
       void client.invalidateQueries({queryKey:["preferences"]})
+      void client.invalidateQueries({queryKey:["/admin/directory"]})
       if (change.action === "add") {
         setUsername("")
         setRole("viewer")
@@ -67,10 +68,10 @@ export function Members({ id, admin }: { id: string; admin: boolean }) {
       {edit.isSuccess && <p role="status">Membership updated.</p>}
       {!query.data.length && <EmptyState message="No members on this page." />}
       <ul className="divide-y">{query.data.slice(0,50).map(m => {
-        const disabled = edit.isPending || (!admin && m.role === "owner")
+        const disabled = !!m.indirect_only || edit.isPending || (!admin && m.role === "owner")
         const target = { username:m.username, member_id:m.id, previous:m.role }
         return <li className="flex flex-wrap items-center gap-2 py-3" key={m.id}>
-          <span className="mr-auto break-all">{m.username}</span>
+          <span className="mr-auto break-all">{m.username}{m.inherited && <small className="block">Group access · {m.inherited}</small>}</span>
           <RoleSelect role={m.role} label={`Role for ${m.username}`} admin={admin} disabled={disabled}
             onChange={next => {
               setReview({...target, action:"update", role:next})

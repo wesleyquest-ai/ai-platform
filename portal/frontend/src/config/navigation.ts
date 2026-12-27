@@ -1,4 +1,4 @@
-import { Activity, Container, Rocket, FolderKanban, LayoutDashboard, Server, Terminal, type LucideIcon } from "lucide-react"
+import { Users, ScrollText, ChartColumn, Activity, Container, Rocket, FolderKanban, LayoutDashboard, Server, Terminal, type LucideIcon } from "lucide-react"
 import type { PortalUser } from "@/features/auth/api"
 
 type NavigationItem = {
@@ -17,6 +17,9 @@ export const navigation: NavigationItem[] = [
   { label: "Activity", href: "/activity", icon: Activity },
   { label: "Infrastructure", href: "/infrastructure", icon: Server, adminOnly: true, group: "Platform" },
   { label: "Registries", href: "/registries", icon: Container, adminOnly: true },
+  { label: "Reports", href: "/reports", icon: ChartColumn, adminOnly: true },
+  { label: "Users & groups", href: "/directory", icon: Users, adminOnly: true, group:"Administration" },
+  { label: "Audit logs", href: "/audit", icon: ScrollText, adminOnly: true },
 ]
 
 export function hasWorkspaceRole(user?: PortalUser | null, project?: string) {

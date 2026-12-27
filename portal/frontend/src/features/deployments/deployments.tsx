@@ -40,7 +40,7 @@ export function Deployments({project,canRegister,production}: {project?: string;
       void navigate(-1)
       return
     }
-    const next = filterParams(params, key, value, key === "release" ? [] : ["release"])
+    const next = filterParams(params, key, value, key === "release" ? ["tab"] : ["release","tab"])
     setParams(next, {
       replace: key === "q" || (key === "release" && (!value || params.has("release"))),
       state: key === "release" && value && (!params.has("release") || location.state?.openedRelease) ? { openedRelease: true } : null,
@@ -84,12 +84,12 @@ export function Deployments({project,canRegister,production}: {project?: string;
             options={[["","All projects"],...choices([...new Set((query.data ?? []).map(r=>r.project))].sort())]}/>}
           {filtering && <ClearFilters clear={()=>setParams(prev=>{
             const next = new URLSearchParams(prev)
-            for (const key of ["q","project","env","status","release"]) next.delete(key)
+            for (const key of ["q","project","env","status","release","tab"]) next.delete(key)
             return next
           })}/>}
         </div>
         <SplitView name="Deployment" initial={35} selected={detail?.application} close={()=>update("release","")}
-          detail={detail && <DeploymentDetail key={detail.application} release={detail}/>}
+          detail={detail && <DeploymentDetail key={detail.application} release={detail} initialTab={params.get("tab")}/>}
           summary={detail && <DeploymentList rows={visible} selected={detail} select={id=>update("release",id)}/>}>
           {!visible.length ? <EmptyState message={filtering ? "No deployments match these filters." : "No service deployments registered yet."} /> :
             <ServiceTable rows={visible} all={query.data} environment={environment} project={project} select={r=>update("release",r.application)}/>}

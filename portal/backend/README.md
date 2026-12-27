@@ -203,15 +203,36 @@ incompatible format changes. A missing or unsupported version returns HTTP 409 o
 project writes. Source comments and compatible refactors do not block writes.
 The API never runs remote Python.
 
+## Portal management rollout
+
+Back up PostgreSQL and roll out all backend replicas before the UI. Startup applies `013_portal_management.sql` under the migration lock. It adds project groups, effective membership, audit events and the management activity view. Keep the existing database and volumes. Wait for every replica to support effective membership before assigning groups. Before rolling back to a version without these features, review access for group-only members. Older workers do not recognize inherited grants.
+
+- Administrators can inspect `/api/v1/admin/directory?q=&page=1` (50 users per page with a case-insensitive username search and a `more` flag), `/api/v1/admin/audit` and `/api/v1/admin/report?days=30`. Group edits require the last revision. Keycloak still manages identities and platform administrator access.
+- The placement preview requires node capacity and scheduled request metrics. Missing measurements cannot establish fit. The operations report uses start time and current outcome. Capacity and NFS usage are current snapshots.
+
+## Workspace settings and release history
+
+Sync development project policies before upgrading the backend. The portal-workspace Role adds PVC patch access in those namespaces. Startup migration `014_workspace_settings.sql` allows the configure action. Finish upgrading all replicas before enabling the updated UI so create, start, and configure requests share the same advisory lock.
+
+Startup migration `015_workspace_changes.sql` adds an empty JSON object for existing workspace operations. New successful configuration requests record only changed CPU, memory, GPU and approved image aliases. Existing records have no inferred values. Optional `PORTAL_WORKSPACE_IMAGE_NOTES` maps approved image aliases to public tool and version descriptions. The UI also shows the first 12 hexadecimal digits of each image digest.
+
+POST `/api/v1/projects/{project_id}/workspaces/ws-{uid}/settings` accepts the creation fields and the opaque PVC `version` returned by the workspace list. Only the owner of a stopped workspace can update its image or compute settings. The server checks the original name, home size and version. A successful configure operation records the metadata update as verified immediately. It leaves the workspace stopped.
+
+GET `/api/v1/service-operations/history?project=…&environment=…&service=…` returns up to ten recent operations visible to the caller for that service. The comparison uses the previous digest recorded at release time and the resource and exposure values captured from Git before a settings change. Earlier entries may lack previous values.
+
 ## Project activity
 
 Deploy the backend first. Startup applies `003_operations.sql` under the existing migration lock. Previous deletion records get stable operation IDs. Create and update tracking begins with this release. Keep the existing portal database and volume.
 
 Deploy all backend replicas before the Activity UI. The existing startup lock protects migration `011_activity.sql`, which adds `workspace_operations` and a read-only `portal_activity` view over the three histories. Existing service and project records remain in place. Workspace history starts at rollout.
 
-GET `/api/v1/activity` supports `q`, `project`, `resource` (project, workspace, deployment), `service`, `environment`, `hours`, `status`, `page` and `operation` (UUID). Each page returns up to 15 summaries. The issuer and project grants restrict both counts and rows. Administrators can read all operations for the issuer, owners can read their projects, and other current members can read their own operations. Detailed project traces remain administrator-only.
+GET `/api/v1/activity` supports `q`, `project`, `resource` (project, workspace, deployment, registry for administrators), `service`, `environment`, `hours`, `status`, `page` and `operation` (UUID). Each page returns up to 15 summaries. The issuer and project grants restrict both counts and rows. Administrators can read all operations for the issuer, owners can read their projects, and other current members can read their own operations. Detailed project traces remain administrator-only.
 
-Workspace success means that the workspace API handled the request. Check runtime readiness separately in Workspaces. An unconfirmed request appears as failed after 15 minutes. Check the cluster state before retrying.
+GET `/api/v1/activity/running` returns the running count for the same scope. With `watch=true` it also returns up to 30 recently completed summaries from the last hour. The sidebar uses this endpoint independently of list filters.
+
+Migration `012_workspace_verification.sql` adds scheduling and indexes. Roll out all backend replicas before the updated UI. Workers claim up to six pending checks every five seconds using PostgreSQL row locks, then release the connection before reading Kubernetes. No additional worker deployment is required. Existing `done` rows describe request acceptance. New `verified` rows describe observed completion.
+
+For create and start, a ready Deployment replica and a running, ready Pod are required. Restart also checks the operation ID on the replacement Pod. Stop waits for the Deployment and Pods to disappear. Delete additionally waits for the PVC and Service to disappear. Workers retry observations only. When verification exceeds 15 minutes the operation is marked failed. Check the current cluster state before retrying a request.
 
 Platform administrators can read the following endpoints under `/api/v1/admin/operations`.
 

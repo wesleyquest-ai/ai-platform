@@ -5,7 +5,15 @@ const messages: Record<string, string> = {
   CrashLoopBackOff: "The application keeps restarting. Check the previous container logs.",
   OOMKilled: "The container ran out of memory. Review memory usage and limits.",
   CreateContainerConfigError: "The container configuration is incomplete. Check the referenced settings and secrets.",
+  FailedMount: "The volume could not be mounted. Check storage and pod events.",
+  FailedAttachVolume: "Storage could not attach to this node. Check the volume claim and pod events.",
+  InvalidImageName: "Check the image repository and tag before deploying again.",
+  PodInitializing: "Waiting for initialization to complete.",
   ContainerCreating: "Preparing the container and connecting storage.",
+}
+
+export function storageIssue(reason?:string|null, causes:string[]=[]) {
+  return causes.includes("storage") || reason==="FailedMount" || reason==="FailedAttachVolume"
 }
 
 export function podSummary(reason: string, causes: string[] = []) {
@@ -18,15 +26,17 @@ export function podSummary(reason: string, causes: string[] = []) {
       : messages[reason]
 }
 
-export function PodIssue({ reason, causes }: { reason?: string | null; causes?: string[] }) {
-  if (!reason) return null
-  const help = podSummary(reason, causes)
-  if (!help) return <p className="text-xs text-muted-foreground">{reason}</p>
+export function PodIssue({ reason, causes, canViewLogs = true }: { reason?: string | null; causes?: string[]; canViewLogs?: boolean }) {
+  if ((!reason && !causes?.length) || reason==="Completed") return null
+  const help = reason==="CrashLoopBackOff" && !canViewLogs
+    ? "The application keeps restarting. Review events or ask a project owner to check previous logs."
+    : podSummary(reason??"", causes) ?? "Check pod events for the latest failure."
+
   return <div className="space-y-1 text-xs">
     <p>{help}</p>
     <details className="text-muted-foreground">
       <summary className="cursor-pointer">Technical details</summary>
-      <code>{reason}</code>
+      <code className="break-all">{[reason,...(causes??[])].filter(Boolean).join(" · ")}</code>
     </details>
   </div>
 }

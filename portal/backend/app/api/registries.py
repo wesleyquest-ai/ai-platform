@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from .. import catalog
 from ..integrations import registry as oci
 from ..integrations.kubernetes import _core_api
+from ..services import audit
 from ..services import registry as reg
 from .dependencies import Context
 
@@ -137,7 +138,7 @@ async def probe(settings, p, existing):
     return auth, digest
 
 
-async def persist(store, revision, config, actor):
+async def persist(store, revision, config, actor, action, target, project=None, **changes):
     async with store.pool.connection() as conn:
         await conn.execute(
             "INSERT INTO portal_registries(issuer) VALUES(%s) ON CONFLICT DO NOTHING", (store.issuer,)
@@ -149,6 +150,10 @@ async def persist(store, revision, config, actor):
         )
         if not result.rowcount:
             raise HTTPException(409, "Registry configuration changed. Refresh and retry.")
+
+        await audit.record(
+            conn, store.issuer, actor, "registry", action, target, project, revision=revision + 1, **changes
+        )
 
 
 def router(ctx: Context):
@@ -205,7 +210,16 @@ def router(ctx: Context):
         if p.username:
             await asyncio.to_thread(secret, ctx.settings, ref, auth)
         try:
-            await persist(store, revision, config, user.id)
+            await persist(
+                store,
+                revision,
+                config,
+                user.id,
+                "update" if old else "create",
+                p.name,
+                default=p.default,
+                credentials_rotated=bool(p.username),
+            )
         except HTTPException:
             if p.username:
                 await asyncio.to_thread(secret, ctx.settings, ref, None)
@@ -230,13 +244,24 @@ def router(ctx: Context):
         revision, config = await current(request, user, p)
         if project not in ctx.definitions():
             raise HTTPException(404, "Project not found.")
+        before = config["projects"].get(project, {})
         rule = p.model_dump(exclude={"revision"})
         check_assignment(config, project, rule)
         if any(rule.values()):
             config["projects"][project] = rule
         else:
             config["projects"].pop(project, None)
-        await persist(store, revision, config, user.id)
+        await persist(
+            store,
+            revision,
+            config,
+            user.id,
+            "assign",
+            p.dev or p.prod or "default",
+            project,
+            before={k: before.get(k, "") for k in ("dev", "prod")},
+            after={"dev": p.dev, "prod": p.prod},
+        )
         return {"saved": True}
 
     return api

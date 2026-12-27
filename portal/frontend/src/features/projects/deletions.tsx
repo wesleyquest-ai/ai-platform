@@ -1,3 +1,4 @@
+import {activityKey} from "@/components/operations/api"
 import { dashboardRefreshMs } from "@/lib/dashboard-query"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
@@ -29,7 +30,8 @@ export function DeleteProject({ project, enabled, close }: {
     mutationFn: ({uid,storage}:Preview) => post(key,{confirmation:id, uid, previous:project, stop_workloads:true, ...(storage && {storage})}),
     onSuccess: result => {
       void client.invalidateQueries({queryKey:["operations"]})
-      if (result.operation_id) navigate("/projects?operation="+result.operation_id)
+      void client.invalidateQueries({queryKey:activityKey})
+      if (result.operation_id) navigate("/activity?resource=project&operation="+result.operation_id)
       else close()
     },
     retry:false,

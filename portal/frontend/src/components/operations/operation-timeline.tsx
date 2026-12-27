@@ -19,6 +19,7 @@ const labels: Record<string, string> = {
   verify: "Verify cluster cleanup",
 }
 export function Steps({ op, events, now }: { op: Operation; events: Entry[]; now: number }) {
+  if (op.kind === "workspace") return <WorkspaceSteps op={op}/>
   const registration = op.action === "register" && op.environment === "prod"
   const serviceLabels: Record<string, string> = {
     access: "Check access and target",
@@ -112,4 +113,29 @@ export function Steps({ op, events, now }: { op: Operation; events: Entry[]; now
       </ol>
     </section>
   )
+}
+
+const workspaceGoals: Record<string,string> = {
+  create: "Workspace Pod ready",
+  start: "Workspace Pod ready",
+  configure: "Settings saved for next start",
+  restart: "Replacement Pod ready",
+  stop: "Deployment and Pods removed",
+  delete: "Workspace resources removed",
+}
+
+function WorkspaceSteps({op}:{op:Operation}) {
+  if (op.phase === "done") return <p>Request recorded before runtime verification was available.</p>
+  const submitted = ["verify","verified","timeout"].includes(op.phase)
+  const success = <CircleCheck className="size-4 text-success"/>
+  const current = op.failure ? <CircleX className="size-4 text-destructive"/> :
+    <LoaderCircle className="size-4 motion-safe:animate-spin"/>
+  return <section aria-label="Progress" className="space-y-2">
+    <h3 className="font-semibold">Progress</h3>
+    <p className="flex items-center gap-2">{submitted ? success : current}Submit workspace request</p>
+    {submitted && <p className="flex items-center gap-2">
+      {op.phase === "verified" ? success : current}
+      {workspaceGoals[op.action ?? ""] ?? "Verify workspace state"}
+    </p>}
+  </section>
 }

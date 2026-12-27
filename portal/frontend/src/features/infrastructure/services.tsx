@@ -1,3 +1,4 @@
+import {compareValues} from "@/lib/list"
 import { ResourceBar } from "@/components/common/resource-meter"
 import { QueryFeedback } from "@/components/common/feedback"
 import { Choice, SearchField, ClearFilters } from "@/components/common/filters"
@@ -88,7 +89,7 @@ export function Services({data}: {data: InfrastructureSnapshot}) {
       .some(value => value.toLowerCase().includes(term)))
     .sort(({row: a}, {row: b}) => {
       if (sort === "cpu_cores" || sort === "memory_bytes") {
-        const diff = (b.usage[sort] ?? -1) - (a.usage[sort] ?? -1)
+        const diff = compareValues(a.usage[sort],b.usage[sort],true)
         if (diff) return diff
       }
       return (a.service ?? a.namespace).localeCompare(b.service ?? b.namespace)

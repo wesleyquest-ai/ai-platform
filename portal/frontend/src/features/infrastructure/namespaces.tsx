@@ -1,3 +1,4 @@
+import {compareValues} from "@/lib/list"
 import { SplitView, SummaryItem } from "@/components/common/split-view"
 import { Choice, SearchField, ClearFilters } from "@/components/common/filters"
 import { ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, ChevronRight } from "lucide-react"
@@ -78,10 +79,7 @@ export function Namespaces({ groups, total }: { total: ComputeResources; groups:
     .sort((a, b) => {
       const left = a.usage[sort.key]
       const right = b.usage[sort.key]
-      if (left === right) return a.namespace.localeCompare(b.namespace)
-      if (left === null) return 1
-      if (right === null) return -1
-      return sort.descending ? right - left : left - right
+      return compareValues(left,right,sort.descending) || a.namespace.localeCompare(b.namespace)
     })
   const current = rows.find(row=>row.namespace===selectedName)
   return <Card className={current ? "min-w-0 gap-4 border-0 bg-transparent py-0 shadow-none" : "min-w-0 gap-4 overflow-hidden py-5 shadow-none"}>

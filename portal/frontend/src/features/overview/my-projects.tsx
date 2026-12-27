@@ -2,7 +2,7 @@ import { QuotaMeter } from "@/components/common/resource-meter"
 import { ArrowRight, Star } from "lucide-react"
 import { Link } from "react-router"
 import { StatusBadge } from "@/components/common/status-badge"
-import { usePreferences } from "../projects/preferences"
+import { projectOrder, usePreferences } from "../projects/preferences"
 import { metrics } from "../infrastructure/utilization"
 import type { ComputeResources } from "../infrastructure/api"
 import type { ProjectDirectory } from "../projects/api"
@@ -12,11 +12,7 @@ export function MyProjects({ projects, resources }: {
   resources?: Record<string, { usage: ComputeResources; limits: ComputeResources }>
 }) {
   const { data } = usePreferences()
-  const recent = (id: string) => Date.parse(data?.[id]?.visited_at ?? "") || 0
-  const favorite = (id: string) => Number(!!data?.[id]?.favorite)
-  const rows = [...projects.items].sort((a, b) =>
-    favorite(b.id) - favorite(a.id) || recent(b.id) - recent(a.id) || a.name.localeCompare(b.name)
-  ).slice(0, 4)
+  const rows = [...projects.items].sort(projectOrder(data)).slice(0, 4)
 
   return <section className="space-y-3" aria-label="My projects">
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -31,7 +27,7 @@ export function MyProjects({ projects, resources }: {
         return <Link key={project.id} to={"/projects/" + encodeURIComponent(project.id)}
           className="focus-ring min-w-0 space-y-3 rounded-xl border bg-card p-5 transition-colors hover:border-primary/50">
           <div className="flex flex-wrap items-center gap-2">
-            {!!favorite(project.id) && <Star className="size-4 fill-favorite text-favorite" aria-label="Favorite" />}
+            {data?.[project.id]?.favorite && <Star className="size-4 fill-favorite text-favorite" aria-label="Favorite" />}
             <strong className="mr-auto min-w-0 font-semibold [overflow-wrap:anywhere]">{project.name}</strong>
             <StatusBadge status={project.status} />
           </div>

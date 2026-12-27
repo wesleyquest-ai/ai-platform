@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { isTemporaryFailure } from "@/lib/api"
 import { AutoRefresh } from "@/lib/dashboard-query"
 import { Suspense, useState, type CSSProperties } from "react"
-import { Outlet } from "react-router"
+import { Navigate, Outlet, useLocation } from "react-router"
 import { ErrorState, LoadingState, RefreshWarning } from "@/components/common/feedback"
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { sessionQuery } from "@/features/auth/api"
@@ -13,6 +13,7 @@ import { SiteHeader } from "./site-header"
 
 // The dashboard-01 shell hosts Vite routes through a React Router outlet.
 export function AppLayout() {
+  const {pathname,search} = useLocation()
   const autoRefresh = useState(true)
   const session = useQuery({
     ...sessionQuery,
@@ -25,6 +26,10 @@ export function AppLayout() {
     <ErrorState error={session.error} retry={() => void session.refetch()} />
   </main>
   if (!session.data || session.data.status === "signed_out") return <SignIn />
+
+  const legacyId = new URLSearchParams(search).get("operation")
+  if (legacyId && (pathname==="/projects" || pathname.endsWith("/deployments")))
+    return <Navigate replace to={"/activity?"+new URLSearchParams({operation:legacyId})}/>
 
   return (
     <AutoRefresh value={autoRefresh}>

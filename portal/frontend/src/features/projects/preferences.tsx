@@ -14,6 +14,13 @@ export type ProjectInfo = {
   created_at: string | null
   updated_at: string | null
 }
+export function projectOrder(data?:Record<string,ProjectInfo>) {
+  return (a:{id:string;name:string}, b:{id:string;name:string})=>
+    Number(!!data?.[b.id]?.favorite)-Number(!!data?.[a.id]?.favorite) ||
+    (data?.[b.id]?.visited_at??"").localeCompare(data?.[a.id]?.visited_at??"") ||
+    a.name.localeCompare(b.name)
+}
+
 export function roleFor(user: PortalUser | null | undefined, id: string) {
   return user?.roles[id] ?? (user?.admin ? "Platform admin" : "—")
 }

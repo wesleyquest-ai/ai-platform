@@ -1,5 +1,5 @@
 import { CircleAlert, LoaderCircle } from "lucide-react"
-import { attention, failed, type Release } from "./api"
+import { releaseState, failed, type Release } from "./api"
 
 export function imageVersion(image: string) {
   const [version, digest] = (image.split("/").pop() ?? image).split("@sha256:")
@@ -7,16 +7,37 @@ export function imageVersion(image: string) {
   return digest ? digest.slice(0, 12) : version
 }
 
+function statusLabel(row: Release, progressing: boolean, shortfall: boolean) {
+  if (failed(row)) return "Last sync failed"
+  if (row.sync !== "Synced") return row.sync
+  if (progressing) return row.operation === "Running" ? "Syncing" : "Rolling out"
+  return shortfall && row.health === "Healthy" ? "Not ready" : row.health
+}
+
 export function ReleaseStatus({ row }: { row: Release }) {
-  const issue = attention(row)
-  const progressing = row.health === "Progressing"
-  const ready = row.ready != null && row.desired != null && row.ready < row.desired
-  const label = failed(row) ? "Last sync failed" : row.sync !== "Synced" ? row.sync :
-    progressing ? "Rolling out" : ready && row.health === "Healthy" ? "Not ready" : row.health
-  return <span className={"inline-flex items-center gap-1.5 text-xs font-medium " +
-    (issue ? "text-destructive" : progressing ? "text-processing" : "text-success")}>
-    {issue ? <CircleAlert className="size-4 shrink-0" /> : progressing ? <LoaderCircle className="size-4 shrink-0" /> :
-      <span className="size-2 shrink-0 rounded-full bg-success" />}
-    <span>{label}{ready && " · " + row.ready + "/" + row.desired + " ready"}</span>
-  </span>
+  const state = releaseState(row)
+  const issue = state === "attention"
+  const progressing = state === "Progressing"
+  const shortfall = row.ready != null && row.desired != null && row.ready < row.desired
+  const label = statusLabel(row, progressing, shortfall)
+  return (
+    <span
+      className={
+        "inline-flex items-center gap-1.5 text-xs font-medium " +
+        (issue ? "text-destructive" : progressing ? "text-processing" : "text-success")
+      }
+    >
+      {issue ? (
+        <CircleAlert className="size-4 shrink-0" />
+      ) : progressing ? (
+        <LoaderCircle className="size-4 shrink-0 motion-safe:animate-spin" />
+      ) : (
+        <span className="size-2 shrink-0 rounded-full bg-success" />
+      )}
+      <span>
+        {label}
+        {shortfall && " · " + row.ready + "/" + row.desired + " ready"}
+      </span>
+    </span>
+  )
 }

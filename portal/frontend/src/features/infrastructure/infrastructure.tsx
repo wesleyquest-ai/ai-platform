@@ -1,3 +1,4 @@
+import { Planner } from "./planner"
 import { FilesystemUsage } from "./filesystem"
 import { dashboardRefreshMs, useDashboardQuery } from "@/lib/dashboard-query"
 import { QueryFeedback } from "@/components/common/feedback"
@@ -130,7 +131,7 @@ function ClusterMetrics({ data }: { data: InfrastructureSnapshot }) {
     <TabsContent value="nodes" className="min-w-0"><Nodes nodes={data.nodes} /></TabsContent>
     <TabsContent value="services" className="min-w-0"><Services data={data} /></TabsContent>
     <TabsContent value="namespaces" className="min-w-0"><Namespaces total={data.usage} groups={data.usage_groups} /></TabsContent>
-    <TabsContent value="allocation" className="min-w-0"><Allocation data={data} /></TabsContent>
+    <TabsContent value="allocation" className="min-w-0 space-y-4"><Planner/><Allocation data={data} /></TabsContent>
   </Tabs>
 }
 

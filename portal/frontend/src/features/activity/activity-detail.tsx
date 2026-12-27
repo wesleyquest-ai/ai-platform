@@ -1,39 +1,116 @@
+import { useQuery } from "@tanstack/react-query"
 import { Link } from "react-router"
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
-import { StatusBadge } from "@/components/common/status-badge"
+import { Button } from "@/components/ui/button"
 import { activityQuery, type Operation } from "@/components/operations/api"
-import { operationLabels } from "@/components/operations/labels"
 import { OperationPanel } from "@/components/operations/operation-panel"
+import { canOperateRelease, hasWorkspaceRole } from "@/config/navigation"
 import { useDashboardQuery } from "@/lib/dashboard-query"
+import { sessionQuery } from "../auth/api"
+import { deploymentQuery } from "../deployments/api"
+import { workspaceQuery } from "../workspaces/api"
+import { WorkspaceActions } from "../workspaces/workspace-actions"
 
-export function ActivityDetail({id, selected, admin}: {id:string; selected?:Operation; admin:boolean}) {
-  // Links and a refresh can leave the selected item outside the current page.
-  const lookup = useDashboardQuery({...activityQuery("operation="+encodeURIComponent(id)),enabled:!selected})
-  const op = selected ?? lookup.data?.items.find(row=>row.id===id)
-  if (!op) return <><QueryFeedback query={lookup}/>
-    {lookup.data && <EmptyState message="Activity unavailable or access removed."/>}</>
-  if (op.kind === "service" || (admin && op.kind !== "workspace"))
-    return <OperationPanel id={id} service={op.kind === "service"}/>
-  const {title,target} = operationLabels(op)
-  return <div className="space-y-4 overflow-y-auto text-sm [overflow-wrap:anywhere]">
-    <header className="pr-20">
-      <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
-      <p className="text-muted-foreground">{target}</p>
-    </header>
-    <StatusBadge status={op.status}/>
-    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-3 border-t pt-4">
-      {op.kind==="workspace" && <><dt>Project</dt><dd>{op.project}</dd></>}
-      <dt>Requested by</dt><dd>{op.username}</dd>
-      <dt>Started</dt><dd>{new Date(op.started_at).toLocaleString()}</dd>
-      {op.status!=="Running" && <><dt>Finished</dt><dd>{new Date(op.updated_at).toLocaleString()}</dd></>}
-      <dt>Operation ID</dt><dd>{op.id}</dd>
-    </dl>
-    {op.failure && <p role="alert" className="text-destructive">{op.failure}</p>}
-    {op.kind==="workspace" && op.status==="Succeeded" &&
-      <p className="text-muted-foreground">Request accepted. Check Workspaces for the current runtime state.</p>}
-    {op.kind==="workspace" && op.own && op.action!=="delete" && <Link className="block text-primary hover:underline"
-      to={"/workspaces?"+new URLSearchParams({project:op.project,...(op.workspace_id ? {workspace:op.workspace_id} : {})})}>
-      View workspaces
-    </Link>}
-  </div>
+function WorkspaceLinks({ op }: { op: Operation }) {
+  const query = useDashboardQuery(workspaceQuery(op.project))
+  const workspace = query.data?.items.find((w) => w.id === op.workspace_id)
+  if (!workspace) return null
+  return (
+    <>
+      <Button size="sm" variant="outline" asChild>
+        <Link to={"/workspaces?" + new URLSearchParams({ project: op.project, workspace: workspace.id })}>
+          View workspace
+        </Link>
+      </Button>
+      {op.status === "Failed" && (
+        <Button size="sm" variant="outline" asChild>
+          <Link to={"/projects/" + op.project + "/resources?section=events"}>View events</Link>
+        </Button>
+      )}
+      {op.status === "Failed" && workspace.state === "Stopped" && workspace.version && (
+        <Button size="sm" variant="outline" asChild>
+          <Link to={"/projects/" + op.project + "/workspaces?create=workspace&edit=" + workspace.id}>
+            Edit settings
+          </Link>
+        </Button>
+      )}
+      {workspace.state === "Running" && <WorkspaceActions compact workspace={workspace} project={op.project} />}
+    </>
+  )
+}
+
+function DeploymentLinks({ op }: { op: Operation }) {
+  const user = useQuery(sessionQuery).data?.user
+  const query = useDashboardQuery(deploymentQuery(op.project))
+  const row = query.data?.find(
+    (r) => r.service === op.service && r.environment === op.environment && r.project === op.project,
+  )
+  if (!row) return null
+  const url = "/deployments?" + new URLSearchParams({ project: op.project, release: row.application })
+  return (
+    <>
+      <Button size="sm" variant="outline" asChild>
+        <Link to={url}>{op.action === "promote" ? "View production" : "View deployment"}</Link>
+      </Button>
+      {op.status === "Failed" && (
+        <>
+          {canOperateRelease(user, row.project, row.environment) && (
+            <Button size="sm" variant="outline" asChild>
+              <Link to={url + "&tab=logs"}>View logs</Link>
+            </Button>
+          )}
+          <Button size="sm" variant="outline" asChild>
+            <Link to={url + "&tab=events"}>View events</Link>
+          </Button>
+        </>
+      )}
+    </>
+  )
+}
+
+function ResourceLinks({ op }: { op: Operation }) {
+  const user = useQuery(sessionQuery).data?.user
+  if (op.kind === "registry")
+    return (
+      <Link className="underline" to="/registries">
+        Manage registries
+      </Link>
+    )
+  if (op.kind === "workspace") {
+    return op.own && op.workspace_id && hasWorkspaceRole(user, op.project) ? <WorkspaceLinks op={op} /> : null
+  }
+  if (op.kind === "service") return <DeploymentLinks op={op} />
+  if (op.kind === "delete") return null
+  return (
+    <Button size="sm" variant="outline" asChild>
+      <Link to={"/projects/" + encodeURIComponent(op.project)}>View project</Link>
+    </Button>
+  )
+}
+
+type Props = { id: string; selected?: Operation; admin: boolean; projects?: { id: string }[]; now: number }
+
+export function ActivityDetail({ id, selected, admin, projects, now }: Props) {
+  // A deep link or refresh can leave the selection outside the current page.
+  const lookup = useDashboardQuery({ ...activityQuery("operation=" + encodeURIComponent(id)), enabled: !selected })
+  const op = selected ?? lookup.data?.items.find((row) => row.id === id)
+  if (!op)
+    return (
+      <>
+        <QueryFeedback query={lookup} />
+        {lookup.data && <EmptyState message="Activity unavailable or access removed." />}
+      </>
+    )
+  return (
+    <OperationPanel
+      summary={op}
+      admin={admin}
+      now={selected ? now : lookup.dataUpdatedAt}
+      actions={
+        (op.kind === "registry" || projects?.some((p) => p.id === op.project)) && (
+          <ResourceLinks key={id} op={op} />
+        )
+      }
+    />
+  )
 }

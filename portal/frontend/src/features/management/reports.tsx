@@ -1,0 +1,76 @@
+import { useState } from "react"
+import { Link } from "react-router"
+import { Choice } from "@/components/common/filters"
+import { EmptyState, QueryFeedback } from "@/components/common/feedback"
+import { apiQuery } from "@/lib/api"
+import { useDashboardQuery, storageRefreshMs } from "@/lib/dashboard-query"
+import { Planner } from "../infrastructure/planner"
+import { FilesystemUsage } from "../infrastructure/filesystem"
+import { Heading, panel, row } from "./common"
+
+type RecordRow = {
+  project: string
+  total: number
+  succeeded: number
+  failed: number
+  deployments: number
+  workspaces: number
+}
+export function Reports() {
+  const [days, setDays] = useState("30")
+  const query = useDashboardQuery({
+    ...apiQuery<{ items: RecordRow[] }>("/admin/report?days=" + days),
+    refetchInterval: storageRefreshMs,
+  })
+  return (
+    <>
+      <Heading title="Reports" />
+      <section className={panel}>
+        <div className={row}>
+          <h2 className="mr-auto font-semibold">Operations started</h2>
+          <Choice
+            label="Report period"
+            value={days}
+            options={["7", "30", "90"].map((d) => [d, d + " days"])}
+            onChange={setDays}
+          />
+        </div>
+        <QueryFeedback query={query} />
+        {query.data?.items.length === 0 && <EmptyState message="No operations in this period." />}
+        {query.data?.items.map((i) => (
+          <div
+            key={i.project}
+            className="grid gap-2 border-t pt-3 tabular-nums @4xl/main:grid-cols-[1.5fr_1.6fr_1.25fr_0.65fr_auto] @4xl/main:items-center"
+          >
+            <strong className="mr-auto">
+              {i.project || "Platform"} · {i.total}
+            </strong>
+            <span>
+              Deployments {i.deployments} · Workspace actions {i.workspaces}
+            </span>
+            <span>
+              {i.succeeded} succeeded · {i.total - i.succeeded - i.failed} running
+            </span>
+            <span className={i.failed ? "font-medium text-destructive" : "text-muted-foreground"}>
+              {i.failed} failed
+            </span>
+            <Link
+              className="underline"
+              to={
+                "/activity?" +
+                (i.project ? "project=" + i.project : "resource=registry") +
+                "&hours=" +
+                Number(days) * 24
+              }
+            >
+              Activity
+            </Link>
+          </div>
+        ))}
+      </section>
+      <h2 className="font-semibold">Current capacity</h2>
+      <Planner />
+      <FilesystemUsage />
+    </>
+  )
+}

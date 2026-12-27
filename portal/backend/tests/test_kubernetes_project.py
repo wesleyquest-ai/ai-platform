@@ -203,6 +203,7 @@ async def test_development_inventory_scoped_to_project(monkeypatch):
         "job",
         "cron_job",
         "persistent_volume_claim",
+        "pod",
         "event",
     ]
     for name in reads:
@@ -318,3 +319,21 @@ async def test_catalog_routes_project_ids_to_development(monkeypatch, tmp_path):
         )
         path.write_text("{}")
         assert (await portal.get("/api/v1/projects")).json()["items"] == []
+
+
+def test_storage_consumer_states():
+    api = Mock()
+    page = api.list_namespaced_pod.return_value
+    page.metadata._continue = None
+    page.items = []
+    for phase in ("Running", "Pending", "Succeeded", "Failed"):
+        pod = Mock()
+        pod.status.phase = phase
+        pod.metadata.name = phase.lower()
+        volume = Mock()
+        volume.persistent_volume_claim.claim_name = "shared-storage"
+        pod.spec.volumes = [volume, volume]
+        page.items.append(pod)
+    assert kubernetes.claim_consumers(api, "example") == {"shared-storage": {"running", "pending"}}
+    api.list_namespaced_pod.side_effect = kubernetes.ApiException(status=403)
+    assert kubernetes.claim_consumers(api, "example") is None

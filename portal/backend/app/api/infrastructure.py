@@ -1,5 +1,5 @@
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 
 from ..integrations import nfs_usage
 from ..integrations.platform_services import read_history
@@ -9,7 +9,7 @@ from ..schemas import (
     InfrastructureSummary,
     ServiceHistory,
 )
-from ..services.allocation import project_namespaces, read_infrastructure
+from ..services.allocation import placement, project_namespaces, read_infrastructure
 from .dependencies import Context
 
 
@@ -29,6 +29,16 @@ def router(ctx: Context) -> APIRouter:
         if isinstance(snapshot, InfrastructureSnapshot):
             snapshot.grafana_namespace_dashboard = settings.grafana_namespace_dashboard
         return snapshot
+
+    @api.get("/infrastructure/placement")
+    async def preview(
+        user: Viewer,
+        cpu: int = Query(ge=100, le=128000),
+        memory: int = Query(ge=256, le=1048576),
+        gpu: int = Query(default=0, ge=0, le=16),
+    ):
+        ctx.require_operator(user)
+        return {"nodes": await placement(settings, cpu, memory, gpu)}
 
     @api.get("/infrastructure/storage")
     async def storage(user: Viewer):

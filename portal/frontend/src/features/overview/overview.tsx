@@ -1,9 +1,9 @@
-import { canManageServices } from "@/config/navigation"
+import { canManageServices, hasWorkspaceRole } from "@/config/navigation"
 import { MyProjects } from "./my-projects"
 import { dashboardRefreshMs, useDashboardQuery } from "@/lib/dashboard-query"
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
 import { ProjectAction } from "@/components/common/project-action"
-import { hasWorkspaceRole } from "@/config/navigation"
+import {mineQuery,workspaceIssue} from "../workspaces/api"
 import { WorkspaceSummary } from "./workspace-summary"
 import { OverviewAttention } from "./attention"
 import { deploymentQuery, refreshInterval } from "../deployments/api"
@@ -133,22 +133,28 @@ export function Overview() {
   const attention = items?.filter(p => ["Unavailable", "Needs attention", "Provisioning"].includes(p.status)).length ?? 0
   const managed = items?.filter(p => canManageServices(user,p.id)) ?? []
   const eligible = items?.filter(item => hasWorkspaceRole(user, item.id)) ?? []
+  const personalWorkspaces=useDashboardQuery({...mineQuery,enabled:!!live && !!user && eligible.length>0})
+  const workspaceIssues=eligible.reduce((n,p)=>n+(personalWorkspaces.data?.projects[p.id]?.items.filter(workspaceIssue).length??0),0)
   const workspace = live && user && eligible.length > 0 &&
-    <WorkspaceSummary key={user.id} userId={user.id} eligible={eligible} managed={managed} />
+    <WorkspaceSummary query={personalWorkspaces} key={user.id} userId={user.id} eligible={eligible} managed={managed} />
 
   return <>
     <PageHeading title="Overview" description={personal ? "Welcome back" + (user?.name ? ", " + user.name : "") : undefined} demo={!!projects.data?.demo}
       action={<Refresh updated={projects.dataUpdatedAt} />} />
-    {showSummary && <OverviewAttention projects={items ?? []} problemCount={attention}
+    {showSummary && <OverviewAttention workspaceIssues={workspaceIssues} projects={items ?? []} problemCount={attention}
       deployments={deployments.data} readings={personal ? data?.projects : undefined} />}
+    {admin && <nav aria-label="Platform actions" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-medium">
+      <Link className="underline" to="/reports">Plan capacity</Link>
+      <Link className="underline" to="/audit">Audit logs</Link>
+    </nav>}
     {personal && workspace}
     {personal && !eligible.length && managed.length > 0 && <div><ProjectAction projects={managed} action="service" /></div>}
     {items && !personal && <section aria-label="Project summary" className="grid gap-2 sm:grid-cols-3 sm:gap-4">
       {[
-        { icon:FolderKanban, title: admin||projects.data?.demo?"Projects":"My projects", path: "/projects", count: items.length },
+        { icon:FolderKanban, title: "Projects", path: "/projects", count: items.length },
         { icon:TriangleAlert, title: "Projects needing attention", path: "/projects?status=attention", count: attention },
         { icon:CircleCheck, title: "Healthy projects", path: "/projects?status=Healthy", count: items.filter(p => p.status === "Healthy").length },
-      ].map(({ title, count, path, icon:Icon }) => <Link to={path} key={title} className="focus-ring flex items-center justify-between gap-2 rounded-xl border bg-card p-3 hover:bg-muted/50 sm:flex-col sm:items-stretch sm:p-5">
+      ].map(({ title, count, path, icon:Icon }) => <Link to={path} key={title} className="focus-ring flex items-center justify-between gap-2 rounded-xl border bg-card p-3 hover:bg-muted/50 sm:p-4">
         <span className="flex items-center justify-between text-xs font-medium text-muted-foreground sm:text-sm">{title}<Icon aria-hidden className="hidden size-5 sm:block"/></span>
         <strong className={`text-2xl font-semibold tracking-tight sm:text-3xl ${Icon === TriangleAlert && count ? "text-warning" : ""}`}>{count}</strong>
       </Link>)}
@@ -160,7 +166,7 @@ export function Overview() {
           <h2><Link className="flex items-center justify-between hover:underline" to="/infrastructure">
             Cluster usage <ArrowUpRight className="size-4 text-muted-foreground" />
           </Link></h2>
-          <p className="text-sm text-muted-foreground">All containers / allocatable across nodes</p>
+          <p className="text-sm text-muted-foreground">Usage / allocatable</p>
           {metrics.map(metric => <Utilization key={metric.key} metric={metric} usage={data.usage} limit={data.allocatable} />)}
           <UsageTimestamp time={data.evaluated_at} />
         </Card> : usage.data?.status === "disabled" && <EmptyState message="Live usage metrics are disabled." />}
@@ -168,10 +174,11 @@ export function Overview() {
       </section>
     </>}
     {admin && projects.data && <Shortcuts projects={projects.data}/>}
+    {admin && <RecentOperations />}
     {items?.length===0 ? <Card className="gap-2 p-5 shadow-none">
       <CardTitle>{admin?"No projects yet":"No assigned projects"}</CardTitle>
       {admin?<Link className="text-sm text-primary underline" to="/projects/new">Create a project</Link>
-        :<p className="text-sm text-muted-foreground">Ask a project owner to add your account. To create workspaces, request the developer or owner role. Then refresh this page.</p>}
+        :<p className="text-sm text-muted-foreground">Ask a project owner for access. Workspaces require the developer or owner role.</p>}
     </Card> : personal && projects.data ? <>
       <QueryFeedback query={projects} />
       <MyProjects projects={projects.data} resources={data?.projects} />
@@ -179,6 +186,7 @@ export function Overview() {
     {personal && hasProjects && <QueryFeedback query={usage} />}
     {personal && hasProjects && data && !!Object.keys(data.projects ?? {}).length && <UsageTimestamp time={data.evaluated_at} />}
     {showSummary && <DeploymentSummary query={deployments} />}
+    {personal && hasProjects && <RecentOperations />}
     {showSummary && data && mine && (mine.project_count > 1 || (admin && mine.project_count === 1)) && <details className="rounded-lg border bg-card p-4">
       <summary className="cursor-pointer text-sm font-medium">My resource usage · {mine.project_count} {mine.project_count === 1 ? "project" : "projects"} · combined limits</summary>
       <div className="my-4 grid gap-4 @3xl/main:grid-cols-2">
@@ -188,7 +196,6 @@ export function Overview() {
     </details>}
     {admin && <>
       {data && <UsageHistory />}
-      <RecentOperations />
       {workspace}
     </>}
     {projects.data?.demo && <>

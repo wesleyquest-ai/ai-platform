@@ -1,0 +1,95 @@
+import { Link } from "react-router"
+import { Terminal } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { PodIssue, storageIssue } from "@/components/common/pod-issue"
+import { attention, failed, type DeploymentDetailData as Detail } from "./api"
+import { ReleaseStatus } from "./release-status"
+
+type Pod = NonNullable<Detail["rollout"]>["pods"][number]
+
+export function problemPod(pods: Pod[] = []) {
+  const blocked = pods.filter(
+    (p) => !p.is_ready && p.reason && !["ContainerCreating", "PodInitializing", "Completed"].includes(p.reason),
+  )
+  return blocked.find((p) => p.reason === "CrashLoopBackOff" || p.reason === "OOMKilled") ?? blocked[0]
+}
+
+export function DeploymentDiagnosis({
+  row,
+  issue,
+  previous,
+  viewLogs,
+  viewEvents,
+  viewMetrics,
+}: {
+  row: Detail
+  issue?: Pod
+  previous: boolean
+  viewLogs?: () => void
+  viewEvents: () => void
+  viewMetrics: () => void
+}) {
+  const live = row.rollout
+  const condition = row.conditions[0] || live?.issues[0]
+  if (!attention(row) && !issue && !condition) return <ReleaseStatus row={row} />
+  const warning = live?.events.find((e) => e.type === "Warning" && e.hint)
+  const hint = failed(row)
+    ? "Check sync events and the GitOps revision before retrying."
+    : row.sync === "OutOfSync"
+      ? "The live service differs from GitOps. Check sync events."
+      : "Review recent events and pod readiness."
+  const storage = storageIssue(issue?.reason)
+  const noContainer = [
+    "Unschedulable",
+    "ImagePullBackOff",
+    "ErrImagePull",
+    "InvalidImageName",
+    "CreateContainerConfigError",
+  ].includes(issue?.reason ?? "")
+  const resources = "/projects/" + row.project + "/resources?env=" + row.environment
+  return (
+    <section
+      aria-label="Deployment diagnosis"
+      className="space-y-3 rounded-lg border border-destructive/25 bg-destructive-subtle/50 p-4"
+    >
+      <ReleaseStatus row={row} />
+      {issue ? (
+        <div className="space-y-1">
+          <p className="break-all font-medium">
+            {issue.name}
+            {issue.restarts > 0 && " · Restarts " + issue.restarts}
+          </p>
+          <PodIssue reason={issue.reason} canViewLogs={!!viewLogs} />
+        </div>
+      ) : (
+        <p>{condition || warning?.hint || hint}</p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {storage && (
+          <Button size="sm" variant="outline" asChild>
+            <Link to={resources + "&section=storage"}>Check storage</Link>
+          </Button>
+        )}
+        {issue?.reason === "Unschedulable" && (
+          <Button size="sm" variant="outline" asChild>
+            <Link to={resources}>Project resources</Link>
+          </Button>
+        )}
+        {issue?.reason === "OOMKilled" && (
+          <Button size="sm" variant="outline" onClick={viewMetrics}>
+            Memory usage
+          </Button>
+        )}
+        {viewLogs && !storage && !noContainer && (
+          <Button size="sm" variant="outline" onClick={viewLogs}>
+            <Terminal />
+            {previous ? "Previous logs" : "View logs"}
+          </Button>
+        )}
+        <Button size="sm" variant="outline" onClick={viewEvents}>
+          View events
+        </Button>
+      </div>
+    </section>
+  )
+}
