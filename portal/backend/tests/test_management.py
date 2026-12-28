@@ -53,7 +53,8 @@ def test_management():
         client.headers["origin"] = ctx.auth.origin
         assert (await client.post("/admin/groups", json=group)).status_code == 200
         assert (await client.post("/admin/groups", json=group)).status_code == 409
-        assert not (await client.get("/admin/directory?include_groups=false")).json()["groups"]
+        summary = (await client.get("/admin/directory?include_groups=false")).json()
+        assert summary["has_groups"] and not summary["groups"]
         assert not (await client.get("/admin/audit?actor=unrelated")).json()["items"]
         saved = (await client.get("/admin/directory")).json()["groups"][0]
         profile = (await client.get("/admin/directory/access?subject=test")).json()
@@ -102,6 +103,24 @@ def test_management():
         second = (await client.get(history + "&page=2")).json()
         assert first["more"] and not second["more"]
         assert first["items"] + second["items"] == logs
+
+        def cursor(item, direction):
+            return dict(
+                boundary=item["occurred_at"],
+                boundary_id=item["id"],
+                direction=direction,
+                size=2,
+                category="pipeline",
+            )
+
+        older = (await client.get("/admin/audit", params=cursor(first["items"][-1], "older"))).json()
+        assert older["items"] == second["items"]
+        newer = (await client.get("/admin/audit", params=cursor(older["items"][0], "newer"))).json()
+        assert newer["items"] == first["items"]
+        assert not (await client.get("/admin/audit?end=2001-01-01T00:00:00Z")).json()["items"]
+        assert (
+            await client.get("/admin/audit?start=2025-01-01T00:00:00Z&end=2024-01-01T00:00:00Z")
+        ).status_code == 422
         assert (await client.get("/admin/audit?size=51")).status_code == 422
         filtered = "/admin/audit?category=pipeline&project=" + PROJECT + "&env=dev"
         result = (await client.get(filtered)).json()
@@ -132,8 +151,16 @@ def test_management():
         user.id = "admin"
         events = (await client.get("/admin/audit?q=update")).json()["items"]
         assert events[0]["changes"]["operation"] == str(receipt["operation_id"])
-        assert (await client.get("/admin/report?days=7")).json()["items"]
+        report = (await client.get("/admin/report?days=7")).json()
+        assert report["items"] and len(report["trend"]) == 7
+        assert report["trend"] == [sum(row.values()) for row in report["series"]]
+        period = dict(hours=24, window_end=report["as_of"])
+        result = await client.get("/activity", params=period)
+        assert result.json()["counts"]["total"] == report["trend"][-1]
+        assert (await client.get("/activity", params={"window_end": report["as_of"]})).status_code == 422
+        assert sum(report["trend"]) == sum(row["total"] for row in report["items"])
         assert (await client.post("/admin/groups", json={**saved, "remove": True})).status_code == 200
+        assert not (await client.get("/admin/directory?include_groups=false")).json()["has_groups"]
         assert await db.roles("test") == {}
 
     async def run():

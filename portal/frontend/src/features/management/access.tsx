@@ -25,10 +25,6 @@ export function UserGrants({ id }: { id: string }) {
       <QueryFeedback query={query} />
       {query.data && (
         <>
-          <p className="text-xs text-muted-foreground">
-            Last portal login ·{" "}
-            {query.data.last_login_at ? new Date(query.data.last_login_at).toLocaleString() : "Not recorded"}
-          </p>
           {query.data.projects.length === 0 && <EmptyState message="No assigned project roles." />}
           {query.data.projects.map((g) => (
             <div key={g.project} className="grid gap-2 border-t pt-3 @2xl/main:grid-cols-[1fr_1fr_2fr]">

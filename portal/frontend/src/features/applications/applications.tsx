@@ -1,4 +1,4 @@
-import {PageToolbar} from "@/components/common/page-toolbar"
+import { PageToolbar } from "@/components/common/page-toolbar"
 import { ServiceIcon } from "./service-icon"
 import { EnvironmentBadge } from "@/components/common/environment-badge"
 import { useState } from "react"
@@ -17,6 +17,21 @@ import { Pin } from "@/components/common/pin"
 import { usePreference, usePins } from "@/hooks/use-preference"
 import { catalogQuery, type Application } from "./api"
 
+function connectionLabel(connections: Application["connections"]) {
+  const count = connections.reduce((n, c) => n + c.count, 0)
+  const statuses = new Set(connections.map((c) => c.status))
+  const pipelines = count === 1 ? "1 pipeline" : count + " pipelines"
+  if (statuses.size === 1) {
+    if (statuses.has("Unavailable")) return "Unavailable"
+    if (statuses.has("Not connected")) return "Not configured"
+    if (statuses.has("No access")) return "No access"
+  }
+  if (statuses.has("Unavailable") || statuses.has("No access")) return pipelines + " · Partial data"
+  if (connections.some((c) => !["Configured", "No pipelines", "Not connected"].includes(c.status)))
+    return "Unknown"
+  return pipelines
+}
+
 function ApplicationCard({
   app,
   pinned,
@@ -28,7 +43,7 @@ function ApplicationCard({
   toggle: () => void
   visit: () => void
 }) {
-  const projects = [...new Set(app.connections.filter((c) => c.count > 0).map((c) => c.project))]
+  const projects = [...new Set(app.connections.map((c) => c.project))]
   const [scope, setScope] = useState("")
   const selected = projects.length === 1 ? projects[0] : projects.includes(scope) ? scope : ""
   const launches = Object.entries(app.launch_urls ?? {}).sort(([a], [b]) => a.localeCompare(b))
@@ -62,15 +77,10 @@ function ApplicationCard({
               (c) => (!selected || c.project === selected) && (c.environment ?? "dev") === env,
             )
             if (!connections.length) return null
-            const count = connections.reduce((n, c) => n + c.count, 0)
             return (
               <span key={env} className="flex items-center gap-1">
                 <EnvironmentBadge environment={env} />
-                {connections.some((c) => c.status === "Unavailable")
-                  ? "Check access"
-                  : count === 1
-                    ? "1 pipeline"
-                    : count + " pipelines"}
+                {connectionLabel(connections)}
               </span>
             )
           })}

@@ -32,7 +32,7 @@ export const navigation: NavigationItem[] = [
   { label: "Applications", href: "/applications", icon: LayoutGrid },
   { label: "Infrastructure", href: "/infrastructure", icon: Server, adminOnly: true, group: "Platform" },
   { label: "Registries", href: "/registries", icon: Container, adminOnly: true },
-  { label: "Users & groups", href: "/directory", icon: Users, adminOnly: true, group: "Administration" },
+  { label: "Users", href: "/directory", icon: Users, adminOnly: true, group: "Administration" },
   { label: "Audit logs", href: "/audit", icon: ScrollText, adminOnly: true },
 ]
 

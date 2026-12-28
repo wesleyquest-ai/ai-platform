@@ -15,6 +15,8 @@ const fields = [
   "status",
   "state",
   "env",
+  "environment",
+  "service",
   "project",
   "sort",
   "scope",
@@ -23,6 +25,7 @@ const fields = [
   "size",
   "resource",
   "hours",
+  "window_end",
   "category",
 ]
 

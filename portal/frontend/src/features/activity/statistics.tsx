@@ -4,8 +4,10 @@ import { Choice } from "@/components/common/filters"
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
 import { apiQuery } from "@/lib/api"
 import { useDashboardQuery, storageRefreshMs } from "@/lib/dashboard-query"
-import { SummaryCards } from "@/components/common/summary-cards"
+
 import { panel, row } from "../management/common"
+
+import { DailyTrend, type Bucket } from "./daily-trend"
 
 type RecordRow = {
   project: string
@@ -20,25 +22,47 @@ export function Statistics() {
   const [period, setDays] = useUrlFilter("period", "30")
   const days = ["7", "30", "90"].includes(period) ? period : "30"
   const query = useDashboardQuery({
-    ...apiQuery<{ items: RecordRow[] }>("/admin/report?days=" + days),
+    ...apiQuery<{ items: RecordRow[]; trend?: number[]; series?: Bucket[]; as_of?: string }>(
+      "/admin/report?days=" + days,
+    ),
     refetchInterval: storageRefreshMs,
   })
   const items = query.data?.items ?? []
   const sum = (key: "total" | "failed" | "succeeded" | "unconfirmed") =>
     items.reduce((n, item) => n + (item[key] ?? 0), 0)
+  const trend = query.data?.trend ?? []
+  const peak = Math.max(...trend, 1)
+  const finished = sum("succeeded") + sum("failed")
+  const counts = [
+    ["Operations", sum("total")],
+    ["Running", sum("total") - finished - sum("unconfirmed")],
+    ["Succeeded", sum("succeeded")],
+    ["Failed", sum("failed")],
+    ["Unconfirmed", sum("unconfirmed")],
+  ] as const
   return (
     <div className="grid gap-4">
       {query.data && (
-        <SummaryCards
-          items={[
-            ["Operations", sum("total")],
-            ["Succeeded", sum("succeeded")],
-            ["Failed", sum("failed"), sum("failed") > 0],
-            ["Unconfirmed", sum("unconfirmed")],
-          ]}
-        />
+        <div className="grid grid-cols-2 gap-3 @3xl/main:grid-cols-5">
+          {counts.map(([label, value]) => (
+            <Link
+              key={label}
+              className="rounded-xl border bg-card p-3 hover:bg-muted"
+              to={"/activity?hours=" + Number(days) * 24 + (label === "Operations" ? "" : "&status=" + label)}
+            >
+              <span className="text-sm text-muted-foreground">{label}</span>
+              <strong
+                className={
+                  "block text-xl tabular-nums " + (label === "Failed" && value ? "text-destructive" : "")
+                }
+              >
+                {value}
+              </strong>
+            </Link>
+          ))}
+        </div>
       )}
-      <section className={panel}>
+      <section className={panel + " min-w-0"}>
         <div className={row}>
           <h2 className="mr-auto font-semibold">Operations started</h2>
           <Choice
@@ -48,6 +72,20 @@ export function Statistics() {
             onChange={setDays}
           />
         </div>
+        {!!trend.length && !!sum("total") && (
+          <figure>
+            <figcaption className="text-xs text-muted-foreground">
+              Daily operations · Oldest to newest
+              {finished > 0 &&
+                " · " +
+                  Math.round((sum("succeeded") * 100) / finished) +
+                  "% success among completed operations"}
+            </figcaption>
+            {query.data?.series && query.data.as_of && (
+              <DailyTrend series={query.data.series} end={query.data.as_of} peak={peak} />
+            )}
+          </figure>
+        )}
         <QueryFeedback query={query} />
         {query.data?.items.length === 0 && <EmptyState message="No operations in this period." />}
         {query.data?.items.map((i) => (

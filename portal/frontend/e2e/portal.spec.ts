@@ -118,6 +118,7 @@ test("seven-day chart distinguishes missing data from measured zero", async ({ p
     route.fulfill({ json: route.request().url().endsWith("=7d") ? samples : [] }),
   )
   await page.goto("/")
+  await page.locator("summary").filter({hasText:"Cluster usage history"}).click()
   await page.getByRole("button", { name: "7d", exact: true }).click()
   await expect(page.getByText(/73\/169 hourly samples/)).toBeVisible()
   await expect(page.getByText(/96 missing/)).toBeVisible()

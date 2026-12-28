@@ -3,6 +3,7 @@ import { apiQuery } from "@/lib/api"
 export type ComputeResources = { cpu_cores: number | null; memory_bytes: number | null }
 type Allocation = { requests?: ComputeResources; limits?: ComputeResources }
 export type InfrastructureNode = Allocation & {
+  namespace_usage?: Record<string, ComputeResources>
   namespace_requests?: Record<string, ComputeResources>
   name: string
   ready: boolean | null

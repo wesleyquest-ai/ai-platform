@@ -2,7 +2,7 @@ import {PageToolbar} from "@/components/common/page-toolbar"
 import {ResourcePage,useResourceNavigation} from "@/components/common/resource-page"
 import { compareValues } from "@/lib/list"
 import { nodeRemaining } from "./pool"
-import { useSearchParams } from "react-router"
+import { Link, useSearchParams } from "react-router"
 import { useUrlFilter } from "@/hooks/use-url-filter"
 import { Choice, SearchField, ClearFilters } from "@/components/common/filters"
 import { remaining } from "./node-capacity"
@@ -118,6 +118,18 @@ function NodeDetail({node}:{node:InfrastructureNode}) {
           <span className={node.memory_pressure ? "text-destructive" : ""}>Memory pressure · {pressure(node.memory_pressure)}</span>
           <span className={node.disk_pressure ? "text-destructive" : ""}>Disk pressure · {pressure(node.disk_pressure)}</span>
         </div>
+        {!!Object.keys(node.namespace_usage??{}).length && <section className="space-y-3 text-sm">
+          <h3 className="font-medium">Top namespaces by usage</h3>
+          <div className="grid gap-4 @3xl:grid-cols-2">{metrics.map(({key,title,format})=>{
+            const rows=Object.entries(node.namespace_usage??{}).filter(([,usage])=>usage[key]!=null)
+              .sort(([,a],[,b])=>compareValues(a[key],b[key],true)).slice(0,5)
+            return <div key={key}>
+              <h4 className="text-xs text-muted-foreground">{title}</h4>
+              {!rows.length && <p>No data</p>}
+              {rows.map(([name,usage])=><Link key={name} className="focus-ring flex justify-between gap-2 border-b py-2 hover:underline" to={"/infrastructure/namespaces?namespace="+encodeURIComponent(name)}><span className="break-all text-primary">{name}</span><span className="shrink-0 tabular-nums">{format(usage[key]!)}</span></Link>)}
+            </div>
+          })}</div>
+        </section>}
         {node.namespace_requests && Object.keys(node.namespace_requests).length > 0 &&
           <section className="text-sm">
             <h3 className="mb-2 font-medium">Requests by namespace</h3>

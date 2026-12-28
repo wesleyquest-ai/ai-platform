@@ -34,7 +34,9 @@ function WorkspaceLinks({ op }: { op: Operation }) {
           </Link>
         </Button>
       )}
-      {workspace.state === "Running" && <WorkspaceActions compact workspace={workspace} project={op.project} />}
+      {workspace.state === "Running" && (
+        <WorkspaceActions compact workspace={workspace} project={op.project} />
+      )}
     </>
   )
 }
@@ -76,8 +78,31 @@ function ResourceLinks({ op }: { op: Operation }) {
         Manage registries
       </Link>
     )
-  if(op.kind==="pipeline" && op.action==="delete")return <Button asChild variant="outline" size="sm"><Link to={"/projects/"+op.project+"/pipelines?env="+op.environment}>View pipelines</Link></Button>
-  if(op.kind==="pipeline" && op.service)return <Button asChild variant="outline" size="sm"><Link to={"/projects/"+op.project+"/pipelines?"+new URLSearchParams({dag:op.service,...(op.environment==="prod"?{env:"prod"}:{}),...(op.run_id?{run:op.run_id}:{})})}>{op.run_id?"View pipeline run":"View pipeline"}</Link></Button>
+  if (op.kind === "pipeline" && op.action === "delete")
+    return (
+      <Button asChild variant="outline" size="sm">
+        <Link to={"/projects/" + op.project + "/pipelines?env=" + op.environment}>View pipelines</Link>
+      </Button>
+    )
+  if (op.kind === "pipeline" && op.service)
+    return (
+      <Button asChild variant="outline" size="sm">
+        <Link
+          to={
+            "/projects/" +
+            op.project +
+            "/pipelines?" +
+            new URLSearchParams({
+              dag: op.service,
+              ...(op.environment === "prod" ? { env: "prod" } : {}),
+              ...(op.run_id ? { run: op.run_id } : {}),
+            })
+          }
+        >
+          {op.run_id ? "View pipeline run" : "View pipeline"}
+        </Link>
+      </Button>
+    )
   if (op.kind === "workspace") {
     return op.own && op.workspace_id && hasWorkspaceRole(user, op.project) ? <WorkspaceLinks op={op} /> : null
   }
@@ -90,13 +115,42 @@ function ResourceLinks({ op }: { op: Operation }) {
   )
 }
 
-type Props = { scope?:string;id: string; selected?: Operation; admin: boolean; projects?: { id: string }[]; now: number }
+type Props = {
+  scope?: string
+  id: string
+  selected?: Operation
+  admin: boolean
+  projects?: { id: string }[]
+  now: number
+}
 
-export function ActivityDetail({ scope,id, selected, admin, projects, now }: Props) {
+function historyUrl(op: Operation) {
+  const resource =
+    op.kind === "service"
+      ? "deployment"
+      : op.kind === "pipeline" || op.kind === "workspace" || op.kind === "registry"
+        ? op.kind
+        : "project"
+  const params = new URLSearchParams({ resource })
+  if (op.project) params.set("project", op.project)
+  if (resource === "deployment" && op.service) params.set("service", op.service)
+  if (resource === "pipeline" && op.service) params.set("q", op.service)
+  if (resource === "workspace" && op.workspace) params.set("q", op.workspace)
+  if ((resource === "pipeline" || resource === "deployment") && op.environment)
+    params.set("environment", op.environment)
+  return "/activity?" + params
+}
+
+export function ActivityDetail({ scope, id, selected, admin, projects, now }: Props) {
   // A deep link or refresh can leave the selection outside the current page.
-  const lookup = useDashboardQuery({ ...activityQuery("operation=" + encodeURIComponent(id)+(scope?"&project="+encodeURIComponent(scope):"")), enabled: !selected })
+  const lookup = useDashboardQuery({
+    ...activityQuery(
+      "operation=" + encodeURIComponent(id) + (scope ? "&project=" + encodeURIComponent(scope) : ""),
+    ),
+    enabled: !selected,
+  })
   const op = selected ?? lookup.data?.items.find((row) => row.id === id)
-  if (!op || (scope && op.project!==scope))
+  if (!op || (scope && op.project !== scope))
     return (
       <>
         <QueryFeedback query={lookup} />
@@ -109,9 +163,14 @@ export function ActivityDetail({ scope,id, selected, admin, projects, now }: Pro
       admin={admin}
       now={selected ? now : lookup.dataUpdatedAt}
       actions={
-        (op.kind === "registry" || projects?.some((p) => p.id === op.project)) && (
-          <ResourceLinks key={id} op={op} />
-        )
+        <>
+          {(op.kind === "registry" || projects?.some((p) => p.id === op.project)) && (
+            <ResourceLinks key={id} op={op} />
+          )}
+          <Button variant="outline" size="sm" asChild>
+            <Link to={historyUrl(op)}>Related activity</Link>
+          </Button>
+        </>
       }
     />
   )

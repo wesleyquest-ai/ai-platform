@@ -11,11 +11,16 @@ import { projectsQuery } from "./api"
 export function ProjectSwitcher({ id, section }: { id: string; section?: string }) {
   const { data, isError } = useDashboardQuery({ ...projectsQuery, staleTime: 30000, refetchInterval: false })
   const prefs = usePreferences(!!data && !data.demo)
-  const {path}=useProjectEnvironment()
+  const { path } = useProjectEnvironment()
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const user = useQuery(sessionQuery).data?.user
   const current = data?.items.find((p) => p.id === id)
+  const recent = data?.items
+    .filter((p) => p.id !== id && prefs.data?.[p.id]?.visited_at && !prefs.data[p.id].favorite)
+    .sort(projectOrder(prefs.data))
+    .slice(0, 3)
+    .map((p) => p.id)
   return (
     <Choice
       searchable
@@ -29,14 +34,24 @@ export function ProjectSwitcher({ id, section }: { id: string; section?: string 
         ...(data?.items
           .slice()
           .sort(projectOrder(prefs.data))
-          .map((p) => [p.id, p.name === p.id ? p.name : p.name + " · " + p.id] as const) ?? []),
+          .map((p) => {
+            const name = p.name === p.id ? p.name : p.name + " · " + p.id
+            const label = prefs.data?.[p.id]?.favorite
+              ? "★ " + name
+              : recent?.includes(p.id)
+                ? name + " · Recent"
+                : name
+            return [p.id, label] as const
+          }) ?? []),
         ["$all", isError ? "Open project directory" : "All projects"],
       ]}
       onChange={(key) => {
         if (key === "$all") navigate("/projects")
         else if (key === "$home") navigate("/projects/" + encodeURIComponent(id))
         else if (key !== id)
-          navigate(path(key, section && canOpenSection(user, key, section) ? section : "overview", params,true))
+          navigate(
+            path(key, section && canOpenSection(user, key, section) ? section : "overview", params, true),
+          )
       }}
     />
   )

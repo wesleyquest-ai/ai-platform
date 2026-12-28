@@ -94,16 +94,6 @@ function OperationContent({summary,admin,now,actions,tab,onTabChange}:Props & {
           ))}
         </ViewTabs>
         <TabsContent className="min-h-0 space-y-4 min-w-0 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] py-4" value="overview">
-          {op.kind==="pipeline" && op.run_id && <p>Pipeline run · <code className="break-all">{op.run_id}</code></p>}
-          {op.kind!=="registry" && <Steps op={op} events={events} now={updated}/>}
-          {op.kind === "delete" && op.status !== "Succeeded" && (
-            <p className="text-muted-foreground">
-              CPU and memory requests remain assigned until cleanup is verified.
-            </p>
-          )}
-          <ChangeGuidance op={op} now={updated}/>
-          {op.target && <SettingChanges target={op.target} onlyDiff/>}
-
           {op.failure && (
             <div role="alert" className="space-y-2 text-destructive">
               <p>{op.failure}</p>
@@ -115,6 +105,16 @@ function OperationContent({summary,admin,now,actions,tab,onTabChange}:Props & {
               {retry.error?.message}
             </div>
           )}
+          {op.kind==="pipeline" && op.run_id && <p>Pipeline run · <code className="break-all">{op.run_id}</code></p>}
+          {op.kind!=="registry" && <Steps op={op} events={events} now={updated}/>}
+          {op.kind === "delete" && op.status !== "Succeeded" && (
+            <p className="text-muted-foreground">
+              CPU and memory requests remain assigned until cleanup is verified.
+            </p>
+          )}
+          <ChangeGuidance op={op} now={updated}/>
+          {op.target && <SettingChanges target={op.target} onlyDiff/>}
+
           <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-1.5 border-t pt-4 text-sm">
             {(service || op.kind==="workspace" || op.kind==="pipeline") && <><dt className="text-muted-foreground">Project</dt><dd>{op.project}</dd></>}
             <dt className="text-muted-foreground">Requested by</dt>

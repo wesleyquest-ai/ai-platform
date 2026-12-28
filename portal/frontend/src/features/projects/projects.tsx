@@ -318,6 +318,10 @@ export function ProjectTable({
         .sort((a, b) => Number(attentionStatuses.has(b.status)) - Number(attentionStatuses.has(a.status)))
         .slice(0, 5)
 
+    if(scope==="recent" && !projects.demo){
+      return rows.filter(row=>row.info?.visited_at)
+        .sort((a,b)=>Date.parse(b.info!.visited_at!)-Date.parse(a.info!.visited_at!)).slice(0,10)
+    }
     return rows.filter(
       (row) =>
         projects.demo ||
@@ -348,6 +352,7 @@ export function ProjectTable({
   const views = [
     ["all", "All projects"],
     ["favorites", "Favorites"],
+    ["recent", "Recent"],
     ...(user.admin ? [["mine", "My projects"]] : []),
   ]
   const active = views.some(([key]) => key === scope) ? scope : "all"

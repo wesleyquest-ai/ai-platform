@@ -1,6 +1,7 @@
 import csv
 import io
 import json
+from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Response
@@ -65,10 +66,20 @@ def router(ctx: Context, access):
         env: Literal["", "dev", "prod"] = "",
         event: str = Query("", max_length=64),
         export: bool = False,
+        start: datetime | None = None,
+        end: datetime | None = None,
+        boundary: datetime | None = None,
+        boundary_id: str = Query("", max_length=64),
+        direction: Literal["older", "newer"] = "older",
         category: str = Query("", max_length=50),
         days: Literal["1", "7", "30", "90", ""] = "",
     ):
         db = access(user)
+        if any(t and not t.tzinfo for t in (start, end, boundary)) or (start and end and start >= end):
+            raise HTTPException(422, "Choose a valid date range with a time zone.")
+        if export or event:
+            boundary = None
+        newer = bool(boundary and direction == "newer")
         async with db.pool.connection() as conn:
             rows = await conn.execute(
                 """WITH log AS (
@@ -83,7 +94,8 @@ def router(ctx: Context, access):
                      ELSE 'failed' END),
                   started_at FROM portal_activity WHERE issuer=%(issuer)s
                 UNION ALL SELECT 'p-'||id,actor,resource,action,service,project,
-                  jsonb_build_object('operation',id,'environment',environment,'state',phase),
+                  jsonb_build_object('operation',id,'environment',environment,
+                    'state',CASE WHEN phase='unconfirmed' OR failure IS NULL THEN phase ELSE 'failed' END),
                   started_at FROM activity_feed WHERE issuer=%(issuer)s AND kind='pipeline'
             ) SELECT l.*,coalesce(u.username,l.actor) AS username FROM log l LEFT JOIN portal_users u
               ON u.subject=l.actor AND u.issuer=%(issuer)s
@@ -93,16 +105,28 @@ def router(ctx: Context, access):
               AND (%(event)s='' OR l.id=%(event)s)
               AND (%(actor)s='' OR l.actor=%(actor)s)
               AND (%(days)s=0 OR occurred_at>=now()-make_interval(days=>%(days)s))
+              AND (%(start)s::timestamptz IS NULL OR occurred_at >= %(start)s)
+              AND (%(end)s::timestamptz IS NULL OR occurred_at < %(end)s)
+              AND (%(boundary)s::timestamptz IS NULL OR
+                CASE WHEN %(newer)s THEN (occurred_at,id) > (%(boundary)s,%(boundary_id)s)
+                ELSE (occurred_at,id) < (%(boundary)s,%(boundary_id)s) END)
               AND strpos(lower(concat_ws(' ',category,action,target,project,username,actor)),
                       lower(%(q)s))>0
-              ORDER BY occurred_at DESC,id LIMIT %(limit)s OFFSET %(offset)s""",
+              ORDER BY CASE WHEN %(newer)s THEN occurred_at END ASC,
+                CASE WHEN %(newer)s THEN id END ASC, occurred_at DESC,id DESC
+              LIMIT %(limit)s OFFSET %(offset)s""",
                 dict(
                     issuer=db.issuer,
                     q=q.strip(),
                     category=category,
                     actor=actor,
                     days=int(days or 0),
-                    offset=0 if export or event else (page - 1) * size,
+                    start=start,
+                    end=end,
+                    boundary=boundary,
+                    boundary_id=boundary_id,
+                    newer=newer,
+                    offset=0 if export or event or boundary else (page - 1) * size,
                     project=project,
                     env=env,
                     event=event,
@@ -114,6 +138,9 @@ def router(ctx: Context, access):
                 if len(items) > 5000:
                     raise HTTPException(422, "Over 5,000 events. Narrow the filters and export again.")
                 return audit_csv(items)
+            more = newer or len(items) > size
+            if newer:
+                items = list(reversed(items[:size]))
             names = set()
             for item in items[:size]:
                 if item["category"] == "membership":
@@ -128,23 +155,53 @@ def router(ctx: Context, access):
                     (db.issuer, list(names)),
                 )
                 users = {r["subject"]: r["username"] for r in await result.fetchall()}
-            return {"items": items[:size], "more": len(items) > size, "users": users}
+            return {"items": items[:size], "more": more, "users": users}
 
     @api.get("/admin/report")
     async def report(user: Viewer, days: Literal["7", "30", "90"] = "30"):
         db = access(user)
         async with db.pool.connection() as conn:
             rows = await conn.execute(
-                """SELECT project,count(*) AS total,
-                count(*) FILTER (WHERE failure IS NOT NULL AND phase<>'unconfirmed') AS failed,
-                count(*) FILTER (WHERE phase='unconfirmed') AS unconfirmed,
-                count(*) FILTER (WHERE phase IN ('done','verified') AND failure IS NULL) AS succeeded,
-                count(*) FILTER (WHERE resource='deployment') AS deployments,
-                count(*) FILTER (WHERE resource='workspace') AS workspaces
-                FROM activity_feed WHERE issuer=%s AND started_at>=now()-make_interval(days=>%s)
-                GROUP BY project ORDER BY failed DESC,total DESC,project""",
-                (db.issuer, int(days)),
+                """WITH period AS (
+                    SELECT date_trunc('milliseconds', now()) AS as_of
+                ), observations AS (
+                    SELECT as_of,project,phase,failure,resource,
+                        floor(extract(epoch FROM (as_of-started_at))/86400)::int AS bucket
+                    FROM activity_feed CROSS JOIN period
+                    WHERE issuer=%s AND started_at<=as_of
+                        AND started_at>as_of-make_interval(hours=>%s)
+                )
+                SELECT as_of,project,bucket,count(*) AS total,
+                    count(*) FILTER (WHERE phase IN ('done','verified') AND failure IS NULL) AS succeeded,
+                    count(*) FILTER (WHERE failure IS NOT NULL AND phase<>'unconfirmed') AS failed,
+                    count(*) FILTER (WHERE phase='unconfirmed') AS unconfirmed,
+                    count(*) FILTER (WHERE resource='deployment') AS deployments,
+                    count(*) FILTER (WHERE resource='workspace') AS workspaces
+                FROM observations
+                GROUP BY as_of, GROUPING SETS ((project),(bucket))
+                ORDER BY failed DESC,total DESC,project""",
+                (db.issuer, int(days) * 24),
             )
-            return {"items": await rows.fetchall()}
+            items = []
+            buckets = {}
+            as_of = None
+            for item in await rows.fetchall():
+                as_of = item.pop("as_of")
+                bucket = item.pop("bucket")
+                if bucket is None:
+                    items.append(item)
+                else:
+                    buckets[bucket] = item
+            series = []
+            for index in reversed(range(int(days))):
+                r = buckets.get(index, {})
+                counts = {k: r.get(k, 0) for k in ("succeeded", "failed", "unconfirmed")}
+                series.append({**counts, "running": r.get("total", 0) - sum(counts.values())})
+            return {
+                "items": items,
+                "trend": [sum(values.values()) for values in series],
+                "series": series,
+                "as_of": as_of,
+            }
 
     return api

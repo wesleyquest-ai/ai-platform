@@ -243,6 +243,8 @@ test("workspace creation guards navigation and closes after a successful save", 
   responses["/projects/alpha/workspaces/capacity"] = { fits: true }
   await page.goto("/projects/alpha/workspaces?create=workspace")
   const field = page.getByPlaceholder("model-research")
+  await page.getByRole("button", { name: /Custom/ }).click()
+  await page.getByLabel("Memory (GiB)").fill("4")
   await field.fill("training")
   await page.getByRole("button", { name: "Cancel", exact: true }).click()
   await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click()
@@ -251,6 +253,15 @@ test("workspace creation guards navigation and closes after a successful save", 
   await expect(field).toHaveCount(0)
   await expect(page.getByRole("alertdialog")).toHaveCount(0)
   await expect(page).toHaveURL(/alpha\/workspaces$/)
+  await page.goto("/projects/alpha/workspaces?create=workspace")
+  await expect(page.getByText(/Last used settings/)).toBeVisible()
+  await expect(field).toHaveValue("")
+  await expect(page.locator('input[name="memory"]')).toHaveValue("4")
+  await field.fill("next")
+  await page.getByRole("button",{name:"Reset to defaults"}).click()
+  await expect(field).toHaveValue("next")
+  await expect(page.getByRole("button",{name:/Small/})).toHaveAttribute("aria-pressed","true")
+  await expect(page.getByText(/1 GiB memory · 10 GiB home/)).toBeVisible()
 })
 
 test("blocked workspace links to storage without hiding pod events", async ({ page }) => {

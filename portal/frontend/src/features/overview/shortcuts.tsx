@@ -10,7 +10,7 @@ import { Star } from "lucide-react"
 import { Card, CardTitle } from "@/components/ui/card"
 import { StatusBadge } from "@/components/common/status-badge"
 import { infrastructureQuery } from "../infrastructure/api"
-import { platformRows } from "../infrastructure/platform"
+import { platformServices } from "../infrastructure/platform"
 import { projectOrder, usePreferences } from "../projects/preferences"
 import type { ProjectDirectory } from "../projects/api"
 
@@ -18,7 +18,11 @@ export function Shortcuts({ projects }: { projects: ProjectDirectory }) {
   const { data } = usePreferences()
   const { pins } = usePins("application-pins")
   const user = useQuery(sessionQuery).data?.user
-  const apps = useDashboardQuery({ ...catalogQuery(user), enabled: !!user && pins.size > 0, staleTime: 30000 })
+  const apps = useDashboardQuery({
+    ...catalogQuery(user),
+    enabled: !!user && pins.size > 0,
+    staleTime: 30000,
+  })
   const favorites = apps.data?.items.filter((app) => pins.has(app.id)).slice(0, 4) ?? []
   const rows = !data
     ? []
@@ -57,8 +61,8 @@ export function Shortcuts({ projects }: { projects: ProjectDirectory }) {
 export function ServiceSummary() {
   const query = useDashboardQuery(infrastructureQuery())
   const live = query.data?.status === "live" ? query.data : null
-  const problem = (row: ReturnType<typeof platformRows>[number])=>row.pods?.some(p=>p.ready===false)
-  const rows = live ? [...platformRows(live)].sort((a,b)=>Number(!!problem(b))-Number(!!problem(a))) : []
+  const rows = live ? platformServices(live) : []
+  const issuesOnly = rows.filter((r) => r.status === "Needs attention" || r.status === "Unknown")
   const nodes = live?.nodes ?? []
   const issues = [
     nodes.some((node) => node.ready === false) && "Not ready",
@@ -74,7 +78,10 @@ export function ServiceSummary() {
         </Link>
       </div>
       {nodes.length > 0 && (
-        <Link to="/infrastructure/nodes" className="flex flex-wrap justify-between gap-2 text-sm hover:underline">
+        <Link
+          to="/infrastructure/nodes"
+          className="flex flex-wrap justify-between gap-2 text-sm hover:underline"
+        >
           <span>
             {nodes.filter((node) => node.ready).length} / {nodes.length} nodes ready
           </span>
@@ -83,36 +90,33 @@ export function ServiceSummary() {
       )}
       <p className="text-xs text-muted-foreground">
         {query.data?.status === "live" && query.data.running_pods != null && (
-          <strong className="text-foreground">{query.data.running_pods} running pods across the cluster · </strong>
+          <strong className="text-foreground">
+            {query.data.running_pods} running pods across the cluster ·{" "}
+          </strong>
         )}
-        Readiness by namespace
+        {rows.length > 0 && (
+          <>
+            {rows.filter((r) => r.status === "Ready").length} of {rows.length} services ready
+          </>
+        )}
       </p>
       <QueryFeedback query={query} />
-      {query.data && !rows.length && <p className="text-sm text-muted-foreground">Service metrics unavailable.</p>}
+      {query.data && !rows.length && (
+        <p className="text-sm text-muted-foreground">Service metrics unavailable.</p>
+      )}
       <div className="divide-y">
-        {rows.slice(0, 5).map((row) => {
-          const pods = row.pods ?? []
-          const ready = pods.filter((p) => p.ready === true).length
-          const status =
-            !pods.length || pods.some((p) => p.ready == null)
-              ? "Unknown"
-              : ready === pods.length
-                ? "Ready"
-                : "Needs attention"
-          return (
-            <div key={row.namespace} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-              <span className="break-all">
-                {row.service || row.namespace}{" "}
-                {pods.length > 0 && (
-                  <span className="text-xs text-muted-foreground">
-                    · {ready}/{pods.length}
-                  </span>
-                )}
-              </span>
-              <StatusBadge status={status} />
-            </div>
-          )
-        })}
+        {issuesOnly.slice(0, 5).map(({ row, status, env }) => (
+          <Link
+            key={row.namespace}
+            to={"/infrastructure/services?service=" + row.namespace}
+            className="flex items-center justify-between gap-2 py-2 text-sm hover:underline"
+          >
+            <span>
+              {row.service} · {env.toUpperCase()}
+            </span>
+            <StatusBadge status={status} />
+          </Link>
+        ))}
       </div>
     </Card>
   )

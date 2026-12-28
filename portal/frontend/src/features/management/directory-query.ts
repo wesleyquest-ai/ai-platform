@@ -1,6 +1,6 @@
 import { apiQuery } from "@/lib/api"
 export type Group = { project: string; name: string; subjects: string[]; role: string; revision?: string }
-type Account = { id: string; username: string; roles: Record<string, string> }
+type Account = { last_login_at?: string | null; id: string; username: string; roles: Record<string, string> }
 export function directoryQuery(
   q: string,
   page: number,
@@ -10,7 +10,7 @@ export function directoryQuery(
   unassigned = false,
 ) {
   const key = "/admin/directory"
-  return apiQuery<{ users: Account[]; groups: Group[]; more: boolean }>(
+  return apiQuery<{ has_groups?: boolean; users: Account[]; groups: Group[]; more: boolean }>(
     key +
       "?" +
       new URLSearchParams({

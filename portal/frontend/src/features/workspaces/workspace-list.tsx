@@ -1,3 +1,4 @@
+import { usePreference } from "@/hooks/use-preference"
 import {useResourceNavigation} from "@/components/common/resource-page"
 import { WorkspacePage, useWorkspaceSelection } from "./workspace-detail"
 import { useDraftGuard } from "@/components/common/unsaved-changes"
@@ -159,6 +160,7 @@ function Creation({
   change: ReturnType<typeof useWorkspaceChange>
   close: () => void
 }) {
+  const [,remember]=usePreference("workspace-defaults-"+project)
   const guard = useDraftGuard()
   return (
     <>
@@ -177,6 +179,10 @@ function Creation({
             { path: editing ? "/" + source!.id + "/settings" : "", body },
             {
               onSuccess: () => {
+                if(!editing){
+                  const {image,cpu,memory,gpu,home}=body
+                  remember(JSON.stringify({image,cpu,memory,gpu,home}))
+                }
                 guard.finish()
                 close()
               },

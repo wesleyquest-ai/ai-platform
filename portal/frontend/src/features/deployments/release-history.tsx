@@ -49,6 +49,20 @@ export function ReleaseHistory({
   return (
     <section className="space-y-2">
       <h3 className="font-medium">Deployment history</h3>
+      {history[1]?.revision && history[0]?.revision && history[0].revision !== history[1].revision && (
+        <details className="rounded-md border p-2 text-xs">
+          <summary className="cursor-pointer">Compare revisions</summary>
+          {[history[1], history[0]].map((entry, index) => (
+            <div className="mt-2 grid gap-1" key={index}>
+              <span className="text-muted-foreground">
+                {index ? "Latest" : "Previous"} ·{" "}
+                {entry.deployed && new Date(entry.deployed).toLocaleString()}
+              </span>
+              <code className="break-all">{entry.revision}</code>
+            </div>
+          ))}
+        </details>
+      )}
       {!rows.length && <p>No history available.</p>}
       <ol className="divide-y">
         {rows

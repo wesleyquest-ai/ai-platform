@@ -52,7 +52,7 @@ def router(ctx: Context):
                     AND NOT EXISTS (SELECT 1 FROM project_deletions d
                         WHERE d.issuer=e.issuer AND d.project=e.project)
                 ), page AS (
-                   SELECT issuer,subject,username FROM portal_users a WHERE issuer=%s
+                   SELECT issuer,subject,username,last_login_at FROM portal_users a WHERE issuer=%s
                      AND strpos(lower(username),lower(%s))>0
                      AND (NOT %s OR NOT EXISTS (SELECT 1 FROM active e
                            WHERE e.issuer=a.issuer AND e.subject=a.subject))
@@ -61,10 +61,10 @@ def router(ctx: Context):
                            AND (%s='' OR e.role=%s)))
                    ORDER BY username,subject LIMIT 51 OFFSET %s
                 )
-                SELECT u.subject AS id,u.username,
+                SELECT u.subject AS id,u.username,u.last_login_at,
                 coalesce(jsonb_object_agg(m.project,m.role) FILTER (WHERE m.project IS NOT NULL),'{}') roles
                 FROM page u LEFT JOIN active m USING(issuer,subject)
-                GROUP BY u.subject,u.username ORDER BY u.username,u.subject""",
+                GROUP BY u.subject,u.username,u.last_login_at ORDER BY u.username,u.subject""",
                 (
                     db.issuer,
                     db.issuer,
@@ -80,7 +80,15 @@ def router(ctx: Context):
             )
             items = await users.fetchall()
             if not include_groups:
-                return {"users": items[:50], "more": len(items) > 50, "groups": []}
+                exists = await conn.execute(
+                    "SELECT EXISTS(SELECT 1 FROM portal_groups WHERE issuer=%s) AS present", (db.issuer,)
+                )
+                return {
+                    "users": items[:50],
+                    "more": len(items) > 50,
+                    "groups": [],
+                    "has_groups": (await exists.fetchone())["present"],
+                }
             groups = await conn.execute(
                 """SELECT name,project,role,subjects,revision FROM portal_groups
                 WHERE issuer=%s ORDER BY name""",

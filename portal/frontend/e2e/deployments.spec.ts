@@ -213,7 +213,9 @@ test("portal search opens an authorized service and hides admin destinations", a
   await detail.getByRole("button", { name: "Image & history" }).click()
   await expect(detail.getByText("Latest · Revision changed")).toBeVisible()
   await expect(detail.getByText("Memory · 1 GiB → 2 GiB")).toBeVisible()
-  await expect(detail.getByText("rev-one")).toBeVisible()
+  await expect(detail.getByRole("listitem").getByText("rev-one")).toBeVisible()
+  await detail.getByText("Compare revisions").click()
+  await expect(detail.locator("details code")).toHaveText(["rev-one","rev-two"])
 })
 
 test("filtered DEV still checks production before recommending promotion", async ({ page }) => {

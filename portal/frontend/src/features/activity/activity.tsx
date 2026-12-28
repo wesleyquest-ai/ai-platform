@@ -69,6 +69,8 @@ function History({ admin,scope }: { admin: boolean;scope?:string }) {
   const service = resource === "deployment" ? url.get("service") : null
   const environment = url.get("environment")
   const hours = url.get("hours") ?? ""
+  const end = hours==="24"?url.get("window_end"):null
+  const windowEnd=end && Number.isFinite(Date.parse(end)) ? end : null
   const project = scope??url.get("project")
   const params = new URLSearchParams({ q, page: String(page) })
   if (status !== "All") params.set("status", status)
@@ -79,10 +81,12 @@ function History({ admin,scope }: { admin: boolean;scope?:string }) {
     if (environment) params.set("environment", environment)
   }
   if(resource==="pipeline"&&environment)params.set("environment",environment)
+  if(windowEnd)params.set("window_end",windowEnd)
   if (hours) params.set("hours", hours)
   const query = useDashboardQuery(activityQuery(params.toString()))
   function change(key: string, value: string) {
     const reset = key === "operation" ? [] : key === "page" ? ["operation"] : ["operation", "page"]
+    if(key==="hours")reset.push("window_end")
     if (["project", "resource", "service"].includes(key)) reset.push("service", "environment")
     if(key!=="operation"||!value)reset.push("tab")
     const next = filterParams(url, key, value, reset)
@@ -139,10 +143,11 @@ function History({ admin,scope }: { admin: boolean;scope?:string }) {
         />}
         <Choice
           label="Start time"
-          value={hours}
-          onChange={(v) => change("hours", v)}
+          value={windowEnd?"fixed":hours}
+          onChange={(v) => {if(v!=="fixed") change("hours",v)}}
           options={[
             ["", "All time"],
+            ...(windowEnd?[["fixed","24h ending "+new Date(windowEnd).toLocaleString()] as const]:[]),
             ["24", "Last 24 hours"],
             ["168", "Last 7 days"],
             ["720", "Last 30 days"],

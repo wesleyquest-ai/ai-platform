@@ -1,5 +1,6 @@
 """Role-scoped summaries. Detailed project traces remain operator-only."""
 
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
@@ -39,7 +40,10 @@ def router(ctx: Context):
             result = await rows.fetchone()
             if watch:
                 recent = await conn.execute(
-                    """SELECT id,project,kind,action,service,workspace,environment,updated_at,phase,
+                    """SELECT id,project,kind,action,service,workspace,
+                    CASE WHEN actor=%(actor)s THEN workspace_id END AS workspace_id,
+                    run_id,environment,
+                    updated_at,phase,
                     CASE WHEN failure IS NULL THEN 'Succeeded' ELSE 'Failed' END AS status
                     FROM activity_feed WHERE updated_at>=now()-interval '1 hour'
                     AND (failure IS NOT NULL OR phase IN ('done','verified')) AND """
@@ -60,10 +64,13 @@ def router(ctx: Context):
         environment: Literal["dev", "prod"] | None = None,
         status: Literal["Running", "Failed", "Succeeded", "Unconfirmed"] | None = None,
         distinguish_unknown: bool = False,
+        window_end: datetime | None = None,
         hours: Literal["24", "168", "720", "2160"] | None = None,
         page: int = Query(1, ge=1, le=100000),
         operation: UUID | None = None,
     ):
+        if window_end and (not window_end.tzinfo or hours != "24"):
+            raise HTTPException(422, "Choose a 24-hour window with a time zone.")
         db, access = scope(user)
         async with db.pool.connection() as conn:
             rows = await conn.execute(
@@ -87,7 +94,9 @@ def router(ctx: Context):
                     AND (%(service)s::text IS NULL OR service=%(service)s)
                     AND (%(environment)s::text IS NULL OR environment=%(environment)s)
                     AND (%(hours)s::integer IS NULL OR
-                         started_at>=now()-make_interval(hours=>%(hours)s::integer))
+                         started_at>coalesce(%(window_end)s::timestamptz,now())
+                            -make_interval(hours=>%(hours)s::integer))
+                    AND (%(window_end)s::timestamptz IS NULL OR started_at<=%(window_end)s)
                     AND (%(q)s='' OR
                          strpos(lower(concat_ws(' ',action,CASE WHEN kind='service' THEN 'service'
                         ELSE resource END,project,workspace,service,environment,username)),lower(%(q)s))>0)
@@ -110,6 +119,7 @@ def router(ctx: Context):
                     status=status,
                     distinct=distinguish_unknown or status == "Unconfirmed",
                     hours=hours,
+                    window_end=window_end,
                     q=q.strip(),
                     operation=operation,
                     offset=(page - 1) * 15,

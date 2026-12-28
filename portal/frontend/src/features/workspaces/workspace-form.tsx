@@ -1,3 +1,4 @@
+import { usePreference } from "@/hooks/use-preference"
 import { useDashboardQuery, validationRefreshMs } from "@/lib/dashboard-query"
 import { cpuLabel, memoryLabel } from "@/lib/format-compute"
 import { ResourceLabel } from "@/components/common/resource-meter"
@@ -12,6 +13,7 @@ import type { Inventory, Workspace } from "./api"
 import { workspaceBudget } from "./workspace-budget"
 import { WorkspaceCapacity } from "./workspace-capacity"
 
+const defaults = { cpu: 500, memory: 1024, gpu: 0, home: 10 }
 const presetStyle =
   "focus-ring rounded-lg border bg-card p-3 text-left hover:bg-accent disabled:cursor-not-allowed disabled:bg-muted aria-pressed:border-primary aria-pressed:ring-1 aria-pressed:ring-primary"
 
@@ -26,6 +28,24 @@ const fields = [
   ["gpu", "GPU", 0, 16],
   ["home", "Home (GiB)", 1, 4096],
 ] as const
+
+type Settings = Pick<Workspace, "image" | "cpu" | "memory" | "gpu" | "home">
+function lastSettings(saved: string, images: string[]): Settings | undefined {
+  if (!saved) return
+  try {
+    const settings: Settings = JSON.parse(saved)
+    if (
+      images.includes(settings.image) &&
+      fields.every(
+        ([key, , min, max]) =>
+          Number.isInteger(settings[key]) && settings[key] >= min && settings[key] <= max,
+      )
+    )
+      return settings
+  } catch {
+    // Ignore unreadable preferences.
+  }
+}
 
 export function WorkspaceForm({
   project,
@@ -46,18 +66,25 @@ export function WorkspaceForm({
   images: string[]
   busy: boolean
   edit: () => void
-  submit: (data: object) => void
+  submit: (data: Settings & { name: string; version?: Workspace["version"] }) => void
 }) {
   const [original] = useState(source)
-  const [image, setImage] = useState(original?.image ?? images[0] ?? "")
+  const [saved] = usePreference("workspace-defaults-" + project)
+  const [initial] = useState(() => original ?? lastSettings(saved, images))
+  const [image, setImage] = useState(initial?.image ?? images[0] ?? "")
   const [name, setName] = useState(editing ? original!.name : "")
   const duplicate = !editing && names.includes(name)
   const [draft, setDraft] = useState(
-    original
-      ? { cpu: original.cpu, memory: original.memory, gpu: original.gpu, home: original.home }
-      : { cpu: 500, memory: 1024, gpu: 0, home: 10 },
+    initial ? { cpu: initial.cpu, memory: initial.memory, gpu: initial.gpu, home: initial.home } : defaults,
   )
-  const [custom, setCustom] = useState(!!original)
+  const [resetCount, reset] = useState(0)
+  const restored =
+    !original &&
+    initial &&
+    !resetCount &&
+    image === initial.image &&
+    fields.every(([key]) => draft[key] === initial[key])
+  const [custom, setCustom] = useState(!!initial)
   const unchanged =
     editing &&
     original &&
@@ -88,6 +115,7 @@ export function WorkspaceForm({
       <label key={key} className="block space-y-1">
         <ResourceLabel resource={key === "home" ? "storage" : key}>{label}</ResourceLabel>
         <Input
+          key={resetCount}
           name={key}
           readOnly={editing && key === "home"}
           type="number"
@@ -112,7 +140,27 @@ export function WorkspaceForm({
         <h3 className="text-base font-semibold">
           {editing ? "Edit settings" : original ? "Copy settings from " + original.name : "New workspace"}
         </h3>
-        <p className="text-muted-foreground">Project · {project}</p>
+        <p className="text-muted-foreground">
+          Project · {project}
+          {restored && " · Last used settings"}
+        </p>
+        {!original && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            onClick={() => {
+              edit()
+              setImage(images[0] ?? "")
+              setDraft(defaults)
+              setCustom(false)
+              reset((n) => n + 1)
+            }}
+          >
+            Reset to defaults
+          </Button>
+        )}
       </div>
       <div className="grid gap-4 @lg/form:grid-cols-2">
         <label className="space-y-1">
@@ -227,9 +275,23 @@ export function WorkspaceForm({
         </section>
       )}
       {stale && <p role="alert">Settings changed. Reopen the form to load the latest values.</p>}
-      <WorkspaceCapacity editing={editing} project={project} rows={rows} draft={draft} pending={query.isPending} />
+      <WorkspaceCapacity
+        editing={editing}
+        project={project}
+        rows={rows}
+        draft={draft}
+        pending={query.isPending}
+      />
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="text-xs text-muted-foreground">Private home · /project shared · /shared read-only</span>
+        <span className="text-xs text-muted-foreground">
+          Private home · /project shared · /shared read-only
+        </span>
+        {!editing && (
+          <span className="text-sm font-medium tabular-nums">
+            {cpuLabel(draft.cpu / 1000)} · {memoryLabel(draft.memory * 2 ** 20)} memory · {draft.home} GiB
+            home · {draft.gpu} GPU
+          </span>
+        )}
         <Button disabled={disabled}>
           {editing ? (busy ? "Saving…" : "Save settings") : busy ? "Creating…" : "Create workspace"}
         </Button>

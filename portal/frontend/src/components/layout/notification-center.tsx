@@ -1,3 +1,5 @@
+import { useQuery } from "@tanstack/react-query"
+import { deploymentQuery } from "@/features/deployments/api"
 import { RelativeTime } from "@/components/common/refresh"
 import { Bell } from "lucide-react"
 import { Popover } from "radix-ui"
@@ -14,8 +16,14 @@ function failedResource(op: Operation) {
   const base = "/projects/" + encodeURIComponent(op.project)
   const env = op.environment === "prod" ? "prod" : "dev"
   if (op.kind === "pipeline" && op.service)
-    return base + "/pipelines?" + new URLSearchParams({ env, dag: op.service })
+    return (
+      base +
+      "/pipelines?" +
+      new URLSearchParams({ env, dag: op.service, ...(op.run_id ? { run: op.run_id } : {}) })
+    )
   if (op.kind === "service") return base + "/deployments?" + new URLSearchParams({ env, q: op.service ?? "" })
+  if (op.kind === "workspace" && op.workspace_id)
+    return "/workspaces?" + new URLSearchParams({ project: op.project, workspace: op.workspace_id })
   if (op.kind === "workspace") return base + "/workspaces?" + new URLSearchParams({ q: op.workspace ?? "" })
   if (op.kind !== "create") return base
 }
@@ -96,17 +104,7 @@ export function NotificationCenter({ recent = [], error }: { error: boolean; rec
                       )}
                     </Link>
                   </Popover.Close>
-                  {destination && (
-                    <Popover.Close asChild>
-                      <Link
-                        to={destination}
-                        onClick={() => mark(op.id)}
-                        className="block px-3 pb-3 text-xs font-medium text-primary hover:underline"
-                      >
-                        View resource
-                      </Link>
-                    </Popover.Close>
-                  )}
+                  {destination && <ResourceLink op={op} fallback={destination} mark={() => mark(op.id)} />}
                 </div>
               )
             })}
@@ -119,5 +117,33 @@ export function NotificationCenter({ recent = [], error }: { error: boolean; rec
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
+  )
+}
+
+function ResourceLink({ op, fallback, mark }: { op: Operation; fallback: string; mark: () => void }) {
+  const query = useQuery({
+    ...deploymentQuery(),
+    enabled: op.kind === "service",
+    staleTime: 30000,
+    retry: false,
+  })
+  const release =
+    op.kind === "service" &&
+    query.data?.find(
+      (row) => row.project === op.project && row.service === op.service && row.environment === op.environment,
+    )
+  const destination = release
+    ? "/deployments?" + new URLSearchParams({ project: op.project, release: release.application })
+    : fallback
+  return (
+    <Popover.Close asChild>
+      <Link
+        to={destination}
+        onClick={mark}
+        className="block px-3 pb-3 text-xs font-medium text-primary hover:underline"
+      >
+        View resource
+      </Link>
+    </Popover.Close>
   )
 }

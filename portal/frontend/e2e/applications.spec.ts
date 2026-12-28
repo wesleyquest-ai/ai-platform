@@ -95,7 +95,7 @@ test("uncertain submissions block repeats and Auto controls running task polling
     await route.fulfill({ status: 503, json: { detail: "Lost response" } })
   })
   await page.goto(path)
-  await page.getByRole("button",{name:"train dev details"}).click()
+  await page.getByRole("button", { name: "train dev details" }).click()
   const run = page.getByRole("button", { name: "Run", exact: true })
   await run.click()
   await expect(page.getByText(/Submission unconfirmed/)).toBeVisible()
@@ -179,15 +179,15 @@ test("integration checks and launch URLs select the right Airflow instance", asy
     "href",
     "https://prod.example.test",
   )
-  for (const width of [1280,360]) {
-    await page.setViewportSize({width,height:800})
-    const dev = (await page.getByRole("link",{name:"Open Airflow DEV"}).boundingBox())!
-    const prod = (await page.getByRole("link",{name:"Open Airflow PROD"}).boundingBox())!
+  for (const width of [1280, 360]) {
+    await page.setViewportSize({ width, height: 800 })
+    const dev = (await page.getByRole("link", { name: "Open Airflow DEV" }).boundingBox())!
+    const prod = (await page.getByRole("link", { name: "Open Airflow PROD" }).boundingBox())!
     expect(dev.y).toEqual(prod.y)
-    expect(Math.abs(dev.width-prod.width)).toBeLessThan(1)
-    expect(prod.x+prod.width).toBeLessThanOrEqual(width)
+    expect(Math.abs(dev.width - prod.width)).toBeLessThan(1)
+    expect(prod.x + prod.width).toBeLessThanOrEqual(width)
   }
-  await page.setViewportSize({width:1280,height:800})
+  await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto("/infrastructure")
   await page.getByRole("tab", { name: "Platform services" }).focus()
   await page.keyboard.press("ArrowRight")
@@ -208,4 +208,22 @@ test("developers cannot open connection management through direct links", async 
   await page.goto("/infrastructure/connections")
   await expect(page).toHaveURL("/")
   expect(calls["/integrations"] ?? 0).toBe(0)
+})
+
+test("Airflow does not infer permission denial from missing configuration data", async ({ page }) => {
+  const { responses: r } = await mockPortal(page)
+  r["/applications"] = {
+    items: [
+      {
+        ...airflow,
+        connections: [
+          ...airflow.connections,
+          { project: "alpha", environment: "prod", count: 0, status: "Unavailable" },
+        ],
+      },
+    ],
+  }
+  await page.goto("/applications")
+  await expect(page.locator("#airflow")).toContainText("Unavailable")
+  await expect(page.locator("#airflow")).not.toContainText("Check access")
 })

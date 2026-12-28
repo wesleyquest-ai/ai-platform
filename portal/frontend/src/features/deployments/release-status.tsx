@@ -9,8 +9,9 @@ export function imageVersion(image: string) {
 
 function statusLabel(row: Release, progressing: boolean, shortfall: boolean) {
   if (failed(row)) return "Last sync failed"
+  if (row.operation === "Running") return "Syncing"
   if (row.sync !== "Synced") return row.sync
-  if (progressing) return row.operation === "Running" ? "Syncing" : "Rolling out"
+  if (progressing) return "Rolling out"
   return shortfall && row.health === "Healthy" ? "Not ready" : row.health
 }
 

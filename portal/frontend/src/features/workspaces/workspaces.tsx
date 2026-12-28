@@ -1,3 +1,4 @@
+import { Pagination } from "@/components/common/pagination"
 import {PageToolbar} from "@/components/common/page-toolbar"
 import {pageNumber} from "@/lib/list"
 import { WorkspacePage, useWorkspaceSelection } from "./workspace-detail"
@@ -132,9 +133,7 @@ function PersonalWorkspaces() {
       <p role="status" className={visible.length ? "sr-only" : "text-sm text-muted-foreground"}>{project && !(project in query.data.projects) ? "Project unavailable." :
         !visible.length ? "No matching workspaces." : count+" workspace"+(count===1?"":"s")}</p>
       {pages > 1 && <nav aria-label="Workspace projects" className="flex items-center gap-3 text-sm">
-        <Button size="sm" variant="outline" disabled={page===1} onClick={()=>filter("page",String(page-1))}>Previous</Button>
-        {page} / {pages}
-        <Button size="sm" variant="outline" disabled={page===pages} onClick={()=>filter("page",String(page+1))}>Next</Button>
+        <Pagination page={page} more={page<pages} go={value=>filter("page",String(value))}/>
       </nav>}
         <div className="grid min-w-0 gap-4">
       {pageRows.map(([key,inv])=>{

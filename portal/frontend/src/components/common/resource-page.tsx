@@ -1,3 +1,4 @@
+import { CopyButton } from "@/components/operations/copy-button"
 import { ArrowLeft } from "lucide-react"
 import {
   createContext,
@@ -83,6 +84,8 @@ export function ResourcePage({
   actions,
   removed,
 }: Props) {
+  const {pathname, search} = useLocation()
+  const link = window.location.origin + pathname + search
   const [pending, setPending] = useState(false)
   const returning = useRef(false)
   useEffect(() => {
@@ -124,6 +127,7 @@ export function ResourcePage({
           <ArrowLeft />
           Back to {back}
         </Button>
+        <CopyButton key={link} label="Copy link" text={link} />
         {switchTo && (
           <div role="group" aria-label="Switch environment" className="flex gap-1 rounded-lg bg-muted p-1">
             {(["dev", "prod"] as const).map((e) => (

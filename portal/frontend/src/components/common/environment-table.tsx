@@ -20,7 +20,10 @@ export function EnvironmentTable({
 }) {
   return (
     <div className="overflow-hidden rounded-xl border bg-card">
-      <Table data-environments className="table-fixed @max-3xl/main:block [&_td]:whitespace-normal [&_td]:[overflow-wrap:anywhere]">
+      <Table
+        data-environments
+        className="table-fixed @max-3xl/main:block [&_td]:whitespace-normal [&_td]:[overflow-wrap:anywhere]"
+      >
         <TableHeader className="@max-3xl/main:sr-only">
           <TableRow className="[&_th]:px-4 [&_th]:text-xs [&_th]:text-muted-foreground">
             <TableHead className="w-[26%]">{title}</TableHead>
@@ -29,7 +32,11 @@ export function EnvironmentTable({
                 <EnvironmentBadge environment={env} />
               </TableHead>
             ))}
-            {actions && <TableHead data-row-action className="w-40 text-right">Action</TableHead>}
+            {actions && (
+              <TableHead data-row-action className="w-40 text-right">
+                Action
+              </TableHead>
+            )}
           </TableRow>
         </TableHeader>
         <TableBody className="@max-3xl/main:block">{children}</TableBody>
@@ -77,6 +84,11 @@ export function Comparison({
       title={["DEV · " + (dev || "—"), "PROD · " + (prod || "—")].join("\n")}
     >
       {label}
+      {label === "Versions differ" && dev && prod && dev.slice(0, 10) !== prod.slice(0, 10) && (
+        <span className="mt-1 block break-all font-mono text-xs text-muted-foreground">
+          DEV {dev.slice(0, 10)} · PROD {prod.slice(0, 10)}
+        </span>
+      )}
     </span>
   )
 }

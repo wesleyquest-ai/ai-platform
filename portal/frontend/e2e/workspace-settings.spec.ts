@@ -103,10 +103,11 @@ test("group selections survive server paging", async ({ page }) => {
   await page.route("**/admin/directory?*", async (route) => {
     const first = new URL(route.request().url()).searchParams.get("page") === "1"
     const id = first ? "first" : "second"
-    await route.fulfill({ json: { groups: [], more: first, users: [{ id, username: id, roles: {} }] } })
+    await route.fulfill({ json: { groups: [{name:"team",project:"alpha",subjects:[],role:"viewer",revision:"v1"}], more: first, users: [{ id, username: id, roles: {} }] } })
   })
   await page.goto("/directory")
-  await page.getByRole("button", { name: "New group" }).click()
+  await page.getByRole("tab", {name:"Groups"}).click()
+  await page.getByRole("button", { name: "Edit team" }).click()
   const members = page.getByRole("group", { name: /Members/ })
   await members.getByLabel("first").check()
   await members.getByRole("button", { name: "Next" }).click()

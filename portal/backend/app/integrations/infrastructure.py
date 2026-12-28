@@ -243,7 +243,7 @@ async def read_snapshot(
                 logging.getLogger(__name__).warning("Missing %s metrics (%s)", key, type(exc).__name__)
 
     by_namespace: dict[str, list[ComputeResources]] = {}
-    by_node: dict[str, list[ComputeResources]] = {}
+    by_node: dict[str, dict[str, list[ComputeResources]]] = {}
     for samples, field in zip(results[:2], ("cpu_cores", "memory_bytes"), strict=True):
         for sample in samples:
             namespace = sample.metric.get("namespace")
@@ -252,7 +252,7 @@ async def read_snapshot(
             reading = ComputeResources(**{field: sample_value(sample)})
             by_namespace.setdefault(namespace, []).append(reading)
             if node := sample.metric.get("node"):
-                by_node.setdefault(node, []).append(reading)
+                by_node.setdefault(node, {}).setdefault(namespace, []).append(reading)
 
     requests, limits = (_allocations(extra[key], 0) for key in ("requests", "limits"))
     ns_requests, ns_limits = (_allocations(extra[key], 1) for key in ("requests", "limits"))
@@ -262,6 +262,7 @@ async def read_snapshot(
     nodes = []
     for node in inventory_nodes:
         name = node.name
+        usage = {ns: _total(values) for ns, values in by_node.get(name, {}).items()}
         nodes.append(
             InfrastructureNode.model_validate(
                 {
@@ -269,7 +270,8 @@ async def read_snapshot(
                     "namespace_requests": _allocations(per_node.get(name, {}), 1),
                     "requests": requests.get(name, ComputeResources()),
                     "limits": limits.get(name, ComputeResources()),
-                    "usage": _total(by_node.get(name, [])),
+                    "usage": _total(usage.values()),
+                    "namespace_usage": usage,
                     "host_usage": ComputeResources(
                         cpu_cores=extra["host_cpu"].get((name,)),
                         memory_bytes=extra["host_memory"].get((name,)),

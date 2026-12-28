@@ -209,6 +209,13 @@ function Runs({
   const run = requested
     ? (data.runs.find((item) => item.id === requested) ?? (specific.error ? undefined : specific.data))
     : (data.runs.find((item) => item.id === selected) ?? data.runs[0])
+  const failed=data.runs.find(item=>item.state==="failed")
+  function openRun(id:string){
+    const next=new URLSearchParams(params)
+    next.set("run",id)
+    setParams(next,{replace:true,state:location.state})
+    select(id)
+  }
   const index = data.runs.findIndex((r) => r.id === run?.id)
   const previous =
     index < 0
@@ -223,6 +230,7 @@ function Runs({
       <header className="flex flex-wrap items-center gap-2 border-b px-4 py-3">
         <div className="mr-auto flex min-w-0 flex-wrap items-center gap-2">
           <h2 className="text-sm font-semibold">Run history</h2>
+          {failed && run?.id!==failed.id && <Button variant="outline" size="sm" onClick={()=>openRun(failed.id)}>Latest failed run</Button>}
           {data.broken ? (
             <Badge variant="destructive">Import error or stale DAG</Badge>
           ) : (
@@ -354,12 +362,7 @@ function Runs({
               <button
                 key={item.id}
                 aria-pressed={run.id === item.id}
-                onClick={() => {
-                  const next = new URLSearchParams(params)
-                  next.set("run", item.id)
-                  setParams(next, { replace: true, state: location.state })
-                  select(item.id)
-                }}
+                onClick={() => openRun(item.id)}
                 className="grid w-full gap-1 border-b px-4 py-3 text-left text-sm hover:bg-muted/50 aria-pressed:bg-accent"
               >
                 <span>{new Date(item.time).toLocaleString()}</span>

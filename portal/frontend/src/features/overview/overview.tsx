@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { canManageServices, hasWorkspaceRole } from "@/config/navigation"
 import { usePipelineHealth,pipelineLink } from "../pipelines/pipeline-api"
 import { useRecentResource } from "@/hooks/use-recent-resource"
@@ -118,6 +119,7 @@ function useProjects() {
 }
 
 export function Overview() {
+  const [historyOpen,setHistoryOpen]=useState(false)
   const projects = useProjects()
   const items = projects.data?.items
   const user=useQuery(sessionQuery).data?.user
@@ -155,7 +157,8 @@ export function Overview() {
       action={<Refresh updated={projects.dataUpdatedAt} />} />
     {showSummary && <OverviewAttention pipelines={pipelines} administrator={admin} workspaceIssues={workspaceIssues} projects={items ?? []} problemCount={attention}
       deployments={deployments.data} readings={personal ? data?.projects : undefined} />}
-    {admin && <nav aria-label="Platform actions" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-medium">
+    {admin && <nav aria-label="Platform actions" className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t pt-4 text-sm font-medium">
+      <h2 className="mr-auto text-base font-semibold">Platform</h2>
       <Link className="underline" to="/infrastructure/allocation">Plan capacity</Link>
       <Link className="underline" to="/activity?section=statistics">Statistics</Link>
       <Link className="underline" to="/audit">Audit logs</Link>
@@ -191,6 +194,7 @@ export function Overview() {
       </section>
     </>}
 
+    {admin && <h2 className="border-t pt-4 text-base font-semibold">My work</h2>}
     {admin && shortcuts}
     {items?.length===0 ? <Card className="gap-2 p-5 shadow-none">
       <CardTitle>{admin?"No projects yet":"No assigned projects"}</CardTitle>
@@ -214,7 +218,7 @@ export function Overview() {
       <UsageTimestamp time={data.evaluated_at} />
     </details>}
     {admin && <>
-      {data && <UsageHistory />}
+      {data && <details onToggle={event=>setHistoryOpen(event.currentTarget.open)} className="rounded-xl border bg-card p-4"><summary className="cursor-pointer font-medium">Cluster usage history</summary>{historyOpen && <UsageHistory/>}</details>}
       {workspace}
     </>}
     {projects.data?.demo && <>

@@ -214,12 +214,14 @@ test("infrastructure details follow the selected node and namespace", async ({ p
       capacity: usage,
       allocatable: usage,
       host_usage: usage,
+      namespace_usage: { "alpha-dev":usage },
     })),
     usage_groups: [{ name: "projects", namespaces: [{ namespace: "alpha-dev", ...values }] }],
   }
   await page.goto("/infrastructure/nodes")
   await page.getByRole("button", { name: /worker-a/ }).click()
   await expect(page.getByRole("region", { name: "Node details" })).toContainText("worker-a")
+  await expect(page.getByRole("link",{name:/alpha-dev.*1 core/})).toHaveAttribute("href","/infrastructure/namespaces?namespace=alpha-dev")
   await page.getByRole("button",{name:"Back to Nodes"}).click()
   await page.getByRole("button", { name: /worker-b/ }).click()
   await expect(page.getByRole("region", { name: "Node details" })).toContainText("worker-b")
@@ -279,8 +281,8 @@ test("mobile dark administration pages and placement handle missing node metrics
     await expect(page.getByText(label, { exact: true })).toBeVisible()
     if (path === "infrastructure/allocation") await expect(page.getByText("Unknown", { exact: true }).first()).toBeVisible()
     if (path === "directory") {
-      await page.getByRole("button", { name: "New group" }).click()
-      await page.getByLabel("Group name").fill("team")
+      await expect(page.getByRole("button", { name: "New group" })).toHaveCount(0)
+      await expect(page.getByRole("tab",{name:"Groups"})).toHaveCount(0)
     }
     if (path === "audit") {
       await page.locator("summary").press("Enter")
@@ -329,12 +331,14 @@ test("service cards distinguish partial measurements, idle pods and missing data
   }
   responses["/infrastructure/services/gitops"] = {}
   responses["/infrastructure/services/history"] = {namespaces:{}}
-  await page.goto("/infrastructure/services?q=idle")
+  await page.goto("/infrastructure/services")
   const cards = page.locator("main dl")
   await expect(cards).toContainText("1 core")
   await expect(cards).toContainText("Memory usageNo data")
   await expect(cards).toContainText("Running pods0Partial")
   await expect(cards.getByText("Partial · 1/2 services")).toHaveCount(2)
+  await page.getByRole("searchbox").fill("idle")
+  await expect(cards.getByText(/Partial/)).toHaveCount(0)
   const trigger = page.getByRole("button",{name:/idle.*0 active pods/i})
   await trigger.click()
   await expect(page.getByText("No active pods.")).toBeVisible()
@@ -360,4 +364,15 @@ test("overview icons precede project labels and the project tabs support keyboar
   await expect(page).toHaveURL(/scope=favorites/)
   await page.getByRole("tab",{name:"My projects"}).click()
   await expect(page.getByRole("link",{name:/Alpha project/})).toBeVisible()
+})
+
+test("recent projects show visited projects in most recent order",async({page})=>{
+  const {responses}=await mockPortal(page)
+  responses["/projects"]={demo:false,items:[project,{...project,id:"beta",name:"Beta project"},{...project,id:"gamma",name:"Gamma project"}]}
+  responses["/me/projects"]={alpha:{visited_at:"2026-02-01T12:00:00Z"},beta:{visited_at:"2026-02-03T12:00:00Z"}}
+  await page.goto("/projects")
+  await page.getByRole("tab",{name:"Recent",exact:true}).click()
+  const rows=page.locator("tbody tr")
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first()).toContainText("Beta project")
 })

@@ -1,4 +1,7 @@
-import {PageToolbar} from "@/components/common/page-toolbar"
+import { StatusBadge } from "@/components/common/status-badge"
+import { useState } from "react"
+import { Input } from "@/components/ui/input"
+import { PageToolbar } from "@/components/common/page-toolbar"
 import { ChevronRight } from "lucide-react"
 import { useMutation } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
@@ -13,8 +16,24 @@ import { dashboardRefreshMs, useDashboardQuery } from "@/lib/dashboard-query"
 import { Heading, panel, row, useAdminFilters, useSearchTerm } from "./common"
 
 const categories = ["group", "membership", "project", "workspace", "pipeline", "deployment", "registry"]
+function AuditOutcome({ state }: { state: unknown }) {
+  if (typeof state !== "string") return null
+  const status =
+    state === "done" || state === "verified"
+      ? "Succeeded"
+      : state === "failed"
+        ? "Failed"
+        : state === "unconfirmed"
+          ? "Unconfirmed"
+          : null
+  return status ? (
+    <span className="block normal-case">
+      <StatusBadge status={status} />
+    </span>
+  ) : null
+}
 export function Audit() {
-  const { params, q, update, page, go, reset } = useAdminFilters()
+  const { params, q, update, page, reset } = useAdminFilters()
   const size = ["10", "25", "50"].includes(params.get("size") ?? "") ? Number(params.get("size")) : 25
   const offset = (page - 1) * size
   const days = params.get("days") ?? ""
@@ -24,6 +43,10 @@ export function Audit() {
   const env = params.get("env") ?? ""
   const eventId = params.get("event") ?? ""
   const expanded = params.get("expanded") ?? eventId
+  const filterCount = [category, project, env].filter(Boolean).length
+  const [advanced, setAdvanced] = useState(!!(project || category || env))
+  const from = params.get("from") ?? ""
+  const until = params.get("until") ?? ""
   const term = useSearchTerm(q)
   const projectTerm = useSearchTerm(project)
   const filters = new URLSearchParams({
@@ -37,6 +60,22 @@ export function Audit() {
     env,
     event: eventId,
   })
+  for (const key of ["boundary", "boundary_id", "direction"]) {
+    const value = params.get(key)
+    if (value && page > 1) filters.set(key, value)
+  }
+  if (days === "custom") {
+    filters.delete("days")
+    for (const [key, date] of [
+      ["start", from],
+      ["end", until],
+    ]) {
+      const value = new Date(date + "T00:00:00")
+      if (!Number.isFinite(value.getTime())) continue
+      if (key === "end") value.setDate(value.getDate() + 1)
+      filters.set(key, value.toISOString())
+    }
+  }
   const download = useMutation({
     mutationFn: () => downloadCsv("/admin/audit?" + filters + "&export=true"),
     retry: false,
@@ -49,7 +88,19 @@ export function Audit() {
     refetchInterval: page === 1 ? dashboardRefreshMs : false,
   })
   function navigate(target: number) {
-    go(target)
+    const next = new URLSearchParams(params)
+    for (const key of ["expanded", "boundary", "boundary_id", "direction", "page"]) next.delete(key)
+    if (target > 1) {
+      next.set("page", String(target))
+      const older = target > page
+      const edge = query.data?.items.at(older ? -1 : 0)
+      if (edge) {
+        next.set("boundary", edge.occurred_at)
+        next.set("boundary_id", edge.id)
+        next.set("direction", older ? "older" : "newer")
+      }
+    }
+    reset(Object.fromEntries(next))
     window.scrollTo(0, 0)
   }
   const controls = <Pagination page={page} more={!!query.data?.more && page < 100000} go={navigate} />
@@ -65,15 +116,6 @@ export function Audit() {
           onChange={(v) => update("q", v)}
         />
         <Choice
-          label="Event type"
-          value={category}
-          options={[
-            ["", "All types"],
-            ...categories.map((v) => [v, v[0].toUpperCase() + v.slice(1)] as const),
-          ]}
-          onChange={(v) => update("category", v)}
-        />
-        <Choice
           label="Time range"
           value={days}
           options={[
@@ -82,22 +124,14 @@ export function Audit() {
             ["7", "Last 7 days"],
             ["30", "Last 30 days"],
             ["90", "Last 90 days"],
+            ["custom", "Custom dates"],
           ]}
           onChange={(v) => update("days", v)}
         />
-        <SearchField
-          label="Filter project ID"
-          placeholder="Exact project ID"
-          value={project}
-          maxLength={100}
-          onChange={(v) => update("project", v)}
-        />
-        <Choice
-          label="Environment"
-          value={env}
-          options={[["", "All environments"], ...environments]}
-          onChange={(v) => update("env", v)}
-        />
+        <Button variant="outline" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>
+          Filters
+          {filterCount ? " · " + filterCount : ""}
+        </Button>
         <Button
           variant="outline"
           disabled={pending || download.isPending || !query.data?.items.length}
@@ -115,6 +149,54 @@ export function Audit() {
           <ClearFilters clear={() => reset()} />
         )}
       </PageToolbar>
+      {days === "custom" && (
+        <PageToolbar>
+          <label className="text-sm">
+            From
+            <Input
+              type="date"
+              value={from}
+              max={until || undefined}
+              onChange={(e) => update("from", e.target.value)}
+            />
+          </label>
+          <label className="text-sm">
+            Through
+            <Input
+              type="date"
+              value={until}
+              min={from || undefined}
+              onChange={(e) => update("until", e.target.value)}
+            />
+          </label>
+        </PageToolbar>
+      )}
+      {advanced && (
+        <PageToolbar>
+          <Choice
+            label="Event type"
+            value={category}
+            options={[
+              ["", "All types"],
+              ...categories.map((v) => [v, v[0].toUpperCase() + v.slice(1)] as const),
+            ]}
+            onChange={(v) => update("category", v)}
+          />
+          <SearchField
+            label="Filter project ID"
+            placeholder="Exact project ID"
+            value={project}
+            maxLength={100}
+            onChange={(v) => update("project", v)}
+          />
+          <Choice
+            label="Environment"
+            value={env}
+            options={[["", "All environments"], ...environments]}
+            onChange={(v) => update("env", v)}
+          />
+        </PageToolbar>
+      )}
       {download.error && (
         <p role="alert" className="text-destructive">
           {download.error.message}
@@ -184,6 +266,7 @@ export function Audit() {
                       {event.category === "pipeline"
                         ? (pipelineTitles[event.action] ?? event.action)
                         : event.category + " · " + event.action}
+                      <AuditOutcome state={event.changes.state} />
                     </strong>
                     <span className="min-w-0">
                       {event.category === "membership"
@@ -211,6 +294,14 @@ export function Audit() {
                 <div className="space-y-3 p-3">
                   <div className={row}>
                     <p className="mr-auto text-xs text-muted-foreground">Actor · {event.actor}</p>
+                    <Button variant="ghost" size="sm" onClick={() => update("actor", event.actor)}>
+                      Filter by user
+                    </Button>
+                    {event.project && (
+                      <Button variant="ghost" size="sm" onClick={() => update("project", event.project!)}>
+                        Filter by project
+                      </Button>
+                    )}
                     <CopyButton
                       text={window.location.origin + "/audit?event=" + encodeURIComponent(event.id)}
                       label="Copy event link"

@@ -1,3 +1,4 @@
+import { filterParams } from "@/lib/filter-params"
 import { useSearchParams } from "react-router"
 import { useState, useEffect } from "react"
 import { PageHeading } from "@/components/common/page-heading"
@@ -13,11 +14,13 @@ export function useAdminFilters() {
   const [params, set] = useSearchParams()
   const page = Number(params.get("page"))
   function update(key: string, value: string) {
-    const next = new URLSearchParams(params)
-    if(key!=="expanded"){next.delete("page");next.delete("expanded");next.delete("event")}
-    if (value) next.set(key, value)
-    else next.delete(key)
-    set(next, { replace: ["q","expanded","project"].includes(key) })
+    const next = filterParams(
+      params,
+      key,
+      value,
+      key === "expanded" ? [] : ["page", "expanded", "event", "boundary", "boundary_id", "direction"],
+    )
+    set(next, { replace: ["q", "expanded", "project"].includes(key) })
   }
   return {
     params,
