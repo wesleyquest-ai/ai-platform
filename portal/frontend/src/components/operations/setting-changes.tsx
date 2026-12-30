@@ -1,3 +1,4 @@
+import { cpuLabel, memoryLabel } from "@/lib/format-compute"
 const labels = {
   image: "Image",
   gpu: "GPU",
@@ -10,8 +11,8 @@ const labels = {
   exposure: "Access",
 }
 function format(key: string, value: string | number) {
-  if (key === "cpu") return Number(value) / 1000 + (Number(value) === 1000 ? " core" : " cores")
-  if (key === "memory") return Number(value) / 1024 + " GiB"
+  if (key === "cpu") return cpuLabel(Number(value) / 1000)
+  if (key === "memory") return memoryLabel(Number(value) * 2 ** 20)
   if (key === "digest")
     return String(value)
       .replace(/^sha256:/, "")
@@ -33,7 +34,7 @@ export function SettingChanges({
         const before = target[key === "digest" ? "previous" : "before_" + key]
         if ((onlyDiff && before == null) || value == null || value === before) return null
         return (
-          <p key={key} className="break-all tabular-nums" title={String(value)}>
+          <p key={key} className="break-all tabular-nums" title={format(key, value)}>
             {label} · {before != null && format(key, before) + " → "}
             {format(key, value)}
           </p>

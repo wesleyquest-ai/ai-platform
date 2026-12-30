@@ -176,7 +176,6 @@ test("theme text, control borders and resource bars keep sufficient contrast", a
         ...["success", "info", "processing", "warning", "destructive"].map((key) => pair(key, "card", 3)),
         ...["cpu", "memory", "storage", "gpu", "pods"].map((key) => pair("resource-" + key, "muted", 3)),
         ...["platform", "projects", "system", "other"].map((key) => pair("group-" + key, "card", 3)),
-        pair("allocation-overhead", "card", 3),
       ]
     })
     for (const { fg, bg, minimum, ratio } of ratios) {

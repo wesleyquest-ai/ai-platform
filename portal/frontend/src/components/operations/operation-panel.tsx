@@ -1,3 +1,4 @@
+import { cpuLabel, memoryLabel } from "@/lib/format-compute"
 import { ViewTabs } from "@/components/common/view-tabs"
 import {useSearchParams} from "react-router"
 import {ChangeGuidance} from "./change-guidance"
@@ -163,8 +164,7 @@ function OperationContent({summary,admin,now,actions,tab,onTabChange}:Props & {
                 .filter(([k]) => k !== "uid" && !k.startsWith("before_"))
                 .map(([k, v]) => (
                   <p key={k} className="first-letter:uppercase">
-                    {k} · {v}
-                    {k === "cpu" ? "m" : k === "memory" ? " MiB" : ""}
+                    {k} · {k==="cpu"?cpuLabel(Number(v)/1000):k==="memory"?memoryLabel(Number(v)*2**20):v}
                   </p>
                 ))}
             </>

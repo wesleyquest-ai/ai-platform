@@ -238,7 +238,7 @@ test("members cannot open the admin directory", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible()
 })
 
-test("mobile dark administration pages and placement handle missing node metrics", async ({ page }) => {
+test("mobile dark administration pages and the legacy allocation link handle missing nodes", async ({ page }) => {
   const { responses } = await mockPortal(page)
   responses["/auth/session"] = { ...session, user: { ...session.user, admin: true } }
   responses["/admin/directory"] = {
@@ -248,13 +248,10 @@ test("mobile dark administration pages and placement handle missing node metrics
   responses["/admin/report"] = {
     items: [{ project: "alpha", total: 4, succeeded: 3, failed: 1, deployments: 3, workspaces: 1 }],
   }
-  responses["/infrastructure"] = {status:"live",nodes:[],usage_groups:[],metrics_available:true}
-  responses["/infrastructure/placement"] = {
-    nodes: [
-      { name: "node-1", cpu: 4, memory: 8589934592, gpu: 1, total_gpu: 2, fits: true, reasons: [] },
-      { name: "node-2", cpu: null, memory: null, gpu: null, total_gpu: 0, fits: null, reasons: [] },
-    ],
-  }
+  const compute={cpu_cores:1,memory_bytes:2**30}
+  responses["/infrastructure"] = {status:"live",nodes:[],usage_groups:[],metrics_available:true,usage:compute,allocatable:compute}
+  responses["/admin/projects"]={enabled:true,projects:{}}
+  responses["/admin/resource-pool"]={cpuMillis:0,memoryMiB:0}
   responses["/infrastructure/storage"] = {}
   responses["/admin/audit"] = {
     items: [
@@ -272,14 +269,14 @@ test("mobile dark administration pages and placement handle missing node metrics
   }
   await page.setViewportSize({ width: 320, height: 740 })
   for (const [path, label] of [
-    ["infrastructure/allocation", "Fits up to 4"],
+    ["infrastructure/allocation", "Project allocation"],
     ["directory", "researcher"],
     ["audit", "group · create"],
   ]) {
     await page.goto("/" + path)
     await page.evaluate(() => document.documentElement.classList.add("dark"))
     await expect(page.getByText(label, { exact: true })).toBeVisible()
-    if (path === "infrastructure/allocation") await expect(page.getByText("Unknown", { exact: true }).first()).toBeVisible()
+    if (path === "infrastructure/allocation") await expect(page).toHaveURL(/infrastructure$/)
     if (path === "directory") {
       await expect(page.getByRole("button", { name: "New group" })).toHaveCount(0)
       await expect(page.getByRole("tab",{name:"Groups"})).toHaveCount(0)

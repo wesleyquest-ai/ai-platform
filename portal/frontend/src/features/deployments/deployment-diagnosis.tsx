@@ -63,7 +63,7 @@ export function DeploymentDiagnosis({
       <div className="flex flex-wrap gap-2">
         {admin && issue?.reason === "Unschedulable" && (
           <Button size="sm" variant="outline" asChild>
-            <Link to="/infrastructure/allocation">Node capacity</Link>
+            <Link to="/infrastructure/nodes">Node capacity</Link>
           </Button>
         )}
         {admin && ["ImagePullBackOff", "ErrImagePull", "InvalidImageName"].includes(issue?.reason ?? "") && (

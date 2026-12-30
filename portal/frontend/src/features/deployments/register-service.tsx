@@ -1,3 +1,4 @@
+import { cpuLabel, memoryLabel } from "@/lib/format-compute"
 import { useDraftGuard } from "@/components/common/unsaved-changes"
 import {
   RuntimeFields,
@@ -131,7 +132,7 @@ function Registration({ known, project, production, env, close }: Props & { clos
               ClusterIP · TCP {settings.port} · {settings.replicas} pod(s)
             </p>
             <p>
-              {Number(settings.cpu) / 1000} cores · {Number(settings.memory) / 1024} GiB per pod
+              {cpuLabel(Number(settings.cpu)/1000)} · {memoryLabel(Number(settings.memory)*2**20)} per pod
             </p>
             {prod && <p>HTTP readiness · {readiness} · Allow one temporary pod for updates.</p>}
             <RuntimeReview rows={rows} />

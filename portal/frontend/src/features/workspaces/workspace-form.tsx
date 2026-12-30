@@ -1,6 +1,6 @@
 import { usePreference } from "@/hooks/use-preference"
 import { useDashboardQuery, validationRefreshMs } from "@/lib/dashboard-query"
-import { cpuLabel, memoryLabel } from "@/lib/format-compute"
+import { cpuLabel, memoryLabel, storageLabel } from "@/lib/format-compute"
 import { ResourceLabel } from "@/components/common/resource-meter"
 import { useState } from "react"
 import { Choice, choices } from "@/components/common/filters"
@@ -253,7 +253,7 @@ export function WorkspaceForm({
         </div>
         <details className="space-y-2">
           <summary className="cursor-pointer font-medium">
-            Advanced settings{draft.gpu ? " · " + draft.gpu + " GPU" : ""}
+            Advanced settings{draft.gpu ? " · " + draft.gpu + (draft.gpu === 1 ? " GPU" : " GPUs") : ""}
           </summary>
           {field(fields[2])}
         </details>
@@ -288,8 +288,8 @@ export function WorkspaceForm({
         </span>
         {!editing && (
           <span className="text-sm font-medium tabular-nums">
-            {cpuLabel(draft.cpu / 1000)} · {memoryLabel(draft.memory * 2 ** 20)} memory · {draft.home} GiB
-            home · {draft.gpu} GPU
+            {cpuLabel(draft.cpu / 1000)} · {memoryLabel(draft.memory * 2 ** 20)} memory ·{" "}
+            {storageLabel(draft.home * 2 ** 30)} home · {draft.gpu} {draft.gpu === 1 ? "GPU" : "GPUs"}
           </span>
         )}
         <Button disabled={disabled}>

@@ -1,3 +1,4 @@
+import {storageLabel} from "@/lib/format-compute"
 import { ResourceValues } from "@/components/common/resource-values"
 import { toInputs } from "./quota-input"
 import type { Definition } from "./management-api"
@@ -20,7 +21,7 @@ export function ProjectReview({ project }: { project: Definition }) {
           "CPU (cores)": q.cpuRequestMillis + " / " + q.cpuLimitMillis,
           "Memory (GiB)": q.memoryRequestMiB + " / " + q.memoryLimitMiB,
           "Max Pods": q.pods,
-          Storage: storage ? storage.requestsGi + " GiB · " + storage.claims + " PVCs" : "No quota",
+          Storage: storage ? storageLabel(storage.requestsGi*2**30) + " · " + storage.claims + " PVCs" : "No quota",
         }}/>
       </section>
     })}

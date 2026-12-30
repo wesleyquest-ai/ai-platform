@@ -191,6 +191,8 @@ test("integration checks and launch URLs select the right Airflow instance", asy
   await page.goto("/infrastructure")
   await page.getByRole("tab", { name: "Platform services" }).focus()
   await page.keyboard.press("ArrowRight")
+  await expect(page.getByRole("tab", { name: "Namespaces" })).toBeFocused()
+  await page.keyboard.press("ArrowRight")
   await expect(page.getByRole("tab", { name: "Connections" })).toBeFocused()
   await expect(page).toHaveURL(/infrastructure\/connections$/)
   const check = page.waitForRequest((req) => req.url().includes("/airflow/check?env=prod"))

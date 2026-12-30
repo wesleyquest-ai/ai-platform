@@ -136,8 +136,9 @@ Platform admins use `/projects/new` to review a development project before commi
 ## Project capacity
 
 Sync the GitOps `apps/portal/overlays/development/pool.json` ConfigMap entry before deploying the new backend.
-Administrators can use Infrastructure → Allocation → Edit reserve with the existing GitOps writer.
+Administrators can use Infrastructure → Overview → Project allocation → Settings with the existing GitOps writer.
 The reserve starts at zero. The creation form caps requests at allocatable on Ready, uncordoned nodes minus the
-reserve and existing project request quotas. Estimated remaining tracks scheduled workloads separately.
+reserve and existing project request quotas. Node reservations are already reflected in Allocatable. Remaining on eligible nodes tracks scheduled
+workloads separately. Infrastructure → Namespaces → Project quotas lists development and production quotas.
 
 See the [GitLab migration guide](../docs/development/GitLab-전환.md) for GitLab CI, Runner images, GitOps credentials and optional automatic promotion on either provider.

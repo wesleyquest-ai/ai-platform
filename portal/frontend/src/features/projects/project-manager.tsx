@@ -19,7 +19,7 @@ import { combined, defaults, optionsQuery, type Definition, type Options } from 
 import { ProjectState } from "./project-state"
 import { infrastructureQuery } from "../infrastructure/api"
 import { budget, poolQuery } from "../infrastructure/pool"
-import { CapacityPreview } from "../infrastructure/allocation"
+import { CapacityPreview } from "./capacity-preview"
 
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router"
 import { apiQuery, postApi } from "@/lib/api"
@@ -222,7 +222,7 @@ function ProjectForm({ options, close, editor }: { options: Options; editor: Edi
           {rows && <div className="col-span-full rounded-lg border bg-muted/30 p-4">
             <h2 className="font-medium">Available request budget {previous && "including current allocation"}</h2>
             <div className="mt-2 flex flex-wrap gap-x-8 gap-y-1">
-              {rows.map(r => <span key={r.field} title={maximum(r)+" "+r.unit}>{r.label} · <strong>{r.maximum(maximum(r))}</strong></span>)}
+              {rows.map(r => <span key={r.field}>{r.label} · <strong>{r.maximum(maximum(r))}</strong></span>)}
             </div>
             <p className="mt-2 text-xs text-muted-foreground">Project quotas span nodes. Each Pod must fit on one node.</p>
             {snapshot && <NodeCapacity nodes={snapshot.nodes} />}

@@ -40,7 +40,7 @@ export function parseQuota(inputs: Inputs) {
       errors[key] = `Enter a value from ${1 / scale} to ${max / scale}.`
     } else if (scaled / scale !== value) {
       errors[key] = scale === 1 ? "Enter a whole number." :
-        scale === 1000 ? "Use up to three decimal places." : "Use a whole number of MiB, e.g. 0.25 GiB."
+        scale === 1000 ? "Use up to three decimal places." : "Use multiples of 1/1024 GiB, e.g. 0.125 GiB."
     }
     quota[key] = scaled
   }

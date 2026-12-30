@@ -60,7 +60,7 @@ function Meter({ row, metric }: { row: NamespaceMetrics; metric: (typeof metrics
 }
 
 function ServiceDetail({ row, dashboard }: { row: NamespaceMetrics; dashboard?: string | null }) {
-  const history = useServiceHistory(true)
+  const history = useServiceHistory()
   const gitops = useDashboardQuery({
     ...apiQuery<
       Record<
@@ -203,7 +203,7 @@ export function Services({ data }: { data: InfrastructureSnapshot }) {
   const [search, setSearch] = useUrlFilter("q")
   const [environment, setEnvironment] = useUrlFilter("env")
   const [filter, setFilter] = useUrlFilter("status", "all")
-  const [sort, setSort] = useUrlFilter("sort", "name")
+  const [sort, setSort] = useUrlFilter("sort", "attention")
   const term = search.trim().toLowerCase()
   const visible = services
     .filter(
@@ -214,7 +214,12 @@ export function Services({ data }: { data: InfrastructureSnapshot }) {
           text.toLowerCase().includes(term),
         ),
     )
-    .sort(({ row: a }, { row: b }) => {
+    .sort(({ row: a,status:left }, { row: b,status:right }) => {
+      if(sort==="attention"){
+        const priority=["Needs attention","Unknown","Ready","Idle"]
+        const diff=priority.indexOf(left)-priority.indexOf(right)
+        if(diff)return diff
+      }
       if (sort === "cpu_cores" || sort === "memory_bytes") {
         const diff = compareValues(a.usage[sort], b.usage[sort], true)
         if (diff) return diff
@@ -343,12 +348,13 @@ export function Services({ data }: { data: InfrastructureSnapshot }) {
               value={sort}
               onChange={setSort}
               options={[
+                ["attention","Attention first"],
                 ["name", "Name A–Z"],
                 ["cpu_cores", "Highest CPU usage"],
                 ["memory_bytes", "Highest memory usage"],
               ]}
             />
-            {(search || environment || filter !== "all" || sort !== "name") && (
+            {(search || environment || filter !== "all" || sort !== "attention") && (
               <ClearFilters clear={() => reset({})} />
             )}
           </PageToolbar>

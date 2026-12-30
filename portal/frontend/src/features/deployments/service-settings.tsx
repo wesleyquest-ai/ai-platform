@@ -1,3 +1,4 @@
+import { cpuLabel, memoryLabel } from "@/lib/format-compute"
 import {
   RuntimeFields,
   runtimeRows,
@@ -263,7 +264,7 @@ function Editor({
           </p>
         )}
         <p className="text-muted-foreground">
-          Total · {(draft.replicas * draft.cpu) / 1000} cores · {(draft.replicas * draft.memory) / 1024} GiB
+          Total · {cpuLabel(draft.replicas*draft.cpu/1000)} · {memoryLabel(draft.replicas*draft.memory*2**20)}
         </p>
         <details className="space-y-3 rounded-lg border p-3" open={!!rows.length}>
           <summary className="cursor-pointer font-medium">Variables &amp; secrets · {rows.length}</summary>

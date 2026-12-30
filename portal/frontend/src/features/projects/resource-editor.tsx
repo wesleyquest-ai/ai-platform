@@ -1,3 +1,4 @@
+import { cpuLabel, memoryLabel } from "@/lib/format-compute"
 import { Check, Minus, Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -55,7 +56,7 @@ export function ResourceEditor({ inputs, errors, preset, ceilings, change, advan
             onClick={() => change(q ? toInputs(q) : inputs, name)}>
             <span className="flex items-center justify-between font-medium">{name}{preset === name && <Check className="size-4 text-primary" />}</span>
             <span className="text-xs text-muted-foreground">{q ?
-              `${q.cpuRequestMillis/1000} ${q.cpuRequestMillis===1000?"core":"cores"} · ${q.memoryRequestMiB/1024} GiB · ${q.pods} pods` : "Set your own quotas"}</span>
+              `${cpuLabel(q.cpuRequestMillis/1000)} · ${memoryLabel(q.memoryRequestMiB*2**20)} · ${q.pods} pods` : "Set your own quotas"}</span>
             {exceeds && <span className="block text-xs">Exceeds budget</span>}
           </button>
         })}

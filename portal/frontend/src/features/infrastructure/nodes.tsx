@@ -77,7 +77,7 @@ function NodeLabel({node}:{node:InfrastructureNode}) {
 function NodeMeters({node}:{node:InfrastructureNode}) {
   return <>
         {metrics.map(metric => <div key={metric.key} className="space-y-1">
-          <Utilization metric={metric} label={metric.title+" requests"} usage={node.requests ?? missing} limit={node.allocatable} />
+          <Utilization metric={metric} label={metric.title+" requests"} usage={node.requests ?? missing} limit={node.allocatable??missing} />
           <p className="text-xs text-muted-foreground">Usage · {node.usage?.[metric.key]==null?"—":metric.format(node.usage[metric.key]!)} · Remaining · {remaining(node, metric)}</p>
         </div>)}
   </>
@@ -87,17 +87,16 @@ function NodeDetail({node}:{node:InfrastructureNode}) {
   return <>
     <div className="border-b pb-4"><NodeLabel node={node}/></div>
       <div className="space-y-4 py-4">
-        <NodeMeters node={node}/>
         <div className="grid gap-3 @3xl:grid-cols-2">
           {metrics.map(metric => {
             const { key, title, format } = metric
             const capacity = node.capacity?.[key]
-            const allocatable = node.allocatable[key]
+            const allocatable = node.allocatable?.[key]
             const reserved = capacity == null || allocatable == null || capacity < allocatable
               ? null : capacity - allocatable
             const values = [
               ["Capacity", capacity], ["Reserved", reserved], ["Allocatable", allocatable],
-              ["Requests", node.requests?.[key]], ["Usage", node.usage?.[key]], ["Limits", node.limits?.[key]],
+              ["Requests", node.requests?.[key]], ["Usage", node.usage?.[key]], ["Remaining", nodeRemaining(node,key)],
             ] as const
             return <section key={key} aria-label={node.name + " " + title}
               className="min-w-0 space-y-4 rounded-lg border bg-card p-4">
@@ -109,6 +108,8 @@ function NodeDetail({node}:{node:InfrastructureNode}) {
                 </div>)}
               </dl>
               <div className="border-t pt-3">
+                <Utilization metric={metric} label="Requests / allocatable" usage={node.requests ?? missing} limit={node.allocatable ?? missing}/>
+                <p className="my-2 text-xs text-muted-foreground">Limits · {node.limits?.[key]==null?"No data":format(node.limits[key]!)}</p>
                 <Utilization metric={metric} label={`Host ${title} / capacity`} usage={node.host_usage ?? missing} limit={node.capacity ?? missing} />
               </div>
             </section>
@@ -140,7 +141,7 @@ function NodeDetail({node}:{node:InfrastructureNode}) {
                   <span key={key}>{title} · {values[key] == null ? "—" : format(values[key])}</span>)}
               </div>)}
           </section>}
-        <p className="col-span-full text-xs text-muted-foreground">Remaining estimates exclude init containers and pod overhead. Host usage includes Kubernetes. <MetricHelp label="How node resources are measured">Reserved is capacity minus allocatable, including system reservations and eviction thresholds. The platform reserve is managed separately in Allocation. Requests and limits cover scheduled regular containers.</MetricHelp></p>
+        <p className="col-span-full text-xs text-muted-foreground">Remaining estimates exclude init containers and pod overhead. Host usage includes Kubernetes. <MetricHelp label="How node resources are measured">Reserved is capacity minus allocatable, including system reservations and eviction thresholds. The platform reserve is managed in Overview under Project allocation. Requests and limits cover scheduled regular containers.</MetricHelp></p>
       </div>
   </>
 }

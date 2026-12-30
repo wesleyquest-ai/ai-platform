@@ -37,7 +37,7 @@ function Results({ user }: { user: PortalUser | null }) {
   groups.Pages = visibleNavigation(user).map(({label,href})=>({label,href,context:"Page"}))
   if (projects.data?.demo === false && user?.admin) {
     groups.Pages.push({label:"Statistics",context:"Activity · Reports",href:"/activity?section=statistics"})
-    for(const [path,label] of Object.entries({nodes:"Nodes",services:"Platform services",connections:"Connections",namespaces:"Namespaces",allocation:"Allocation"})){
+    for(const [path,label] of Object.entries({nodes:"Nodes",services:"Platform services",connections:"Connections",namespaces:"Namespaces"})){
       groups.Pages.push({label,context:"Infrastructure",href:"/infrastructure/"+path})
     }
     groups["Quick actions"].push({label:"New project",href:"/projects/new",context:"Admin"})

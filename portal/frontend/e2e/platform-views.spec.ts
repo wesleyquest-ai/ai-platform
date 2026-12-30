@@ -76,9 +76,8 @@ test("infrastructure visual alignment, pending reasons and NFS coverage", async 
     for (const name of [
       "Nodes",
       "Platform services",
-      "Connections",
       "Namespaces",
-      "Allocation",
+      "Connections",
       "Overview",
     ]) {
       const tab = bar.getByRole("tab", { name, exact: true })
@@ -101,7 +100,7 @@ test("platform services combine check namespaces within the same environment", a
   const usage = { cpu_cores: 1, memory_bytes: 1024 }
   const namespaces = ["airflow-dev", "airflow-dev-check", "airflow-prod"].map((namespace) => ({
     namespace,
-    service: namespace.replace("-check", ""),
+    service: namespace,
     usage,
     pods: [{ name: namespace, phase: "Running", ready: true }],
   }))

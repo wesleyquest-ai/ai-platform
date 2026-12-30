@@ -159,7 +159,7 @@ export function Overview() {
       deployments={deployments.data} readings={personal ? data?.projects : undefined} />}
     {admin && <nav aria-label="Platform actions" className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t pt-4 text-sm font-medium">
       <h2 className="mr-auto text-base font-semibold">Platform</h2>
-      <Link className="underline" to="/infrastructure/allocation">Plan capacity</Link>
+      <Link className="underline" to="/infrastructure">Infrastructure</Link>
       <Link className="underline" to="/activity?section=statistics">Statistics</Link>
       <Link className="underline" to="/audit">Audit logs</Link>
     </nav>}

@@ -14,7 +14,7 @@ export function toApi(key: string, input: HTMLInputElement) {
   input.setCustomValidity(
     input.value && value !== integer / scale(key)
       ? key === "memory"
-        ? "Use whole MiB increments, e.g. 0.125 GiB."
+        ? "Use multiples of 1/1024 GiB, e.g. 0.125 GiB."
         : "Check the resource increment."
       : "",
   )

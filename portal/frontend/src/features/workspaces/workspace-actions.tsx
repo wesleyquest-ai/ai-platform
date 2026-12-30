@@ -50,7 +50,7 @@ export function WorkspaceActions({
           destructive
           title="Delete workspace"
           cancel={() => setDeleting(false)}
-          description={`Permanently delete ${project} / ${w.name} and its private home? Home requested · ${w.home} GiB. Last measured · ${used == null ? "Unavailable" : storageLabel(used)}. Shared files will stay.`}
+          description={`Permanently delete ${project} / ${w.name} and its private home? Home requested · ${storageLabel(w.home*2**30)}. Last measured · ${used == null ? "Unavailable" : storageLabel(used)}. Shared files will stay.`}
           confirm={() => {
             setDeleting(false)
             change.mutate({ path: "/" + w.id + "/delete" },{onSuccess:removalSubmitted})

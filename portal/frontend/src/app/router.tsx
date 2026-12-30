@@ -66,7 +66,7 @@ export const router = createBrowserRouter([{
     { path: "infrastructure/nodes", element: <PlatformPage><Infrastructure /></PlatformPage> },
     { path: "infrastructure/services", element: <PlatformPage><Infrastructure /></PlatformPage> },
     { path: "infrastructure/namespaces", element: <PlatformPage><Infrastructure /></PlatformPage> },
-    { path: "infrastructure/allocation", element: <PlatformPage><Infrastructure /></PlatformPage> },
+    { path: "infrastructure/allocation", element: <PlatformPage><Navigate replace to="/infrastructure" /></PlatformPage> },
 
     { path: "reports", element: <PlatformPage><Navigate replace to="/activity?section=statistics" /></PlatformPage> },
     { path: "directory", element: <PlatformPage><Directory /></PlatformPage> },

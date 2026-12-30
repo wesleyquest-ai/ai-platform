@@ -1,3 +1,4 @@
+import { cpuLabel, memoryLabel } from "@/lib/format-compute"
 import { QuotaMeter } from "@/components/common/resource-meter"
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
 import { useDashboardQuery } from "@/lib/dashboard-query"
@@ -11,13 +12,14 @@ import { LiveProjectDetail } from "./live-project-detail"
 import { ProjectSections } from "./project-sections"
 
 function QuotaCard({ title, usage }: { title: string; usage: Quota }) {
+  const format = (value:number) => usage.unit==="cores" ? cpuLabel(value) : memoryLabel(value*2**30)
   return <Card className="shadow-none">
     <CardHeader><CardTitle>{title}</CardTitle><CardDescription>Namespace quota and measured usage</CardDescription></CardHeader>
     <CardContent>
       <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-3">
-        <div><dt className="text-muted-foreground">Requested</dt><dd className="mt-1 font-semibold">{usage.requested} {usage.unit}</dd></div>
-        <div><dt className="text-muted-foreground">Quota</dt><dd className="mt-1 font-semibold">{usage.quota} {usage.unit}</dd></div>
-        <div><dt className="text-muted-foreground">Actual usage</dt><dd className="mt-1 font-semibold">{usage.actual} {usage.unit}</dd></div>
+        <div><dt className="text-muted-foreground">Requested</dt><dd className="mt-1 font-semibold">{format(usage.requested)}</dd></div>
+        <div><dt className="text-muted-foreground">Quota</dt><dd className="mt-1 font-semibold">{format(usage.quota)}</dd></div>
+        <div><dt className="text-muted-foreground">Actual usage</dt><dd className="mt-1 font-semibold">{format(usage.actual)}</dd></div>
       </dl>
       <div className="mt-4">
         <QuotaMeter resource={title.toLowerCase()} label={`${title} requested against quota`}

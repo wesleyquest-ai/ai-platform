@@ -1,4 +1,4 @@
-import { cpuLabel, memoryLabel } from "@/lib/format-compute"
+import { cpuLabel, memoryLabel, storageLabel } from "@/lib/format-compute"
 
 const scales: Record<string, number> = {
   n: 1e-9,
@@ -28,8 +28,8 @@ export function quantity(raw?: string | null) {
 export function quotaLabel(key: string, value: number | null) {
   if (value == null) return "—"
   if (key.endsWith("cpu")) return cpuLabel(value)
-  if (key.endsWith("storage") && value >= 2 ** 40) return Number((value / 2 ** 40).toFixed(2)) + " TiB"
-  if (key.endsWith("memory") || key.endsWith("storage")) return memoryLabel(value)
+  if (key.endsWith("storage")) return storageLabel(value)
+  if (key.endsWith("memory")) return memoryLabel(value)
   return String(value)
 }
 

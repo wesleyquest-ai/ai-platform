@@ -156,7 +156,7 @@ test("workspace filters, disk measurements and personal display preference", asy
   }
   responses["/projects/alpha/storage-usage"] = { used: { w: 0 } }
   await page.goto("/workspaces")
-  await expect(page.getByText("0 B")).toBeVisible()
+  await expect(page.getByText("0 GiB",{exact:true})).toBeVisible()
   await page.getByRole("button", { name: /Issues 1/ }).click()
   await expect(page.getByText("studio")).toHaveCount(0)
   await expect(page.getByText("Troubleshoot")).toBeVisible()
