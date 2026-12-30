@@ -9,7 +9,7 @@ from pathlib import Path
 import yaml
 
 script = runpy.run_path(str(Path(__file__).with_name("update-portal.py")))
-git, publish = script["git"], script["publish"]
+git, update = script["git"], script["update"]
 original = Path.cwd()
 prefix = "registry.example.test/team/ai-platform"
 
@@ -36,59 +36,60 @@ def check(tmp):
     app.write_text("one")
     first = commit(source)
     overlay = target / script["OVERLAY"]
+    assert overlay.relative_to(target) == Path("apps/portal/overlays/main")
     overlay.mkdir(parents=True)
+    api = target / "clusters/main/installer-api"
+    api.parent.mkdir(parents=True)
+    api.write_text("10")
     images = {}
     for name in ("frontend", "backend"):
         image = f"{prefix}/portal-{name}"
         images[name] = image
         (overlay / f"{name}.yaml").write_text(
             yaml.safe_dump(
-                dict(
-                    apiVersion="apps/v1",
-                    kind="Deployment",
-                    metadata={"name": f"portal-{name}"},
-                    spec={
+                {
+                    "apiVersion": "apps/v1",
+                    "kind": "Deployment",
+                    "metadata": {"name": f"portal-{name}"},
+                    "spec": {
                         "template": {
                             "spec": {"containers": [{"name": name, "image": image}]}
                         }
                     },
-                )
+                }
             )
         )
     manifest = target / script["MANIFEST"]
     manifest.write_text(
-        "resources: [frontend.yaml, backend.yaml]\nimages:\n"
+        "namespace: portal\nresources: [frontend.yaml, backend.yaml]\nimages:\n"
         + "".join(
             f'  - name: {image}\n    newTag: "{first}"\n' for image in images.values()
         )
     )
-    commit(target)
-    remote = tmp / "remote.git"
-    git("clone", "--bare", str(target), str(remote))
-    git("clone", str(source), str(tmp / "checkout"))
-    os.chdir(tmp / "checkout")
+    baseline = commit(target)
+    os.chdir(source)
     app.write_text("two")
     second = commit(source)
-    git("pull", "--ff-only")
-    args = (remote.as_uri(), prefix, second, ["frontend"], os.environ)
-    publish(*args)
 
     def tags():
-        content = git("show", "main:" + str(script["MANIFEST"]), cwd=remote)
-        return [i["newTag"] for i in yaml.safe_load(content)["images"]]
+        return [i["newTag"] for i in yaml.safe_load(manifest.read_text())["images"]]
 
+    assert update(target, prefix, second, ["frontend"])
     assert tags() == [second, first]
-    publish(*args)
-    publish(remote.as_uri(), prefix, second, ["frontend", "backend"], os.environ)
+    assert not update(target, prefix, second, ["frontend"])
+    assert update(target, prefix, second, ["frontend", "backend"])
     assert tags() == [second, second]
-    git("checkout", first)
     try:
-        publish(remote.as_uri(), prefix, first, ["frontend"], os.environ)
+        update(target, prefix, first, ["frontend"])
     except subprocess.CalledProcessError:
         assert tags() == [second, second]
     else:
         raise AssertionError("Accepted stale release")
-    print("Component selection, combined update, no-op and rollback protection passed.")
+    assert git("rev-parse", "HEAD", cwd=target) == baseline
+    assert git("diff", "--name-only", cwd=target) == str(script["MANIFEST"])
+    print(
+        "Local image selection, no-op, stale release rejection and unchanged Git history passed."
+    )
 
 
 with tempfile.TemporaryDirectory() as folder:

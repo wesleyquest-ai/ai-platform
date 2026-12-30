@@ -38,7 +38,12 @@ def portal(tmp_path, monkeypatch):
         id="alice", name="Alice", roles={PROJECT: "developer"}, projects=[PROJECT], admin=False
     )
     ctx = Context(
-        SimpleNamespace(pipelines_dir=tmp_path, kubernetes_mode="in-cluster", kubeconfig=None),
+        SimpleNamespace(
+            pipelines_dir=tmp_path,
+            kubernetes_mode="in-cluster",
+            kubeconfig=None,
+            origin=httpx.URL(ORIGIN),
+        ),
         SimpleNamespace(require_user=lambda: user, origin=ORIGIN),
     )
     ctx.definitions = lambda: {PROJECT: SimpleNamespace(production=True)}
@@ -56,7 +61,7 @@ def portal(tmp_path, monkeypatch):
                 username="svc",
                 password=str(uuid4()),
                 dags=[DAG],
-                url="https://airflow-dev.example.test",
+                url="https://airflow.dev.example.test",
             )
         )
     )
@@ -217,7 +222,7 @@ def test_application_catalog_and_integration_boundaries(portal):
     user.admin = True
     apps = client.get("/applications").json()["items"]
     assert [app["id"] for app in apps] == ["airflow", "mlflow"]
-    assert apps[0]["url"] == "https://airflow-dev.example.test"
+    assert apps[0]["url"] == "https://airflow.dev.example.test"
     listing = client.get("/integrations")
     assert listing.status_code == 200 and "token=x" not in listing.text
 
@@ -240,7 +245,7 @@ def test_separate_production_credentials_and_permissions(portal):
     prod = BASE + "-prod"
     assert client.get(prod).json() == {"dags": [], "can_run": False}
     config = json.loads(path.read_text())
-    config.update(url="https://airflow-prod.example.test", uid="prod", dags=[])
+    config.update(url="https://airflow.example.test", uid="prod", dags=[])
     path.with_name(PROJECT + ".prod").write_text(json.dumps(config))
     path.with_name(PROJECT + ".prod.json").write_text(json.dumps({"uid": "prod", "dags": [DAG]}))
     assert client.get(prod).status_code == 409
@@ -261,7 +266,7 @@ def test_separate_production_credentials_and_permissions(portal):
 def test_both_environment_directory_snapshots_graph_and_connection_checks(portal):
     client, user, calls, replies, meta, path = portal
     cfg = json.loads(path.read_text())
-    cfg.update(url="https://airflow-prod.example.test")
+    cfg.update(url="https://airflow.example.test")
     path.with_name(PROJECT + ".prod").write_text(json.dumps(cfg))
     rows = client.get("/pipelines?env=all").json()["items"]
     assert [r["environment"] for r in rows] == ["dev", "prod"]
@@ -274,7 +279,7 @@ def test_both_environment_directory_snapshots_graph_and_connection_checks(portal
     user.roles[PROJECT] = "owner"
     check = f"/projects/{PROJECT}/integrations/airflow/check?env=prod"
     assert client.get(check).status_code == 200
-    assert calls[-1].url.host == "airflow-prod.example.test"
+    assert calls[-1].url.host == "airflow.example.test"
     item = client.get("/applications").json()["items"][0]
     assert not item["launch_urls"] and len(item["connections"]) == 2
     user.admin = True
@@ -282,7 +287,7 @@ def test_both_environment_directory_snapshots_graph_and_connection_checks(portal
     replies["tasks"] = {"tasks": [dict(task_id="load", downstream_task_ids=["check"], params="secret")]}
     graph = client.get(BASE + "-prod/" + DAG + "/graph")
     assert graph.json() == {"nodes": [{"id": "load", "next": ["check"]}]}
-    assert calls[-1].url.host == "airflow-prod.example.test"
+    assert calls[-1].url.host == "airflow.example.test"
 
 
 def test_health_only_uses_authorized_catalog_bindings(portal, monkeypatch):
@@ -371,4 +376,21 @@ def test_connection_health_is_scoped_and_reuses_cached_sample(portal, monkeypatc
     row = result.json()["items"][0]["connections"][0]
     assert row["probe"] == "Check failed" and row["last_success"] == "before"
     assert read.await_args.args[1] == [(PROJECT, "dev", "live", DAG)]
+    assert not calls
+
+
+@pytest.mark.parametrize(
+    ("env", "url"),
+    [
+        ("dev", "https://airflow.example.test"),
+        ("prod", "https://airflow.dev.example.test"),
+        ("dev", "https://airflow.dev.example.test.invalid"),
+    ],
+)
+def test_reject_wrong_airflow_origin_before_sending_credentials(portal, env, url):
+    client, _, calls, _, _, path = portal
+    config = dict(json.loads(path.read_text()), url=url)
+    target = path if env == "dev" else path.with_name(PROJECT + ".prod")
+    target.write_text(json.dumps(config))
+    assert client.get(BASE if env == "dev" else BASE + "-prod").status_code == 503
     assert not calls

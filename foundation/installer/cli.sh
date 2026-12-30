@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
+export PLATFORM_CLUSTER_ID=${PLATFORM_CLUSTER_ID-main}
+[[ $PLATFORM_CLUSTER_ID =~ ^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || { echo 'Invalid PLATFORM_CLUSTER_ID' >&2; exit 2; }
 mode=remote
 here=$(cd "$(dirname "$0")" && pwd)
-api=5
+api=10
 case ${1:-} in
   --local|--remote) mode=${1#--}; shift ;;
 esac
 case ${1:-help} in
   help|-h|--help)
-    echo 'platform-installer [--local|--remote] init | version | status | preflight | install | node add | access API_HOST | bootstrap | initial-password | repo | projects | identity | sso | portal | storage {--init|--render|--check|--configure-firewall|--install} | verify [dns|https|k3s|platform|storage] | tls SERVICE...'
+    echo 'platform-installer [--local|--remote] init | version | status | preflight | install | node add | access API_HOST | bootstrap | initial-password | repo | database | projects | identity | sso | portal | storage {--init|--render|--check|--configure-firewall|--install} | verify [dns|https|k3s|platform|storage] | tls SERVICE...'
     echo 'init is local only. Local: use the source checkout and hosts.local.yaml. access is remote only.'
     echo 'Local Ansible: --check, --ask-become-pass (default), or --no-become-pass.'
+    echo 'PLATFORM_CLUSTER_ID selects the GitOps cluster and Portal overlay (default main).'
     echo 'Optional: PLATFORM_INGRESS_IP for either mode. Remote also reads $PLATFORM_SITE/ingress-ip.txt.'
     exit 0 ;;
   init)
@@ -26,11 +29,19 @@ case ${1:-help} in
     ssh=false ;;
   status|version) [[ $# == 1 ]] || exit 2; ssh=false ;;
   preflight|install|node|access) ssh=true ;;
-  bootstrap|initial-password|repo|projects|identity|sso|portal|verify|tls) ssh=false ;;
+  bootstrap|initial-password|repo|database|projects|identity|sso|portal|verify|tls) ssh=false ;;
   *) echo "Unknown command" >&2; exit 2 ;;
 esac
 if [[ $mode == local ]]; then
-  export PLATFORM_INVENTORY="${PLATFORM_INVENTORY:-$here/../inventories/development/hosts.local.yaml}"
+  if [[ -z ${PLATFORM_INVENTORY:-} ]]; then
+    PLATFORM_INVENTORY="$here/../inventories/$PLATFORM_CLUSTER_ID/hosts.local.yaml"
+    legacy="$here/../inventories/development/hosts.local.yaml"
+    if [[ $PLATFORM_CLUSTER_ID == main && ! -e $PLATFORM_INVENTORY && -f $legacy ]]; then
+      PLATFORM_INVENTORY=$legacy
+      echo 'Using legacy inventory. Move hosts.local.yaml to inventories/main when ready.' >&2
+    fi
+    export PLATFORM_INVENTORY
+  fi
   if [[ -f $PLATFORM_INVENTORY ]]; then
     mapfile -tn 2 settings < "$PLATFORM_INVENTORY"
     if [[ ${settings[0]:-} == '# installer-gitops: '* ]]; then
@@ -66,27 +77,28 @@ revision() {
 }
 
 if [[ $ssh == false || $1 == install ]]; then
-  cluster="${PLATFORM_GITOPS:?Set PLATFORM_GITOPS}/clusters/onprem"
+  cluster="${PLATFORM_GITOPS:?Set PLATFORM_GITOPS}/clusters/$PLATFORM_CLUSTER_ID"
   actual=missing
   if [[ -f $cluster/installer-api ]]; then actual=$(<"$cluster/installer-api"); fi
   if [[ $1 == version ]]; then
     echo "Foundation $(revision "$here/../..") (installer API $api)"
+    echo "Cluster ID $PLATFORM_CLUSTER_ID"
     echo "GitOps $(revision "$PLATFORM_GITOPS") (installer API $actual)"
-    overlay=$PLATFORM_GITOPS/apps/portal/overlays/development/kustomization.yaml
+    overlay=$PLATFORM_GITOPS/apps/portal/overlays/$PLATFORM_CLUSTER_ID/kustomization.yaml
     if [[ -f $overlay ]]; then awk '/- name:/ {name=$3; sub(".*/", "", name)} /newTag:/ {print name, "desired tag", $2}' "$overlay"; fi
   fi
   if [[ $api != "$actual" ]]; then
     echo "Incompatible GitOps installer API (expected $api, found $actual). Check PLATFORM_GITOPS and both revisions." >&2
     exit 1
   fi
-  for file in domain.txt scripts/verification/verify-platform.py scripts/bootstrap.sh; do
+  for file in config/domain.txt scripts/verification/verify-platform.py scripts/bootstrap.sh; do
     [[ -s $cluster/$file ]] || { echo "Incomplete GitOps checkout: missing $cluster/$file" >&2; exit 1; }
   done
   if [[ $1 == version ]]; then echo 'Compatibility PASS (installer API)'; exit 0; fi
 fi
 select_workspace_storage() {
   [[ $1 == storage && ${2:-} == --install ]] || return 0
-  python3 - "$cluster/storage.yaml" <<'PYTHON'
+  python3 - "$cluster/config/storage.yaml" <<'PYTHON'
 import re
 import sys
 from pathlib import Path
@@ -121,7 +133,7 @@ if [[ $mode == local ]]; then
   fi
   if [[ $1 == verify && ( ${2:-} == dns || ${2:-} == https ) ]]; then
     [[ $# == 2 ]] || exit 2
-    exec python3 -B "$PLATFORM_GITOPS/clusters/onprem/scripts/verification/verify-platform.py" --stage "$2" \
+    exec python3 -B "$PLATFORM_GITOPS/clusters/$PLATFORM_CLUSTER_ID/scripts/verification/verify-platform.py" --stage "$2" \
       --ca "${PLATFORM_CA_CERT:-$PLATFORM_CA/ca.crt}"
   fi
   PLATFORM_INVENTORY=$(realpath "$PLATFORM_INVENTORY")
@@ -147,7 +159,7 @@ if (( uid == 0 )); then echo 'Run as a non-root management user' >&2; exit 1; fi
 passwd=$(mktemp)
 trap 'unlink "$passwd"' EXIT
 printf 'root:x:0:0:root:/root:/bin/bash\ninstaller:x:%s:%s::/tmp/home:/bin/bash\n' "$uid" "$gid" > "$passwd"
-opts=(--rm -i --read-only --cap-drop ALL --security-opt no-new-privileges
+opts=(--env PLATFORM_CLUSTER_ID --rm -i --read-only --cap-drop ALL --security-opt no-new-privileges
       --tmpfs /tmp:rw,nosuid,nodev,mode=1777 --user "$uid:$gid" --env HOME=/tmp/home
       --mount "type=bind,src=$passwd,dst=/etc/passwd,readonly")
 inventory="type=bind,src=$site/inventory.yaml,dst=/site/inventory.yaml,readonly"
@@ -172,7 +184,7 @@ service_hosts() {
   for octet in "${octets[@]}"; do
     (( octet <= 255 )) || { echo 'Invalid Traefik IPv4 address' >&2; exit 2; }
   done
-  zone=$(<"$gitops/clusters/onprem/domain.txt")
+  zone=$(<"$gitops/clusters/$PLATFORM_CLUSTER_ID/config/domain.txt")
   IFS=. read -ra labels <<< "$zone"
   if [[ $zone == *. || $zone == *$'\n'* || ${#zone} -gt 242 || ${#labels[@]} -lt 2 || ${labels[-1]} =~ ^[0-9]+$ ]]; then
     echo 'Invalid domain.txt' >&2; exit 2
@@ -205,7 +217,7 @@ else
       opts+=(--mount "type=bind,src=${PLATFORM_CA_CERT:-$site/pki/ca/ca.crt},dst=/pki/ca/ca.crt,readonly")
     fi
     "$runtime" run "${opts[@]}" --entrypoint python3 "$image" -B \
-      /gitops/clusters/onprem/scripts/verification/verify-platform.py --stage "$2" --ca /pki/ca/ca.crt
+      /gitops/clusters/$PLATFORM_CLUSTER_ID/scripts/verification/verify-platform.py --stage "$2" --ca /pki/ca/ca.crt
     exit 0
   fi
   opts+=(--mount "$inventory" --mount "type=bind,src=$site/access/kubeconfig,dst=/site/kubeconfig,readonly")
@@ -223,7 +235,7 @@ else
       opts+=(--env SSH_AUTH_SOCK=/agent --mount "type=bind,src=$SSH_AUTH_SOCK,dst=/agent,readonly"
              --mount "type=bind,src=$site/known_hosts,dst=/site/known_hosts,readonly") ;;
     identity|portal|tls) opts+=(--mount "type=bind,src=$site/pki/ca,dst=/pki/ca,readonly") ;;
-    projects|repo|initial-password) ;;
+    database|projects|repo|initial-password) ;;
     verify) if [[ ${2:-platform} != k3s && ${2:-platform} != storage ]]; then
         opts+=(--mount "type=bind,src=$site/pki/ca/ca.crt,dst=/pki/ca/ca.crt,readonly")
       fi ;;
@@ -232,6 +244,6 @@ else
 fi
 "$runtime" run "${opts[@]}" --entrypoint /bin/bash "$image" /opt/platform/installer/run.sh "$@"
 if [[ $1 == storage && $2 == --init && -f $staging/nfs.yaml ]]; then
-  (set -C; cat "$staging/nfs.yaml" > "$gitops/clusters/onprem/nfs.yaml")
+  (set -C; cat "$staging/nfs.yaml" > "$gitops/clusters/$PLATFORM_CLUSTER_ID/config/nfs.yaml")
 fi
 select_workspace_storage "$@"

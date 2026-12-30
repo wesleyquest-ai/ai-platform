@@ -35,7 +35,12 @@ def connection(settings, project, env="dev"):
             if entry["uid"] != cfg["uid"]:
                 raise HTTPException(409, "Reconnect pipelines for this environment.")
             cfg["dags"] = entry["dags"]
-        if not re.fullmatch(rf"https://airflow-{env}\.[a-z0-9.-]+", cfg["url"]):
+        host = settings.origin.host if settings.origin else ""
+        prefix = {"dev": "airflow.dev", "prod": "airflow"}[env]
+        if (
+            not host.startswith("portal.")
+            or cfg["url"] != f"https://{prefix}.{host.removeprefix('portal.')}"
+        ):
             raise ValueError
         if not isinstance(cfg["dags"], list) or not all(
             re.fullmatch(project + r"-[a-z][a-z0-9-]{0,49}", dag) for dag in cfg["dags"]

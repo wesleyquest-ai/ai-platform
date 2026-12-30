@@ -4,6 +4,8 @@
 
 | 목적 | 문서 |
 |---|---|
+| 포털 배포 | [포털 테스트와 배포](매뉴얼/포털-배포.md) |
+| 공통 PostgreSQL 전환 | [설치와 계정 이전](매뉴얼/공통-PostgreSQL.md) · [포털·Airflow 초기화](매뉴얼/포털-Airflow-초기화.md) · [통합 패치 ZIP](매뉴얼/platform-postgres.zip) |
 | 설치와 운영 | [로컬](매뉴얼/로컬-설치.md) · [원격](매뉴얼/원격-설치.md) · [백업과 재구축](매뉴얼/재구축.md) · [노드 관리](operations/노드-관리.md) · [Ansible 상세 설정](operations/K3s-상세-구축.md) |
 | 플랫폼 설계 | [전체 설계](설계문서.md) · [이름 규칙](architecture/네이밍-규칙.md) · [스토리지](architecture/스토리지.md) · [워크스페이스](architecture/워크스페이스.md) |
 | 포털 | [설계](architecture/포털.md) · [사용자 권한](architecture/포털-사용자-권한.md) · [개발](../portal/README.md) |

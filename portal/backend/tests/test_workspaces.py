@@ -424,7 +424,7 @@ def test_site_pull_secret(tmp_path, monkeypatch):
 def test_workspace_egress_must_match_site():
     selector = {"matchLabels": {w.APP: w.NAME}}
     portal = {
-        "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "portal-dev"}},
+        "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "portal"}},
         "podSelector": {"matchLabels": {w.APP: "portal-backend"}},
     }
     baseline = [

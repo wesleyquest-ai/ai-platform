@@ -35,10 +35,10 @@
 
 ## 공통 인벤토리
 
-[hosts.example.yaml](inventories/development/hosts.example.yaml)을 한 번만 복사합니다. 실제 주소와 사용자는 Git에서 제외되는 `hosts.local.yaml`에 작성하고 SSH 인증은 키 또는 SSH 에이전트를 사용합니다. 기존 개별 인벤토리의 접속 정보와 자원 예약값은 해당 노드 아래로 옮깁니다. 점검 모드는 서비스 상태로 판단하므로 `foundation_preflight_mode`는 필요 없습니다.
+[hosts.example.yaml](inventories/main/hosts.example.yaml)을 한 번만 복사합니다. 실제 주소와 사용자는 Git에서 제외되는 `hosts.local.yaml`에 작성하고 SSH 인증은 키 또는 SSH 에이전트를 사용합니다. 기존 개별 인벤토리의 접속 정보와 자원 예약값은 해당 노드 아래로 옮깁니다. 점검 모드는 서비스 상태로 판단하므로 `foundation_preflight_mode`는 필요 없습니다.
 
 ```bash
-cp -n inventories/development/hosts.example.yaml inventories/development/hosts.local.yaml
+cp -n inventories/main/hosts.example.yaml inventories/main/hosts.local.yaml
 ```
 
 - `k3s_servers`에는 제어면, `k3s_agents`에는 워커를 등록합니다. 워커가 없으면 워커 그룹 전체를 생략합니다. 한 인벤토리는 한 클러스터만 관리합니다.
@@ -49,14 +49,14 @@ cp -n inventories/development/hosts.example.yaml inventories/development/hosts.l
 
 ### 기존 단일 서버에서 직접 실행하는 예시
 
-`sudo k3s kubectl get nodes`에서 노드명이 `onprem-node-01`인 경우 아래처럼 시작합니다. 기존 노드의 이름이 다르면 예시의 키와 이후 `--limit` 값을 실제 이름으로 바꿉니다. `local`은 Ansible을 실행하는 장비 자체를 가리키므로 서버 터미널에서 실행합니다. 기존 클러스터는 점검 후 [자원 측정](#노드별-자원-측정)으로 이동합니다.
+`sudo k3s kubectl get nodes`에서 노드명이 `main-node-01`인 경우 아래처럼 시작합니다. 기존 노드의 이름이 다르면 예시의 키와 이후 `--limit` 값을 실제 이름으로 바꿉니다. `local`은 Ansible을 실행하는 장비 자체를 가리키므로 서버 터미널에서 실행합니다. 기존 클러스터는 점검 후 [자원 측정](#노드별-자원-측정)으로 이동합니다.
 
 ```yaml
 all:
   children:
     k3s_servers:
       hosts:
-        onprem-node-01:
+        main-node-01:
           ansible_connection: local
           ansible_python_interpreter: "{{ ansible_playbook_python }}"
 ```
@@ -65,7 +65,7 @@ all:
 
 ```bash
 uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
-  -i inventories/development/hosts.local.yaml ansible/playbooks/preflight.yaml -K
+  -i inventories/main/hosts.local.yaml ansible/playbooks/preflight.yaml -K
 ```
 
 인벤토리의 서버와 워커에서 실제 노드 이름이 중복되면 중단합니다. 신규 노드의 필수 도구, cgroup 경로, 머신 ID와 kubeadm 설치 흔적도 확인합니다. 기존 제어면은 API 버전, 노드별 Ready 상태, IngressClass와 StorageClass를 조회합니다. 인벤토리 역할과 서비스가 다르거나 서비스가 정지된 경우 중단합니다. 새 노드에서는 Linux, systemd, 아키텍처, 2 vCPU, 1900 MiB RAM, 기본 경로, 디스크 여유 공간(기본 10 GiB), 기존 설치 흔적과 TCP 80·443·6443 리스너와 로컬 Docker 공개 포트를 확인합니다. 이 수치는 서버와 워커에 공통으로 적용하는 초기 운영 기준입니다. [K3s 네트워크 요구사항](https://docs.k3s.io/installation/requirements)에 따라 노드 간 연결도 확인합니다.
@@ -76,19 +76,19 @@ uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
 
 ```bash
 uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
-  -i inventories/development/hosts.local.yaml ansible/playbooks/install-k3s.yaml -K
+  -i inventories/main/hosts.local.yaml ansible/playbooks/install-k3s.yaml -K
 ```
 
 설치 후 해당 노드의 machine ID와 Ready를 확인합니다. 설치와 워커 등록 플레이북은 기존 노드도 동일하게 확인한 뒤 재설치와 업그레이드를 건너뜁니다. 설치 중 실패하면 서비스와 남은 파일을 먼저 확인합니다. 기존 데이터를 자동 삭제하지 않습니다.
 
 ## 온라인 워커 등록
 
-제어면이 Ready이면 같은 인벤토리에 워커를 추가합니다. 첫 서버 또는 `k3s_query_server`로 지정한 서버에 Ansible이 접속할 수 있어야 합니다. 예시는 새 워커 한 대만 대상으로 합니다. 모든 워커를 순차 처리하려면 `--limit onprem-node-02`를 생략합니다.
+제어면이 Ready이면 같은 인벤토리에 워커를 추가합니다. 첫 서버 또는 `k3s_query_server`로 지정한 서버에 Ansible이 접속할 수 있어야 합니다. 예시는 새 워커 한 대만 대상으로 합니다. 모든 워커를 순차 처리하려면 `--limit main-node-02`를 생략합니다.
 
 ```bash
 uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
-  -i inventories/development/hosts.local.yaml ansible/playbooks/join-agents.yaml \
-  --limit onprem-node-02 -K
+  -i inventories/main/hosts.local.yaml ansible/playbooks/join-agents.yaml \
+  --limit main-node-02 -K
 ```
 
 워커에서 제어면 TCP 6443 연결을 확인하고 서버 버전과 노드 중복 여부를 검사합니다. 실제 등록 시에만 서버의 `/var/lib/rancher/k3s/server/agent-token`에서 CA 해시가 포함된 토큰을 읽어 워커의 `/etc/rancher/k3s/agent-token`에 root 전용으로 저장합니다. [K3s 에이전트](https://docs.k3s.io/cli/agent)는 이 파일을 재시작 시에도 사용합니다. 별도 [agent 토큰](https://docs.k3s.io/cli/token#agent)을 설정하지 않으면 서버 토큰과 동일하므로 워커 접근 권한을 제한하고 가능하면 전용 토큰을 사용합니다. 토큰 교체 시 워커의 파일도 갱신해야 합니다.
@@ -109,7 +109,7 @@ uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
 
 ## 기존 노드 자원 예약
 
-[노드 인벤토리 예시](inventories/development/hosts.example.yaml)를 복사하고 각 노드에서 측정한 피크 사용량과 여유분을 기준으로 값을 정합니다. 예시 값은 권장치가 아닙니다.
+[노드 인벤토리 예시](inventories/main/hosts.example.yaml)를 복사하고 각 노드에서 측정한 피크 사용량과 여유분을 기준으로 값을 정합니다. 예시 값은 권장치가 아닙니다.
 
 - `k3s_system_reserved`에 OS와 호스트에서 실행하는 GitLab 등 서비스의 예산을 합산합니다. 해당 서비스의 실행 한도도 별도로 설정합니다.
 - `k3s_kube_reserved`에는 kubelet과 컨테이너 런타임 등 Kubernetes 데몬의 예산을 지정합니다. CPU는 코어 또는 m 단위, 메모리는 정수 Mi 또는 Gi 단위로 작성합니다. 예약하지 않는 항목은 "0"으로 지정합니다.
@@ -122,7 +122,7 @@ uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
 
 ```bash
 uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
-  -i inventories/development/hosts.local.yaml ansible/playbooks/measure-resources.yaml -K
+  -i inventories/main/hosts.local.yaml ansible/playbooks/measure-resources.yaml -K
 ```
 
 [resource_measurement Role 기본값](ansible/roles/resource_measurement/defaults/main.yaml)은 노드당 600초, 간격 5초, 여유율 30%입니다. 환경별로 바꾸려면 `hosts.local.yaml`의 기존 `all.vars`에 필요한 항목만 추가합니다. 아래 예시는 3분 동안 36개 구간을 측정합니다.
@@ -137,7 +137,7 @@ all:
 
 같은 변수는 실행 옵션 `-e`, 개별 호스트, 노드 그룹, `all.vars`, Role 기본값 순으로 우선합니다. `--check`를 붙이면 실제 측정 없이 노드별 적용값을 확인할 수 있습니다. 기존 `measurement_duration`, `measurement_interval`, `measurement_headroom_percent`는 해당 새 변수가 지정되지 않은 경우에만 사용합니다. 인벤토리에 새 이름을 쓰면 실행 옵션에도 새 이름을 사용합니다.
 
-서버와 워커를 Ansible의 병렬 실행 수 범위에서 동시에 측정합니다. 노드 수만큼 측정 시간이 길어지면 `--forks`를 조정합니다. 한 노드에서 실행을 시험하려면 `--limit onprem-node-01 -e resource_measurement_duration=30 -e resource_measurement_interval=5`를 추가합니다. 간격은 5초 이상, 측정 시간은 간격의 배수이며 최대 86400초입니다.
+서버와 워커를 Ansible의 병렬 실행 수 범위에서 동시에 측정합니다. 노드 수만큼 측정 시간이 길어지면 `--forks`를 조정합니다. 한 노드에서 실행을 시험하려면 `--limit main-node-01 -e resource_measurement_duration=30 -e resource_measurement_interval=5`를 추가합니다. 간격은 5초 이상, 측정 시간은 간격의 배수이며 최대 86400초입니다.
 
 | 항목 | 측정 기준 |
 |---|---|
@@ -162,11 +162,11 @@ CPU 단위는 코어, 메모리는 GiB입니다. 각 항목에 평균, P95(오�
 
 ```bash
 uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
-  -i inventories/development/hosts.local.yaml ansible/playbooks/configure-nodes.yaml \
+  -i inventories/main/hosts.local.yaml ansible/playbooks/configure-nodes.yaml \
   --check --diff -K
 ```
 
-점검 후 유지보수 시간에만 `--check --diff`를 제거합니다. 처음에는 `--limit onprem-node-01`처럼 인벤토리 호스트 한 대로 제한합니다. 자동 cordon이나 drain은 수행하지 않습니다. 점검 이후 새 Pod가 배치될 수 있고 단일 서버 재시작 중에는 API가 중단될 수 있습니다.
+점검 후 유지보수 시간에만 `--check --diff`를 제거합니다. 처음에는 `--limit main-node-01`처럼 인벤토리 호스트 한 대로 제한합니다. 자동 cordon이나 drain은 수행하지 않습니다. 점검 이후 새 Pod가 배치될 수 있고 단일 서버 재시작 중에는 API가 중단될 수 있습니다.
 
 노드별로 점검하고 `/var/lib/rancher/k3s/agent/etc/kubelet.conf.d/10-resource-reservation.conf`가 바뀌면 기존 파일을 백업하고 k3s 또는 k3s-agent를 재시작합니다. Ready, 유효 예약값과 실제 Allocatable을 확인한 뒤 다음 노드로 진행합니다. 재시작이나 검증 실패 시 해당 노드의 파일 복원과 재시작을 시도하고 중단합니다. 앞서 완료된 노드는 유지됩니다. 실패 시 서비스 상태와 `sudo k3s kubectl describe node <노드명>`을 확인합니다.
 
@@ -174,13 +174,13 @@ uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
 
 ### 선택한 노드의 스토리지 준비
 
-[인벤토리 예시](inventories/development/hosts.example.yaml)의 노드에 필요한 옵션만 지정합니다. 기본값은 모두 비활성입니다. 스토리지 준비는 K3s 설치 및 노드 등록과 독립적입니다. 먼저 디스크를 조사하고 실제 제어면에서 아래 명령으로 변경을 확인합니다. 원격 제어 시 SSH 인벤토리를 사용합니다.
+[인벤토리 예시](inventories/main/hosts.example.yaml)의 노드에 필요한 옵션만 지정합니다. 기본값은 모두 비활성입니다. 스토리지 준비는 K3s 설치 및 노드 등록과 독립적입니다. 먼저 디스크를 조사하고 실제 제어면에서 아래 명령으로 변경을 확인합니다. 원격 제어 시 SSH 인벤토리를 사용합니다.
 
 ```bash
 cd foundation
 read -rp '대상 인벤토리 노드 이름: ' node
 uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
-  -i inventories/development/hosts.local.yaml ansible/playbooks/prepare-storage.yaml \
+  -i inventories/main/hosts.local.yaml ansible/playbooks/prepare-storage.yaml \
   --limit "$node" --check
 ```
 

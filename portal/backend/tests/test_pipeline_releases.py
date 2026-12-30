@@ -188,12 +188,10 @@ def test_removal_waits_for_matching_environment_sync(monkeypatch):
     monkeypatch.setattr(monitor, "binding", lambda *_: ({"dags": []}, None))
     monkeypatch.setattr(monitor.gitops, "includes_revision", AsyncMock(return_value=False))
     row = {"action": "delete", "dag": DAG, "environment": "dev", "git_commit": "new"}
-    app = dict(
-        sync="Synced", health="Healthy", operation="Succeeded", revision="old", name="onprem-airflow-dev"
-    )
+    app = dict(sync="Synced", health="Healthy", operation="Succeeded", revision="old", name="airflow-dev")
     assert run(monitor.verify_removal(Mock(), row, [app])) == "syncing"
     assert (
-        run(monitor.verify_removal(Mock(), row, [dict(app, revision="new", name="onprem-airflow-prod")]))
+        run(monitor.verify_removal(Mock(), row, [dict(app, revision="new", name="airflow-prod")]))
         == "syncing"
     )
     assert run(monitor.verify_removal(Mock(), row, [dict(app, revision="new")])) == "verified"

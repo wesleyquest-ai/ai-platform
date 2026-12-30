@@ -5,9 +5,13 @@ import re
 
 import yaml
 
-CLUSTER_ID = "onprem"
-STORAGE = f"clusters/{CLUSTER_ID}/storage.yaml"
-NFS = f"clusters/{CLUSTER_ID}/nfs.yaml"
+if __package__:
+    from .cluster_config import CLUSTER_DIR, CLUSTER_ID
+else:
+    from cluster_config import CLUSTER_DIR, CLUSTER_ID
+
+STORAGE = f"{CLUSTER_DIR}/config/storage.yaml"
+NFS = f"{CLUSTER_DIR}/config/nfs.yaml"
 
 
 def classes(text):
@@ -51,6 +55,13 @@ def require(ok, message):
 def validate(config):
     require(isinstance(config, dict), "Invalid nfs.yaml")
     keys = {"backend", "server", "rootPath", "projects", "projectGi", "sharedGi"}
+    if "storageId" in config:
+        keys.add("storageId")
+        require(
+            isinstance(config["storageId"], str)
+            and re.fullmatch(r"[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?", config["storageId"]),
+            "Invalid NFS storageId",
+        )
     managed = config.get("backend") == "managed-nfs"
     if managed:
         keys.update(["mount", "minFreeGi"])
@@ -159,6 +170,7 @@ def validate(config):
 
 
 def profile(cfg, cluster_id):
+    cluster_id = cfg.get("storageId", cluster_id)
     exports = cfg.get("exports", {})
     result = dict(
         server=cfg["server"],

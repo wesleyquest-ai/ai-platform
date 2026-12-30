@@ -11,13 +11,13 @@
 ```bash
 cd foundation
 uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-inventory \
-  -i inventories/development/hosts.example.yaml --graph
+  -i inventories/main/hosts.example.yaml --graph
 ```
 
 | 그룹 | 예제 서버 | 역할 |
 |---|---|---|
-| `k3s_servers` | `onprem-node-01` | 클러스터를 관리하는 제어면 |
-| `k3s_agents` | `onprem-node-02` | 앱을 실행하는 워커 |
+| `k3s_servers` | `main-node-01` | 클러스터를 관리하는 제어면 |
+| `k3s_agents` | `main-node-02` | 앱을 실행하는 워커 |
 
 ## 작업별 대상 확인하기
 
@@ -25,14 +25,14 @@ uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-inventory \
 
 ```bash
 uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
-  -i inventories/development/hosts.example.yaml \
+  -i inventories/main/hosts.example.yaml \
   ansible/playbooks/install-k3s.yaml --list-hosts
 ```
 
 ```bash
 uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
-  -i inventories/development/hosts.example.yaml \
+  -i inventories/main/hosts.example.yaml \
   ansible/playbooks/join-agents.yaml --list-hosts
 ```
 
-첫 명령에 `onprem-node-01`, 두 번째 명령에 `onprem-node-02`가 나오면 실습 완료입니다.
+첫 명령에 `main-node-01`, 두 번째 명령에 `main-node-02`가 나오면 실습 완료입니다.

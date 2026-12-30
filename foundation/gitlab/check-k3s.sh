@@ -13,7 +13,7 @@ home=$(setting GITLAB_HOME /srv/gitlab)
 kube() { sudo k3s kubectl --request-timeout=10s "$@"; }
 echo '== K3s =='
 kube get nodes -o 'custom-columns=NODE:.metadata.name,ARCH:.status.nodeInfo.architecture,VERSION:.status.nodeInfo.kubeletVersion'
-kube -n argocd get application onprem-portal-dev -o 'custom-columns=APP:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status,REVISION:.status.sync.revision'
+kube -n argocd get application portal -o 'custom-columns=APP:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status,REVISION:.status.sync.revision'
 kube -n argocd get deployments -l app.kubernetes.io/name=argocd-repo-server
 echo '== Existing test resources (empty is expected) =='
 kube get namespace portal-gitlab-test --ignore-not-found -o name

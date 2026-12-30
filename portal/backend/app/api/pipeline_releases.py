@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..catalog import ProjectId
+from ..cluster_config import PORTAL_OVERLAY
 from ..integrations import airflow, gitops
 from ..services import pipeline_monitor
 from . import releases
@@ -21,7 +22,7 @@ DEV = ROOT + "dev/catalog.json"
 PUBLISHERS = ROOT + "publishers.json"
 LIVE = ROOT + "prod/releases.yaml"
 PREVIOUS = ROOT + "prod/previous.json"
-PORTAL = "apps/portal/overlays/development/pipeline-catalog-prod.yaml"
+PORTAL = f"{PORTAL_OVERLAY}/pipeline-catalog-prod.yaml"
 
 
 class Approval(BaseModel):

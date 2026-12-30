@@ -37,7 +37,7 @@ export function AppLayout() {
         <ErrorState error={session.error} retry={() => void session.refetch()} />
       </main>
     )
-  if (!session.data || session.data.status === "signed_out") return <SignIn />
+  if (!session.data || session.data.status === "signed_out") return <SignIn loggedOut={session.data?.logged_out} />
 
   const legacyId = new URLSearchParams(search).get("operation")
   if (legacyId && (pathname === "/projects" || pathname.endsWith("/deployments")))

@@ -4,6 +4,8 @@
 
 | 하려는 일 | 열어 볼 문서 |
 |---|---|
+| 포털 배포 | [포털 테스트와 배포](포털-배포.md) |
+| 공통 PostgreSQL 전환 | [설치와 계정 이전](공통-PostgreSQL.md) · [포털·Airflow 초기화](포털-Airflow-초기화.md) · [통합 패치 ZIP](platform-postgres.zip) |
 | 이미 설치한 서버가 정상인지 확인 | [상태 확인과 오류 해결](설치-검증.md) |
 | 새 서버에 SSH로 접속해 설치 | [Local 설치](로컬-설치.md) |
 | 별도 Linux 관리 장비에서 설치 | [Remote 설치](원격-설치.md) |

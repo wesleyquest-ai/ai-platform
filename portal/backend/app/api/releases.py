@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from urllib3.exceptions import HTTPError
 
 from ..catalog import ProjectId
+from ..cluster_config import PORTAL_MANIFEST
 from ..integrations import deployments, gitops, registry
 from ..services.service_operations import track
 from .dependencies import Context
@@ -143,7 +144,7 @@ def release_inputs(files, service):
     # and the whole target (including base and both overlays) in the comparison.
     inputs = {}
     for path, entry in files.items():
-        other_app = path == "apps/portal/overlays/development/kustomization.yaml" or re.match(
+        other_app = path == PORTAL_MANIFEST or re.match(
             r"apps/project-[a-z0-9-]+/[a-z][a-z0-9-]*/(?:base|overlays)/", path
         )
         if path.startswith(service + "/") or not other_app:

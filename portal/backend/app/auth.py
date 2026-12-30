@@ -56,14 +56,14 @@ class ExpiringStore(Generic[T]):
         self.capacity = capacity
         self.entries: OrderedDict[str, tuple[float, T]] = OrderedDict()
 
-    async def add(self, value: T) -> str:
+    async def add(self, value: T, *, ttl: int | None = None) -> str:
         now = monotonic()
         while self.entries and next(iter(self.entries.values()))[0] <= now:
             self.entries.popitem(last=False)
         if len(self.entries) >= self.capacity:
             self.entries.popitem(last=False)
         key = token_urlsafe(32)
-        self.entries[key] = (now + self.ttl, value)
+        self.entries[key] = (now + (ttl or self.ttl), value)
         return key
 
     async def get(self, key: str, *, consume: bool = False) -> T | None:
@@ -90,9 +90,9 @@ class RedisStore(Generic[T]):
         self.ttl = ttl
         self.schema = schema
 
-    async def add(self, value: T) -> str:
+    async def add(self, value: T, *, ttl: int | None = None) -> str:
         token = token_urlsafe(32)
-        await self.client.set(self.prefix + token, self.schema.dump_json(value), ex=self.ttl)
+        await self.client.set(self.prefix + token, self.schema.dump_json(value), ex=ttl or self.ttl)
         return token
 
     async def get(self, key: str, *, consume: bool = False) -> T | None:
@@ -183,7 +183,22 @@ class LoginSession(Principal):
     active: int = 0
 
 
+def portal_return_path(value: str) -> str:
+    # Allow only SPA routes. Exclude API endpoints, dot segments and encoded separators.
+    if len(value) > 2048 or re.search(r"[\\\x00-\x20\x7f]", value) or not value.isascii():
+        return "/"
+    path = value.split("#", 1)[0].split("?", 1)[0]
+    if not re.fullmatch(
+        r"/(?:(?:projects|applications|deployments|pipelines|activity|workspaces|registries|"
+        r"infrastructure|integrations|reports|directory|audit)(?:/[A-Za-z0-9_-]+)*/?)?",
+        path,
+    ):
+        return "/"
+    return value
+
+
 class SessionStatus(BaseModel):
+    logged_out: bool = False
     status: Literal["disabled", "signed_out", "authenticated"]
     user: Principal | None = None
 
@@ -226,6 +241,7 @@ class Authentication:
                 self.logins = RedisStore(self.redis, f"portal:{scope}:login:", LOGIN_TTL, TypeAdapter(dict))
         prefix = "__Host-" if self.secure else ""
         self.session_cookie = f"{prefix}portal_session"
+        self.logout_cookie = f"{prefix}portal_logged_out"
         self.login_cookie = f"{prefix}portal_login"
 
     async def activity(self, key: str) -> bool:
@@ -315,7 +331,11 @@ class Authentication:
             if self.client is None:
                 return SessionStatus(status="disabled")
             user = await self.user(request)
-            return SessionStatus(status="authenticated" if user else "signed_out", user=user)
+            return SessionStatus(
+                status="authenticated" if user else "signed_out",
+                user=user,
+                logged_out=user is None and bool(request.cookies.get(self.logout_cookie)),
+            )
 
         @router.post("/activity", include_in_schema=False)
         async def activity(request: Request):
@@ -329,7 +349,10 @@ class Authentication:
         async def login(request: Request) -> Response:
             if self.client is None:
                 raise HTTPException(404, "Sign-in is disabled.", headers=AUTH_HEADERS)
-            request.scope["session"] = {}
+            if request.query_params.get("auto") == "1" and request.cookies.get(self.logout_cookie):
+                return RedirectResponse("/", status_code=303, headers=AUTH_HEADERS)
+            target = portal_return_path(request.query_params.get("returnTo", "/"))
+            request.scope["session"] = {"return_to": target}
             service = request.query_params.get("service", "")
             if re.fullmatch(r"project-[a-z0-9-]{1,55}", service):
                 request.scope["session"]["service"] = service
@@ -337,12 +360,13 @@ class Authentication:
                 metadata = await self.client.load_server_metadata()
                 if metadata.get("issuer") != self.issuer:
                     raise ValueError("The configured issuer does not match OIDC discovery.")
-                response = await self.client.authorize_redirect(request, self.origin + CALLBACK_PATH)
+                response = await self.client.authorize_redirect(
+                    request, self.origin + CALLBACK_PATH, max_age=SESSION_TTL
+                )
             except OIDC_ERRORS as exc:
                 logger.warning("OIDC sign-in unavailable (%s)", type(exc).__name__)
-                raise HTTPException(
-                    503, "Sign-in is temporarily unavailable.", headers=AUTH_HEADERS
-                ) from exc
+                query = urlencode({"auth": "unavailable", "returnTo": target})
+                return RedirectResponse(f"/?{query}", status_code=303, headers=AUTH_HEADERS)
             await self.logins.get(request.cookies.get(self.login_cookie, ""), consume=True)
             self.set_cookie(
                 response,
@@ -363,6 +387,9 @@ class Authentication:
             self.clear_cookie(response, self.login_cookie, same_site="lax")
             if pending is None:
                 return response
+            target = pending.get("return_to", "/")
+            if target != "/":
+                response.headers["Location"] += "&" + urlencode({"returnTo": target})
             request.scope["session"] = pending
             try:
                 metadata = await self.client.load_server_metadata()
@@ -378,12 +405,16 @@ class Authentication:
                 if not isinstance(refresh, str) or not refresh:
                     raise ValueError("Missing OIDC refresh token")
                 now = int(time())
+                # Login requests from older replicas did not request max_age.
+                authenticated = claims.get("auth_time", now if "return_to" not in pending else None)
+                if type(authenticated) is not int or not now - SESSION_TTL < authenticated <= now + 30:
+                    raise ValueError("Invalid OIDC authentication time")
                 principal = LoginSession(
                     **Principal.from_claims(claims).model_dump(),
                     refresh=refresh,
                     active=now,
                     refreshed=now,
-                    deadline=now + SESSION_TTL,
+                    deadline=min(authenticated, now) + SESSION_TTL,
                 )
                 if self.memberships:
                     username = claims.get("preferred_username")
@@ -397,12 +428,13 @@ class Authentication:
             self.set_cookie(
                 response,
                 self.session_cookie,
-                await self.sessions.add(principal),
-                SESSION_TTL,
+                await self.sessions.add(principal, ttl=min(IDLE_TTL, principal.deadline - now)),
+                principal.deadline - now,
                 same_site="lax",
             )
+            self.clear_cookie(response, self.logout_cookie, same_site="lax")
             service = pending.get("service")
-            response.headers["Location"] = f"/api/v1/service-login/{service}" if service else "/"
+            response.headers["Location"] = f"/api/v1/service-login/{service}" if service else target
             return response
 
         @router.post("/logout")
@@ -411,6 +443,7 @@ class Authentication:
                 raise HTTPException(403, "Invalid sign-out request.", headers=AUTH_HEADERS)
             user = await self.sessions.get(request.cookies.get(self.session_cookie, ""), consume=True)
             await self.logins.get(request.cookies.get(self.login_cookie, ""), consume=True)
+            self.set_cookie(response, self.logout_cookie, "1", SESSION_TTL, same_site="lax")
             self.clear_cookie(response, self.session_cookie, same_site="lax")
             self.clear_cookie(response, self.login_cookie, same_site="lax")
             response.headers.update(AUTH_HEADERS)

@@ -1,19 +1,18 @@
-"""Advance selected portal images on GitOps main. Run from a full source checkout."""
+"""Prepare a local Portal image change for review. No commit, push or cluster access."""
 
-import base64
-import json
-import os
+import argparse
 import re
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
-from urllib.parse import urlsplit
 
 import yaml
 
-OVERLAY = Path("apps/portal/overlays/development")
-MANIFEST = OVERLAY / "kustomization.yaml"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "portal/backend"))
+from app.cluster_config import CLUSTER_DIR, PORTAL_MANIFEST, PORTAL_OVERLAY
+
+OVERLAY = Path(PORTAL_OVERLAY)
+MANIFEST = Path(PORTAL_MANIFEST)
 COMPONENTS = {"frontend", "backend"}
 
 
@@ -22,9 +21,20 @@ def git(*args, cwd=None, env=None):
 
 
 def update(checkout, prefix, revision, components):
+    if (
+        not components
+        or not set(components) <= COMPONENTS
+        or not re.fullmatch("[0-9a-f]{40}", revision)
+    ):
+        raise ValueError("Expected a full source SHA and known components")
     path = checkout / MANIFEST
     before = path.read_text()
     expected = yaml.safe_load(before)
+    if (
+        expected.get("namespace") != "portal"
+        or (checkout / f"{CLUSTER_DIR}/installer-api").read_text().strip() != "10"
+    ):
+        raise ValueError("Image promotion requires the shared Portal (installer API 10)")
     text = before
     for component in components:
         name = f"{prefix}/portal-{component}"
@@ -51,107 +61,39 @@ def update(checkout, prefix, revision, components):
     if text == before:
         return False
     path.write_text(text)
-    rendered = subprocess.check_output(
-        ["kubectl", "kustomize", str(checkout / OVERLAY)]
-    )
-    deployed = {
-        doc["metadata"]["name"]: doc["spec"]["template"]["spec"]["containers"][0][
-            "image"
-        ]
-        for doc in yaml.safe_load_all(rendered)
-        if doc["kind"] == "Deployment"
-    }
-    for component in components:
-        name = f"portal-{component}"
-        if deployed.get(name) != f"{prefix}/{name}:{revision}":
-            raise ValueError(f"Rendered image mismatch for {name}")
+    try:
+        rendered = subprocess.check_output(
+            ["kubectl", "kustomize", str(checkout / OVERLAY)]
+        )
+        deployed = {
+            doc["metadata"]["name"]: doc["spec"]["template"]["spec"]["containers"][0][
+                "image"
+            ]
+            for doc in yaml.safe_load_all(rendered)
+            if doc["kind"] == "Deployment"
+        }
+        for component in components:
+            name = f"portal-{component}"
+            if deployed.get(name) != f"{prefix}/{name}:{revision}":
+                raise ValueError(f"Rendered image mismatch for {name}")
+    except BaseException:
+        path.write_text(before)
+        raise
     return True
 
 
-def publish(url, prefix, revision, components, auth):
-    if (
-        not components
-        or not set(components) <= COMPONENTS
-        or not re.fullmatch("[0-9a-f]{40}", revision)
-    ):
-        raise ValueError("Invalid components or revision")
-    if git("rev-parse", "HEAD") != revision:
-        raise ValueError("Source checkout does not match the published image")
-    for attempt in range(3):
-        with tempfile.TemporaryDirectory() as directory:
-            checkout = Path(directory)
-            git(
-                "clone",
-                "--quiet",
-                "--depth=1",
-                "--branch",
-                "main",
-                url,
-                directory,
-                cwd=checkout,
-                env=auth,
-            )
-            if not update(checkout, prefix, revision, components):
-                return
-            git("fetch", "--quiet", "origin", "refs/heads/main")
-            git("merge-base", "--is-ancestor", revision, "FETCH_HEAD")
-            # Ignore newer changes to unrelated components, never deploy stale code.
-            git(
-                "diff",
-                "--quiet",
-                revision,
-                "FETCH_HEAD",
-                "--",
-                *[f"portal/{c}" for c in components],
-            )
-            git(
-                "-c",
-                "user.name=Portal CI",
-                "-c",
-                "user.email=portal-ci@localhost",
-                "commit",
-                "-m",
-                f"chore(portal): deploy {', '.join(components)} {revision[:12]}",
-                "--",
-                str(MANIFEST),
-                cwd=checkout,
-            )
-            try:
-                git("push", "origin", "HEAD:refs/heads/main", cwd=checkout, env=auth)
-                return
-            except subprocess.CalledProcessError:
-                if attempt == 2 or git(
-                    "ls-remote", url, "refs/heads/main", cwd=checkout, env=auth
-                ).split()[0] == git("rev-parse", "HEAD^", cwd=checkout):
-                    raise
-
-
 if __name__ == "__main__":
-    url = os.environ["GITOPS_URL"]
-    parsed = urlsplit(url)
-    if (
-        parsed.scheme != "https"
-        or not parsed.hostname
-        or parsed.username
-        or parsed.password
-        or parsed.query
-        or parsed.fragment
-        or not parsed.path.endswith(".git")
-    ):
-        sys.exit("GITOPS_URL must be a credential-free HTTPS .git URL")
-    token = os.environ.pop("GITOPS_TOKEN")
-    if not token:
-        sys.exit("Missing GitOps write credential")
-    encoded = base64.b64encode(f"{os.environ['GITOPS_USER']}:{token}".encode()).decode()
-    auth = dict(
-        os.environ,
-        GIT_TERMINAL_PROMPT="0",
-        GIT_CONFIG_COUNT="2",
-        GIT_CONFIG_KEY_0="http.extraHeader",
-        GIT_CONFIG_VALUE_0="Authorization: Basic " + encoded,
-        GIT_CONFIG_KEY_1="http.followRedirects",
-        GIT_CONFIG_VALUE_1="false",
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("checkout", type=Path, help="Local GitOps review checkout")
+    parser.add_argument(
+        "revision", help="Full source commit SHA of the published images"
     )
-    publish(
-        url, os.environ["PORTAL_IMAGES"], sys.argv[1], json.loads(sys.argv[2]), auth
-    )
+    parser.add_argument("components", nargs="+", choices=sorted(COMPONENTS))
+    args = parser.parse_args()
+    prefix = yaml.safe_load(
+        (args.checkout / f"{CLUSTER_DIR}/config/delivery.yaml").read_text()
+    )["portalImages"]
+    if update(args.checkout, prefix, args.revision, args.components):
+        print("Review the local GitOps diff and submit it for approval.")
+    else:
+        print("Already up to date.")

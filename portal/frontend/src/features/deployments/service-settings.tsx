@@ -293,7 +293,7 @@ function Editor({
         <p>
           Remove {row.service} from {row.namespace}.
         </p>
-        {!plan.prune && <p>Ask an administrator to check onprem-services sync and pruning.</p>}
+        {!plan.prune && <p>Ask an administrator to check services sync and pruning.</p>}
         <Button variant="destructive" disabled={!plan.prune} onClick={() => setAction("delete")}>
           Delete service
         </Button>

@@ -10,6 +10,7 @@ from kubernetes.client.exceptions import ApiException
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
 from ..catalog import ProjectId, adapter
+from ..cluster_config import SERVICES_DIR
 from ..integrations import deployments, gitops, registry, service_runtime
 from ..integrations.kubernetes import _TIMEOUT, _core_api, _pages
 from ..integrations.workspaces import SERVICE_ACCESS
@@ -19,7 +20,7 @@ from . import releases
 from .dependencies import Context
 from .rollout import capacity, current_quota
 
-MANAGED = "clusters/onprem/services/managed"
+MANAGED = SERVICES_DIR
 Environment = Literal["dev", "prod"]
 
 
@@ -73,7 +74,7 @@ def check_cluster(settings, ns, app, spec):
                     raise
                 return None
 
-        parent = read("applications", "onprem-services") or {}
+        parent = read("applications", "services") or {}
         parent_spec = parent.get("spec", {})
         source = parent_spec.get("source", {})
         automatic = (parent_spec.get("syncPolicy") or {}).get("automated")
@@ -81,14 +82,14 @@ def check_cluster(settings, ns, app, spec):
             source.get("path") != MANAGED
             or source.get("targetRevision") != "main"
             or source.get("repoURL", "").removesuffix(".git") != settings.gitops_web_url
-            or parent_spec.get("project") != "onprem-project-policies"
+            or parent_spec.get("project") != "project-policies"
             or parent_spec.get("destination")
             != {"server": "https://kubernetes.default.svc", "namespace": "argocd"}
             or not isinstance(automatic, dict)
             or automatic.get("enabled") is False
             or parent.get("metadata", {}).get("deletionTimestamp")
         ):
-            raise HTTPException(409, "Ask an administrator to configure onprem-services.")
+            raise HTTPException(409, "Ask an administrator to configure services.")
         if read("applications", app):
             raise HTTPException(409, "Application already registered.")
         scope = read("appprojects", ns + "-apps")

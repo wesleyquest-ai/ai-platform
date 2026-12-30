@@ -38,14 +38,14 @@ The Compose preview starts with built-in defaults. To use settings from `backend
 
 GitHub and GitLab builds show the first seven characters of the frontend commit at the bottom of the expanded sidebar. Hover or focus the SHA to see the full commit. The backend may be deployed separately. Local builds omit the label unless you supply a full 40-character Git SHA via `VITE_COMMIT_SHA` (Docker build argument or Vite environment variable).
 
-## Publish development images
+## Publish Portal images
 
 Changes under `portal/frontend/` or `portal/backend/` on `main` run **Publish portal images** automatically. The workflow checks the changed components and publishes only their images. To rebuild a specific version manually, open **Actions → Publish portal images → Run workflow**, select the branch, and choose `all`, `frontend`, or `backend`. The default image prefix follows the GitHub repository. Set `PORTAL_IMAGES` to override it and align the GitOps `portalImages` value. The workflow publishes these `linux/amd64` images to GHCR using the full commit SHA as the tag:
 
 - `ghcr.io/<owner>/<repository>/portal-frontend:<commit-sha>`
 - `ghcr.io/<owner>/<repository>/portal-backend:<commit-sha>`
 
-Check that each selected component's publish job succeeded. With automatic promotion disabled, open a GitOps PR updating the corresponding image tags in `apps/portal/overlays/development/kustomization.yaml`. Argo CD syncs the development portal after merge once its Application is configured for automated sync. The workflow uses GitHub's built-in `GITHUB_TOKEN` to publish to GHCR. To deploy private images, configure a registry pull secret in the target namespace.
+CI ends after image publication. Follow the [Portal release guide](../docs/매뉴얼/포털-배포.md) to prepare the GitOps change in `apps/portal/overlays/main/kustomization.yaml`. Argo CD syncs the shared Portal after the reviewed change merges. Configure a registry pull secret in the portal namespace for private images.
 
 ## Run in development mode
 
@@ -94,7 +94,7 @@ PORTAL_OIDC_CLIENT_ID=portal
 PORTAL_OIDC_CLIENT_SECRET=<client-secret-from-keycloak>
 ```
 
-4. Run FastAPI and Vite as shown above. Open http://127.0.0.1:5173, select **Sign in**, and test the project accounts and administrator in separate browser sessions. Demo accounts have no project grants by default. For live membership management configure PostgreSQL, OIDC, Kubernetes and the live project catalog as described in the [backend guide](backend/README.md). Users sign in once, then an administrator assigns their roles in Projects → Members. When infrastructure metrics are enabled, its Infrastructure page shows cluster totals and total platform usage. The administrator also sees node and namespace details. Sign out from the account menu.
+4. Run FastAPI and Vite as shown above. Open http://127.0.0.1:5173, follow the automatic Keycloak redirect, and test the project accounts and administrator in separate browser sessions. Demo accounts have no project grants by default. For live membership management configure PostgreSQL, OIDC, Kubernetes and the live project catalog as described in the [backend guide](backend/README.md). Users sign in once, then an administrator assigns their roles in Projects → Members. When infrastructure metrics are enabled, its Infrastructure page shows cluster totals and total platform usage. The administrator also sees node and namespace details. Sign out from the account menu.
 
 If using Compose with an OIDC provider, the issuer URL must be reachable from both the browser and the backend container. Register the exact portal URL plus `/api/v1/auth/callback` as the valid redirect URI and the portal URL plus `/` as the valid post-logout redirect URI. Use HTTPS outside loopback. OIDC settings and session behavior are described in the [backend README](backend/README.md).
 
@@ -135,7 +135,7 @@ Platform admins use `/projects/new` to review a development project before commi
 
 ## Project capacity
 
-Sync the GitOps `apps/portal/overlays/development/pool.json` ConfigMap entry before deploying the new backend.
+Sync the GitOps `apps/portal/overlays/main/pool.json` ConfigMap entry before deploying the new backend.
 Administrators can use Infrastructure → Overview → Project allocation → Settings with the existing GitOps writer.
 The reserve starts at zero. The creation form caps requests at allocatable on Ready, uncordoned nodes minus the
 reserve and existing project request quotas. Node reservations are already reflected in Allocatable. Remaining on eligible nodes tracks scheduled

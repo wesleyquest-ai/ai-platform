@@ -299,7 +299,7 @@ def test_two_workers_recover_controls_without_replaying(monkeypatch):
     db = ctx.auth.memberships = Memberships(os.environ["TEST_DATABASE_URL"], str(uuid4()))
     dag = PROJECT + "-train"
     app = dict(
-        name="onprem-airflow-dev", sync="Synced", health="Healthy", operation="Succeeded", revision="b" * 40
+        name="airflow-dev", sync="Synced", health="Healthy", operation="Succeeded", revision="b" * 40
     )
     monkeypatch.setattr(monitor.deployments, "platform_sync", lambda *_: {"airflow-dev": [app]})
     monkeypatch.setattr(monitor, "binding", lambda *args: ({"dags": []}, None))

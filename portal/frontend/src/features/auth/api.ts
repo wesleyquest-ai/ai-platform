@@ -9,8 +9,10 @@ export type PortalUser = {
 }
 
 type Session =
-  | { status: "disabled" | "signed_out"; user: null }
+  | { status: "disabled" | "signed_out"; logged_out?: boolean; user: null }
   | { status: "authenticated"; user: PortalUser }
+
+export const attemptKey = "portal-login-attempt"
 
 export const sessionQuery = apiQuery<Session>("/auth/session")
 

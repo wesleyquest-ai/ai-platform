@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
+export PLATFORM_CLUSTER_ID=${PLATFORM_CLUSTER_ID-main}
+[[ $PLATFORM_CLUSTER_ID =~ ^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || { echo 'Invalid PLATFORM_CLUSTER_ID' >&2; exit 2; }
 mkdir -p "$HOME"
 export PYTHONDONTWRITEBYTECODE=1
 export ANSIBLE_HOST_KEY_CHECKING=True
@@ -98,18 +100,18 @@ case "$command" in
     fi
     if [[ $command == verify && ${1:-} == storage ]]; then
       [[ $# == 1 ]] || exit 2
-      exec python3 clusters/onprem/scripts/storage.py verify
+      exec python3 clusters/$PLATFORM_CLUSTER_ID/scripts/storage.py verify
     fi
     if [[ $command == storage ]]; then
       if [[ $# == 1 && $1 == --init ]]; then
-        output=clusters/onprem/nfs.yaml
+        output=clusters/$PLATFORM_CLUSTER_ID/config/nfs.yaml
         if [[ $mode == remote ]]; then output=/output/nfs.yaml; fi
-        exec python3 clusters/onprem/scripts/storage.py init --nodes "${names[0]}" \
+        exec python3 clusters/$PLATFORM_CLUSTER_ID/scripts/storage.py init --nodes "${names[0]}" \
           --inventory "$inv" --foundation "$foundation_dir" --output "$output"
       fi
       [[ $# == 1 && ( $1 == --check || $1 == --install || $1 == --configure-firewall ) ]] || exit 2
-      scripts=clusters/onprem/scripts
-      if [[ $1 == --check && ! -e clusters/onprem/nfs.yaml ]]; then
+      scripts=clusters/$PLATFORM_CLUSTER_ID/scripts
+      if [[ $1 == --check && ! -e clusters/$PLATFORM_CLUSTER_ID/config/nfs.yaml ]]; then
         exec python3 "$scripts/storage.py" local-check
       fi
       config=$(python3 "$scripts/storage.py" check --nodes "${names[@]}")
@@ -150,8 +152,8 @@ case "$command" in
       if [[ $# -gt 0 && $1 != --* ]]; then stage=$1; shift; fi
       case $stage in status|k3s|platform) ;; *) exit 2 ;; esac
       if [[ $# -gt 0 ]]; then [[ $# == 2 && $1 == --revision && $stage != k3s ]] || exit 2; fi
-      exec python3 clusters/onprem/scripts/verification/verify-platform.py --ca "${PLATFORM_CA_CERT:-$PLATFORM_CA/ca.crt}" --stage "$stage" "${flags[@]}" "$@"
+      exec python3 clusters/$PLATFORM_CLUSTER_ID/scripts/verification/verify-platform.py --ca "${PLATFORM_CA_CERT:-$PLATFORM_CA/ca.crt}" --stage "$stage" "${flags[@]}" "$@"
     fi
-    exec bash clusters/onprem/scripts/bootstrap.sh "${phase_args[@]}" "$command" "$@"
+    exec bash clusters/$PLATFORM_CLUSTER_ID/scripts/bootstrap.sh "${phase_args[@]}" "$command" "$@"
     ;;
 esac

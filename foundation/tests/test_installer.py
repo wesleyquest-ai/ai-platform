@@ -1,6 +1,7 @@
 """Exercise the installer CLI without Docker, SSH, or a cluster."""
 import os
 from pathlib import Path
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -19,10 +20,10 @@ class InstallerTests(unittest.TestCase):
                         SSH_AUTH_SOCK=str(self.root / "socket"), HOME=tmp.name)
         self.env.pop("PLATFORM_INGRESS_IP", None)
         self.env.pop("PLATFORM_CA_CERT", None)
-        self.domain = self.root / "clusters/onprem/domain.txt"
+        self.domain = self.root / "clusters/main/config/domain.txt"
         self.domain.parent.mkdir(parents=True)
-        (self.domain.parent / "installer-api").write_text("5")
-        scripts = self.domain.parent / "scripts"
+        (self.domain.parents[1] / "installer-api").write_text("10")
+        scripts = self.domain.parents[1] / "scripts"
         scripts.mkdir()
         (scripts / "verification").mkdir()
         for name in ("verification/verify-platform.py", "bootstrap.sh"):
@@ -42,10 +43,51 @@ class InstallerTests(unittest.TestCase):
     def cli(self, *args):
         return subprocess.check_output([installer / "cli.sh", *args], env=self.env, text=True)
 
+    def test_cluster_selection(self):
+        self.domain.parents[1].rename(self.domain.parents[1].with_name("research-2"))
+        self.env["PLATFORM_CLUSTER_ID"] = "research-2"
+        self.assertIn("Compatibility PASS", self.cli("version"))
+        self.assertIn("PLATFORM_CLUSTER_ID", self.cli("database"))
+        for invalid in ("", "../research-2", "BAD", "bad-"):
+            self.env["PLATFORM_CLUSTER_ID"] = invalid
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.cli("version")
+
+    def test_local_inventory_precedence(self):
+        cli = self.root / "installer/cli.sh"
+        cli.parent.mkdir()
+        shutil.copy2(installer / "cli.sh", cli)
+        env = self.env.copy()
+        for name in ("PLATFORM_INVENTORY", "PLATFORM_GITOPS", "PLATFORM_CLUSTER_ID"):
+            env.pop(name, None)
+
+        def version():
+            return subprocess.run([cli, "--local", "version"], env=env,
+                                  text=True, capture_output=True)
+
+        legacy = self.root / "inventories/development/hosts.local.yaml"
+        legacy.parent.mkdir(parents=True)
+        legacy.write_text(f"# installer-gitops: {self.root}\n")
+        self.assertIn("Using legacy inventory", version().stderr)
+        self.assertEqual(version().returncode, 0)
+        current = self.root / "inventories/main/hosts.local.yaml"
+        current.parent.mkdir()
+        current.write_text(f"# installer-gitops: {self.root}\n")
+        legacy.write_text("# installer-gitops: /missing\n")
+        self.assertEqual(version().returncode, 0)
+        env["PLATFORM_INVENTORY"] = str(legacy)
+        self.assertNotEqual(version().returncode, 0)
+
+    def test_single_portal(self):
+        self.assertNotIn("portal-dev", self.cli("help"))
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.cli("portal-dev")
+
     def test_checkout_modes(self):
         cli = installer.parents[1] / "platform-installer"
         remote = subprocess.check_output([cli, "--remote", "verify"], env=self.env, text=True)
         self.assertIn("kubeconfig,readonly", remote)
+        self.assertEqual(self.cli("database").splitlines()[-2:], ["/opt/platform/installer/run.sh", "database"])
         self.assertIn("kubeconfig,readonly", self.cli("verify"))
         self.stub("uv", 'while [[ $1 != bash ]]; do shift; done; exec "$@"')
         self.stub("ansible-inventory", """echo '{"_meta":{"hostvars":{"first":{"ansible_connection":"local"},
@@ -93,13 +135,13 @@ echo abc1234""")
     def test_version_and_mismatch(self):
         self.assertIn("Compatibility PASS", self.cli("version"))
         self.assertNotIn("ca.crt", self.cli("status"))
-        (self.domain.parent / "installer-api").write_text("99")
+        (self.domain.parents[1] / "installer-api").write_text("9")
         for cmd in ("version", "install", "bootstrap", "status"):
             with self.assertRaises(subprocess.CalledProcessError):
                 self.cli(cmd)
 
     def test_incomplete_checkout(self):
-        (self.domain.parent / "scripts/bootstrap.sh").unlink()
+        (self.domain.parents[1] / "scripts/bootstrap.sh").unlink()
         with self.assertRaises(subprocess.CalledProcessError):
             self.cli("version")
 
@@ -127,7 +169,7 @@ echo abc1234""")
         self.assertEqual(original, inv.read_text())
         del self.env["PLATFORM_GITOPS"]
         self.assertIn("Compatibility PASS", self.cli("--local", "version"))
-        scripts = self.domain.parent / "scripts"
+        scripts = self.domain.parents[1] / "scripts"
         (scripts / "verification/verify-platform.py").write_text("import os; print(os.environ['PLATFORM_SERVICE_IP'])")
         self.assertEqual(self.cli("--local", "verify", "dns").strip(), "192.0.2.1")
         self.env["PLATFORM_INGRESS_IP"] = "192.0.2.2"

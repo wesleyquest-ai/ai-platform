@@ -8,11 +8,12 @@ import time
 import httpx
 import yaml
 
+from ..cluster_config import PORTAL_MANIFEST
 from ..db import migrations
 from ..integrations import gitops
 from ..integrations.prometheus import query_vector
 
-OVERLAY = "apps/portal/overlays/development/kustomization.yaml"
+OVERLAY = PORTAL_MANIFEST
 COMPONENTS = ("portal-backend", "portal-frontend")
 logger = logging.getLogger(__name__)
 

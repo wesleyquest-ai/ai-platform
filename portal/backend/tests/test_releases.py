@@ -45,11 +45,11 @@ def test_shared_inputs_and_other_services():
             BASE + "service.yaml",
             "projects/base/policies/a.yaml",
             "apps/common/file",
-            "apps/portal/overlays/development/projects.json",
+            "apps/portal/overlays/main/projects.json",
         )
     }
     other = [
-        "apps/portal/overlays/development/kustomization.yaml",
+        "apps/portal/overlays/main/kustomization.yaml",
         "apps/project-lab/demo-api-2/base/deployment.yaml",
         "apps/project-other/demo-api/overlays/production/kustomization.yaml",
     ]
@@ -254,7 +254,7 @@ def test_manual_deploy_rollback_and_retry(monkeypatch):
                     BASE + "service.yaml",
                 )
             }
-            new_tree = old_tree | {"apps/portal/overlays/development/kustomization.yaml": ("100644", "new")}
+            new_tree = old_tree | {"apps/portal/overlays/main/kustomization.yaml": ("100644", "new")}
             git.tree_files = AsyncMock(side_effect=lambda rev: new_tree if rev == "d" * 40 else old_tree)
             git.read.return_value = (
                 "d" * 40,

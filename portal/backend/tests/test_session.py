@@ -100,3 +100,78 @@ def test_logout_during_renewal(signed):
     clock[0] += 300
     assert client.post(PATH + "activity", headers=HEADERS).status_code == 401
     assert run(login.sessions.get, key) is None
+
+
+@pytest.mark.parametrize(
+    ("target", "expected"),
+    [
+        (
+            "/projects/alpha/pipelines?tab=runs&x=%23#details",
+            "/projects/alpha/pipelines?tab=runs&x=%23#details",
+        ),
+        ("https://elsewhere.test", "/"),
+        ("//elsewhere.test", "/"),
+        ("/\\elsewhere.test", "/"),
+        ("/projects/../api/v1/auth/login", "/"),
+        ("/projects/%2e%2e/api", "/"),
+        ("/api/v1/auth/login", "/"),
+        ("/projects?x=\r\n", "/"),
+    ],
+)
+def test_oidc_return_and_original_deadline(signed, target, expected):
+    from fastapi.responses import RedirectResponse
+
+    client, login, clock = signed
+    client.cookies.clear()
+    login.client.authorize_redirect.return_value = RedirectResponse("https://login.example.test")
+    login.client.authorize_access_token.return_value["userinfo"]["auth_time"] = (
+        clock[0] - auth.SESSION_TTL + 60
+    )
+    start = client.get(PATH + "login", params={"returnTo": target}, follow_redirects=False)
+    assert start.is_redirect
+    assert login.client.authorize_redirect.call_args.kwargs["max_age"] == auth.SESSION_TTL
+    result = client.get(PATH + "callback", follow_redirects=False)
+    assert result.headers["location"] == expected
+    assert client.get(PATH + "session").json()["status"] == "authenticated"
+    clock[0] += 60
+    assert client.get(PATH + "session").json()["status"] == "signed_out"
+
+
+def test_manual_logout_blocks_automatic_login_and_handles_outage(signed):
+    client, login, _ = signed
+    client.post(PATH + "logout", headers=HEADERS)
+    assert client.get(PATH + "session").json()["logged_out"]
+    assert client.get(PATH + "login?auto=1", follow_redirects=False).headers["location"] == "/"
+    login.client.authorize_redirect.assert_not_awaited()
+    login.client.load_server_metadata.side_effect = httpx.ReadTimeout("unavailable")
+    result = client.get(PATH + "login?returnTo=/projects", follow_redirects=False)
+    assert result.headers["location"] == "/?auth=unavailable&returnTo=%2Fprojects"
+
+
+@pytest.mark.parametrize("auth_time", [None, "10000", 20000, -40000])
+def test_reject_invalid_authentication_time(signed, auth_time):
+    client, login, _ = signed
+    client.cookies.clear()
+    client.cookies.set(login.login_cookie, run(login.logins.add, {"return_to": "/projects"}))
+    login.client.authorize_access_token.return_value["userinfo"]["auth_time"] = auth_time
+    result = client.get(PATH + "callback", follow_redirects=False)
+    assert result.headers["location"] == "/?auth=failed&returnTo=%2Fprojects"
+    assert client.get(PATH + "session").json()["status"] == "signed_out"
+
+
+def test_real_authorization_request_keeps_return_path_on_server(monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+
+    client = TestClient(configured_app(), base_url=ORIGIN)
+    login = client.app.state.authentication
+    metadata = {"issuer": login.issuer, "authorization_endpoint": login.issuer + "/authorize"}
+    monkeypatch.setattr(login.client, "load_server_metadata", AsyncMock(return_value=metadata))
+    result = client.get(PATH + "login?returnTo=/projects", follow_redirects=False)
+    query = parse_qs(urlsplit(result.headers["location"]).query)
+    assert query["max_age"] == ["43200"]
+    assert query["redirect_uri"] == [ORIGIN + PATH + "callback"]
+    assert query["code_challenge_method"] == ["S256"]
+    assert "returnTo" not in query and "prompt" not in query
+    pending = run(login.logins.get, client.cookies[login.login_cookie])
+    assert pending["return_to"] == "/projects"
+    assert "_state_portal_" + query["state"][0] in pending

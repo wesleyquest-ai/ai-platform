@@ -12,7 +12,7 @@ from pathlib import Path
 from verify import APP, AUTH, CLIENT, PYTHON, TRAEFIK, USERS, config
 
 ROOT = Path(__file__).resolve().parents[2] / "gitops"
-sys.path.insert(0, str(ROOT / "clusters/onprem/scripts"))
+sys.path.insert(0, str(ROOT / "clusters/main/scripts"))
 sys.path.insert(0, str(ROOT / "projects"))
 from common.cluster_access import KUBECTL, prepare
 from common.nfs import CLUSTER, project_ids
@@ -79,8 +79,8 @@ def resource(kind, name, spec, version="v1"):
 
 def load_profile(cluster):
     profile = project_profile(
-        (cluster / "storage.yaml").read_text(),
-        (cluster / "nfs.yaml").read_text(),
+        (cluster / "config/storage.yaml").read_text(),
+        (cluster / "config/nfs.yaml").read_text(),
         project_ids(cluster),
     )
     if not profile:

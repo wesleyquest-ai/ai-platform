@@ -380,7 +380,7 @@ def test_storage_sources():
         sharedGi=8,
     )
     assert cfg.project_profile(selected, yaml.safe_dump(settings), []) == dict(
-        server="192.0.2.2", shared="/srv/team/onprem/shared", projectGi=5, sharedGi=8, cleanup="managed"
+        server="192.0.2.2", shared="/srv/team/main/shared", projectGi=5, sharedGi=8, cleanup="managed"
     )
     for change in (dict(password="invalid"), dict(rootPath="/srv/../etc"), dict(projects=[])):
         with pytest.raises(ValueError):

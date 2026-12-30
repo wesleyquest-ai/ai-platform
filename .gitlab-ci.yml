@@ -1,4 +1,4 @@
-stages: [test, publish, deploy]
+stages: [test, publish]
 
 variables:
   PORTAL_BUILDER_IMAGE: $PORTAL_BUILDKIT_IMAGE
@@ -71,24 +71,6 @@ publish-backend:
   rules:
     - if: '$CI_COMMIT_BRANCH == "main"'
       changes: ['portal/backend/**/*', '.gitlab-ci.yml', 'scripts/ci/**/*']
-
-deploy-portal:
-  stage: deploy
-  image: $GITOPS_TOOLS_IMAGE
-  resource_group: portal-development
-  variables:
-    GIT_DEPTH: "0"
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "main" && $PORTAL_AUTO_DEPLOY == "true"'
-      changes: ['portal/frontend/**/*', 'portal/backend/**/*', '.gitlab-ci.yml', 'scripts/ci/**/*']
-  script:
-    - |
-      if [ -n "${CI_SERVER_TLS_CA_FILE:-}" ]; then
-        export GIT_SSL_CAINFO="$CI_SERVER_TLS_CA_FILE"
-      fi
-      components=$(python3 -c 'import glob,json; print(json.dumps(sorted(p[10:] for p in glob.glob("published-*"))))')
-      export GITOPS_USER=gitlab-ci-token GITOPS_TOKEN="$CI_JOB_TOKEN" PORTAL_IMAGES="$CI_REGISTRY_IMAGE"
-      python3 scripts/ci/update-portal.py "$CI_COMMIT_SHA" "$components"
 
 foundation:
   stage: test

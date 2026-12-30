@@ -31,7 +31,7 @@ Traefik의 [ForwardAuth](https://doc.traefik.io/traefik/reference/routing-config
 ## K3s와 관리형 NFS 실환경 검사
 
 루트와 GitOps 저장소가 함께 있는 설치 서버에서 실행한다.
-프로젝트 렌더러와 동일하게 `gitops/clusters/onprem/storage.yaml`과 `gitops/clusters/onprem/nfs.yaml`을 읽고 실제 StorageClass 두 개와 대조한다.
+프로젝트 렌더러와 동일하게 `gitops/clusters/main/config/storage.yaml`과 `gitops/clusters/main/config/nfs.yaml`을 읽고 실제 StorageClass 두 개와 대조한다.
 기본 대상은 로컬 `sudo -n k3s kubectl`이다. `PLATFORM_KUBECONFIG`가 설정되어 있으면 해당 파일의 현재 컨텍스트를 사용한다.
 먼저 대상 노드와 StorageClass를 조회한다. 외부 NAS와 Retain 프로젝트 볼륨에서는 실행하지 않는다.
 

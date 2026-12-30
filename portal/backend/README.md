@@ -157,7 +157,7 @@ Set all four OIDC variables from [the environment template](.env.example) to req
 | `/platform-admin` | All configured projects and detailed Infrastructure metrics |
 | Any signed-in user | Cluster totals and combined shared platform service usage |
 
-The UI and API share an origin. The browser receives an opaque HttpOnly cookie, marked Secure on HTTPS. Sessions expire after two hours without recorded input or twelve hours after sign-in. Configure Keycloak to issue refresh tokens and renewed ID tokens, with SSO and client limits that cover the [session policy](../../docs/architecture/포털-사용자-권한.md#로그인-유지와-만료). Activity refreshes the verified administrator claim after four minutes. Session records contain sensitive refresh tokens. Restrict Redis access to the backend and keep persistence disabled. Sign-out revokes the portal session and uses the provider's end-session endpoint when it is advertised.
+The UI and API share an origin. The browser receives an opaque HttpOnly cookie, marked Secure on HTTPS. Sessions expire after two hours without recorded input or twelve hours after the last active Keycloak authentication. The portal requests `max_age=43200` and verifies the signed ID token’s `auth_time`. An SSO redirect does not restart the twelve-hour window. Configure Keycloak to issue refresh tokens and renewed ID tokens, with SSO and client limits that cover the [session policy](../../docs/architecture/포털-사용자-권한.md#로그인-유지와-만료). Activity refreshes the verified administrator claim after four minutes. Session records contain sensitive refresh tokens. Restrict Redis access to the backend and keep persistence disabled. Sign-out revokes the portal session and uses the provider's end-session endpoint when it is advertised.
 
 For loopback development, FastAPI can store sessions in memory. Restarting that process ends those sessions. For a multi-replica deployment, set `PORTAL_SESSION_REDIS_URL` on each replica to the same private Redis 6.2 or newer service using a backend secret. Redis stores both the short-lived login transaction and the portal session, so a callback can reach any replica. FastAPI requires this setting for a non-loopback origin and returns HTTP 503 if the session store is unavailable. Use HTTPS for the portal and issuer outside loopback. If using a private CA, configure trust in the backend and browser.
 
@@ -183,7 +183,7 @@ Archival excludes the project from the active catalog. Historical membership rec
 Creating a project or changing its development quota requires live Kubernetes node access.
 The API subtracts the platform reserve from allocatable CPU and memory on Ready,
 uncordoned nodes. Grant only `list` on core `nodes` to the backend using
-`clusters/onprem/portal-node-reader.yaml`. Prometheus outages leave usage unknown
+`clusters/main/rbac/portal-node-reader.yaml`. Prometheus outages leave usage unknown
 and set `metrics_available=false` in the detailed response. An unavailable Kubernetes
 inventory blocks budget changes. Headroom and actual usage still require Prometheus.
 The cluster totals still include all nodes. This estimate ignores workload-specific
@@ -206,8 +206,8 @@ Administrators can read the GitOps container defaults at `GET /api/v1/admin/proj
 
 ## Shared project renderer
 
-Edit `app/project_renderer.py` here. The standalone GitOps CLI uses a synchronized
-copy so it can run without the portal checkout or network. From `portal/backend`,
+Edit `cluster_config.py`, `project_renderer.py`, `service_renderer.py` and `storage_config.py` in `app/`. The standalone GitOps CLI uses synchronized
+copies so it can run without the portal checkout or network. From `portal/backend`,
 adjust the GitOps path if the repositories are in separate directories.
 
 ```bash

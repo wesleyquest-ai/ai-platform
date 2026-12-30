@@ -7,7 +7,7 @@ revision=${2:?Supply the full GitLab GitOps SHA}
 [[ $group =~ ^[a-zA-Z0-9_./-]+$ && $revision =~ ^[a-f0-9]{40}$ ]] || exit 2
 kube() { sudo k3s kubectl --request-timeout=15s "$@"; }
 baseline() {
-  kube -n argocd get applications.argoproj.io onprem-portal-dev \
+  kube -n argocd get applications.argoproj.io portal \
     -o 'jsonpath={.status.sync.status}{" "}{.status.health.status}{" "}{.status.sync.revision}'
 }
 before=$(baseline)
@@ -39,6 +39,6 @@ sudo docker compose exec -T -e "TEST_GROUP=$group" -e "TEST_REV=$revision" gitla
 bash test-trust.sh remove
 bash test-dns.sh remove
 after=$(baseline)
-echo "onprem-portal-dev: $after"
+echo "portal: $after"
 [[ $after == "$before" ]] || { echo 'Baseline changed. Check the existing portal.'; exit 1; }
 echo 'Test cleanup complete'

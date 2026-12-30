@@ -4,6 +4,7 @@ from fastapi import HTTPException
 from kubernetes import client
 from kubernetes.client.exceptions import ApiException
 
+from ..cluster_config import POLICIES_DIR
 from ..project_renderer import BLOCKED, development_namespace
 from .kubernetes import _TIMEOUT, _core_api, _pages
 from .workspaces import valid_home
@@ -68,8 +69,8 @@ def guarded(api, ns, key, *, released=False):
 def require_automation(api):
     argo = client.CustomObjectsApi(api.api_client)
     for parent, path in (
-        ("onprem-projects", "projects"),
-        ("onprem-project-policies", "clusters/onprem/project-policies"),
+        ("projects", "projects"),
+        ("project-policies", POLICIES_DIR),
     ):
         spec = argo.get_namespaced_custom_object(
             "argoproj.io", "v1alpha1", "argocd", "applications", parent, _request_timeout=_TIMEOUT
