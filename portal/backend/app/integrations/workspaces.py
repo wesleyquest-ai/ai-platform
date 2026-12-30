@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from urllib3.exceptions import HTTPError
 
 from ..project_renderer import development_namespace
-from .kubernetes import _TIMEOUT, _pages, _pod
+from .kubernetes import _TIMEOUT, _pages, _pod, node_assets
 
 APP = "app.kubernetes.io/name"
 INSTANCE = "app.kubernetes.io/instance"
@@ -259,6 +259,7 @@ def owned(resource, home):
 
 def placements(core, namespace, selector):
     result = {}
+    assets = None
     for pod in core.list_namespaced_pod(
         namespace, label_selector=selector, _request_timeout=_TIMEOUT
     ).items:
@@ -269,6 +270,11 @@ def placements(core, namespace, selector):
         if status.phase in ("Succeeded", "Failed"):
             continue
         row = status.model_dump(include={"name", "node_name", "phase", "reason"})
+        if status.node_name:
+            if assets is None:
+                assets = node_assets(core)
+            if asset := assets.get(status.node_name):
+                row["node_asset_id"] = asset
         if status.phase == "Running" and (started := getattr(pod.status, "start_time", None)):
             row["started_at"] = started.isoformat()
         if status.phase == "Pending" and (created := getattr(pod.metadata, "creation_timestamp", None)):

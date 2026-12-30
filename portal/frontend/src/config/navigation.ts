@@ -1,6 +1,5 @@
 import {
   Workflow,
-  LayoutGrid,
   Users,
   ScrollText,
   Activity,
@@ -29,7 +28,6 @@ export const navigation: NavigationItem[] = [
   { label: "Pipelines", href: "/pipelines", icon: Workflow },
   { label: "Deployments", href: "/deployments", icon: Rocket },
   { label: "Activity", href: "/activity", icon: Activity },
-  { label: "Applications", href: "/applications", icon: LayoutGrid },
   { label: "Infrastructure", href: "/infrastructure", icon: Server, adminOnly: true, group: "Platform" },
   { label: "Registries", href: "/registries", icon: Container, adminOnly: true },
   { label: "Users", href: "/directory", icon: Users, adminOnly: true, group: "Administration" },
@@ -44,7 +42,7 @@ export function hasWorkspaceRole(user?: PortalUser | null, project?: string) {
 export function visibleNavigation(user?: PortalUser | null) {
   return navigation.filter(
     (item) =>
-      (!["/activity", "/pipelines", "/applications"].includes(item.href) || !!user) &&
+      (!["/activity", "/pipelines"].includes(item.href) || !!user) &&
       (!item.adminOnly || user?.admin) &&
       (item.href !== "/workspaces" || hasWorkspaceRole(user)),
   )

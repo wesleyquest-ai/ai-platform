@@ -155,3 +155,17 @@ test("project quotas show budget overruns without editing the reserve", async ({
   await page.getByRole("link", { name: "By environment" }).click()
   await expect(page.getByRole("table", { name: "Project quota budgets" })).toBeVisible()
 })
+
+test("node asset is the display name and Kubernetes name remains the stable key", async ({page}) => {
+  const {node} = await setup(page)
+  Object.assign(node, {asset_id:"sample-node-01",hostname:"host-a",cluster:"sample"})
+  await page.goto("/infrastructure/nodes")
+  const row = page.getByRole("button",{name:/sample-node-01/})
+  await expect(row).toBeVisible()
+  await page.getByLabel("Search nodes").fill("worker")
+  await row.click()
+  await expect(page).toHaveURL(/node=worker/)
+  for (const text of ["worker","host-a","sample","sample-node-01"]) {
+    await expect(page.getByText(text,{exact:true})).toBeVisible()
+  }
+})

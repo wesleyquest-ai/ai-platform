@@ -77,6 +77,7 @@ async def test_live_project_detail_uses_its_namespace(monkeypatch, namespace):
                     "is_ready": False,
                     "reason": "Unschedulable",
                     "node_name": None,
+                    "node_asset_id": None,
                 }
             ],
             "quotas": [
@@ -176,6 +177,14 @@ async def test_project_list_and_detail_share_pod_status(monkeypatch, phase, read
             phase=phase, conditions=[client.V1PodCondition(type="Ready", status=ready)]
         ),
     )
+    api.list_node.return_value = client.V1NodeList(
+        metadata=client.V1ListMeta(),
+        items=[
+            client.V1Node(
+                metadata=client.V1ObjectMeta(name="node-b", labels={kubernetes.ASSET_ID: "asset-b"})
+            )
+        ],
+    )
     api.list_namespaced_pod.return_value = client.V1PodList(metadata=client.V1ListMeta(), items=[pod])
     api.list_namespaced_resource_quota.return_value = client.V1ResourceQuotaList(
         metadata=client.V1ListMeta(), items=[]
@@ -188,6 +197,7 @@ async def test_project_list_and_detail_share_pod_status(monkeypatch, phase, read
     assert len(listing["items"]) == 1
     assert listing["items"][0]["pod_count"] == 1
     assert detail["pods"][0]["node_name"] == "node-b"
+    assert detail["pods"][0]["node_asset_id"] == "asset-b"
     assert listing["items"][0]["status"] == detail["status"] == expected
 
 
@@ -261,7 +271,12 @@ async def test_nodes_are_paginated_and_capacity_survives_prometheus_failure(monk
             metadata=client.V1ListMeta(_continue=token),
             items=[
                 client.V1Node(
-                    metadata=client.V1ObjectMeta(name=name),
+                    metadata=client.V1ObjectMeta(
+                        name=name,
+                        labels={kubernetes.ASSET_ID: "asset-one", "kubernetes.io/hostname": "host-one"}
+                        if name == "one"
+                        else {},
+                    ),
                     spec=client.V1NodeSpec(unschedulable=cordoned),
                     status=client.V1NodeStatus(
                         conditions=[client.V1NodeCondition(type="Ready", status=ready)],
@@ -287,6 +302,10 @@ async def test_nodes_are_paginated_and_capacity_survives_prometheus_failure(monk
         assert data["allocatable"] == {"cpu_cores": 7.5, "memory_bytes": 14 * 2**30}
         assert data["capacity"]["cpu_cores"] == 8
         assert [(n["ready"], n["cordoned"]) for n in data["nodes"]] == [(True, False), (False, True)]
+        assert [(n["name"], n["asset_id"], n["hostname"]) for n in data["nodes"]] == [
+            ("one", "asset-one", "host-one"),
+            ("two", None, None),
+        ]
         assert api.list_node.call_args.kwargs["_continue"] == "next"
         assert "namespace" not in api.list_node.call_args.kwargs
         api.list_node.side_effect = ApiException(status=403)

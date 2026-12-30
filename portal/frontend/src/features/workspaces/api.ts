@@ -10,6 +10,7 @@ export type Workspace = {
         delayed?: boolean
         started_at?: string
         name?: string
+        node_asset_id?: string | null
         node_name: string | null
         phase: string
         reason: string | null

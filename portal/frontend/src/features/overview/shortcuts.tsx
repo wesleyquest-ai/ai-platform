@@ -3,7 +3,7 @@ import type { PipelineItem } from "../pipelines/pipeline-api"
 import { usePins } from "@/hooks/use-preference"
 import { useQuery } from "@tanstack/react-query"
 import { sessionQuery } from "../auth/api"
-import { catalogQuery } from "../applications/api"
+import { catalogQuery, launchLinks } from "../applications/api"
 import { ServiceIcon } from "../applications/service-icon"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { Link } from "react-router"
@@ -36,7 +36,12 @@ export function Shortcuts({
     enabled: !!user && pins.size > 0,
     staleTime: 30000,
   })
-  const favorites = apps.data?.items.filter((app) => pins.has(app.id)) ?? []
+  const favorites = (apps.data?.items ?? []).flatMap((app) => {
+    if (!pins.has(app.id)) return []
+    const links = user?.admin ? launchLinks(app) : []
+    if (links.length) return links.map(({ label, url }) => ({ id: app.id, name: label, href: url }))
+    return app.path ? [{ id: app.id, name: app.name, href: app.path }] : []
+  })
   const rows = !data ? [] : projects.items.filter((p) => data[p.id]?.favorite).sort(projectOrder(data))
 
   const total = rows.length + favorites.length + services.length
@@ -51,8 +56,10 @@ export function Shortcuts({
           {favorites.slice(0, max).map((app) => (
             <Link
               className="focus-ring flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm hover:bg-muted"
-              key={app.id}
-              to={app.path ?? "/applications#" + app.id}
+              key={app.id + app.href}
+              to={app.href}
+              target={app.href.startsWith("https://") ? "_blank" : undefined}
+              rel="noopener noreferrer"
             >
               <ServiceIcon id={app.id} />
               {app.name}

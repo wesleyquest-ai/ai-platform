@@ -113,7 +113,7 @@ function ClusterMetrics({ data }: { data: InfrastructureSnapshot }) {
             to="/infrastructure/nodes"
           >
             <TriangleAlert aria-hidden className="size-4 shrink-0" />
-            Node readiness or resource pressure needs attention · {unhealthy.map((n) => n.name).join(", ")}
+            Node readiness or resource pressure needs attention · {unhealthy.map((n) => n.asset_id || n.name).join(", ")}
           </Link>
         )}
         {!!data.pending_pods && (

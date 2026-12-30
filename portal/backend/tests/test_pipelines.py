@@ -394,3 +394,21 @@ def test_reject_wrong_airflow_origin_before_sending_credentials(portal, env, url
     target.write_text(json.dumps(config))
     assert client.get(BASE if env == "dev" else BASE + "-prod").status_code == 503
     assert not calls
+
+
+def test_airflow_launches_without_projects_are_admin_only():
+    from app.services.applications import catalog
+
+    urls = {
+        "airflow-dev": "https://airflow.dev.example.test",
+        "airflow-prod": "https://airflow.example.test",
+    }
+    settings = SimpleNamespace(
+        service_urls=urls, argocd_url=None, grafana_namespace_dashboard=None, kubernetes_mode="in-cluster"
+    )
+    ctx = SimpleNamespace(settings=settings, definitions=lambda: {})
+    assert catalog(ctx, SimpleNamespace(admin=False))["items"] == []
+    for manage in (True, False):
+        (app,) = catalog(ctx, SimpleNamespace(admin=True), manage=manage)["items"]
+        assert app["launch_urls"] == {"dev": urls["airflow-dev"], "prod": urls["airflow-prod"]}
+        assert app["status"] == "Configured" and not app["connections"]

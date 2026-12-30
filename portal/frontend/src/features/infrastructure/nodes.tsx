@@ -24,15 +24,15 @@ export function Nodes({ nodes }: { nodes: InfrastructureNode[] }) {
   const [sort,setSort] = useUrlFilter("sort","attention")
   const [,reset] = useSearchParams()
   const issue = (n:InfrastructureNode)=>Number(!n.ready || n.memory_pressure || n.disk_pressure || n.cordoned)
-  const visible = nodes.filter(n=>n.name.toLowerCase().includes(search.trim().toLowerCase())).sort((a,b)=>{
+  const visible = nodes.filter(n=>[n.name,n.asset_id,n.hostname].some(value => value?.toLowerCase().includes(search.trim().toLowerCase()))).sort((a,b)=>{
     if(sort==="used-cpu" || sort==="used-memory"){
       const key=sort==="used-cpu"?"cpu_cores":"memory_bytes"
-      return compareValues(a.usage?.[key],b.usage?.[key],true)||a.name.localeCompare(b.name)
+      return compareValues(a.usage?.[key],b.usage?.[key],true)||(a.asset_id || a.name).localeCompare(b.asset_id || b.name)
     }
     if(sort==="cpu_cores" || sort==="memory_bytes") {
-      return (nodeRemaining(b, sort) ?? -1) - (nodeRemaining(a, sort) ?? -1) || a.name.localeCompare(b.name)
+      return (nodeRemaining(b, sort) ?? -1) - (nodeRemaining(a, sort) ?? -1) || (a.asset_id || a.name).localeCompare(b.asset_id || b.name)
     }
-    return (sort==="attention" ? issue(b)-issue(a) : 0) || a.name.localeCompare(b.name)
+    return (sort==="attention" ? issue(b)-issue(a) : 0) || (a.asset_id || a.name).localeCompare(b.asset_id || b.name)
   })
   const current=nodes.find(node=>node.name===selected)
   if(selected)return <ResourcePage name="Node" back="Nodes" close={close}>
@@ -65,7 +65,7 @@ export function Nodes({ nodes }: { nodes: InfrastructureNode[] }) {
 function NodeLabel({node}:{node:InfrastructureNode}) {
   return (
         <span className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-semibold [overflow-wrap:anywhere]">{node.name}</span>
+          <span className="text-sm font-semibold [overflow-wrap:anywhere]">{node.asset_id || node.name}</span>
           <StatusBadge status={node.ready === null ? "Unknown" : node.ready ? "Ready" : "Not Ready"} />
           {node.memory_pressure && <span className="rounded-sm bg-destructive-subtle px-2 py-1 text-xs font-medium text-destructive">Memory pressure</span>}
           {node.disk_pressure && <span className="rounded-sm bg-destructive-subtle px-2 py-1 text-xs font-medium text-destructive">Disk pressure</span>}
@@ -85,7 +85,14 @@ function NodeMeters({node}:{node:InfrastructureNode}) {
 
 function NodeDetail({node}:{node:InfrastructureNode}) {
   return <>
-    <div className="border-b pb-4"><NodeLabel node={node}/></div>
+    <div className="space-y-3 border-b pb-4">
+      <NodeLabel node={node}/>
+      <dl className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
+        {[[ "Kubernetes name", node.name ], [ "Hostname", node.hostname ], [ "Cluster", node.cluster ]].map(([label,value]) =>
+          value && <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="break-all">{value}</dd></div>
+        )}
+      </dl>
+    </div>
       <div className="space-y-4 py-4">
         <div className="grid gap-3 @3xl:grid-cols-2">
           {metrics.map(metric => {
@@ -98,7 +105,7 @@ function NodeDetail({node}:{node:InfrastructureNode}) {
               ["Capacity", capacity], ["Reserved", reserved], ["Allocatable", allocatable],
               ["Requests", node.requests?.[key]], ["Usage", node.usage?.[key]], ["Remaining", nodeRemaining(node,key)],
             ] as const
-            return <section key={key} aria-label={node.name + " " + title}
+            return <section key={key} aria-label={(node.asset_id || node.name) + " " + title}
               className="min-w-0 space-y-4 rounded-lg border bg-card p-4">
               <h3 className="flex items-center gap-2 font-semibold"><metric.icon className="size-4" />{title}</h3>
               <dl className="grid grid-cols-2 gap-y-4 text-sm @md:grid-cols-3">

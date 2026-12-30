@@ -7,7 +7,6 @@ import { useQuery } from "@tanstack/react-query"
 import { sessionQuery } from "@/features/auth/api"
 
 const Deployments = lazy(async () => ({ default: (await import("@/features/deployments/deployments")).Deployments }))
-const Applications=lazy(()=>import("@/features/applications/applications"))
 const PipelineDirectory=lazy(()=>import("@/features/pipelines/pipeline-directory"))
 const Activity = lazy(async () => ({ default: (await import("@/features/activity/activity")).Activity }))
 const Registries = lazy(async () => ({ default: (await import("@/features/registries/registries")).Registries }))
@@ -21,6 +20,12 @@ const Workspaces = lazy(async () => ({ default: (await import("@/features/worksp
 const Directory = lazy(async () => ({ default: (await import("@/features/management/directory")).Directory }))
 
 const Audit = lazy(async () => ({ default: (await import("@/features/management/audit")).Audit }))
+
+function LegacyApplications() {
+  const session = useQuery(sessionQuery)
+  if (session.isPending) return null
+  return session.data?.user?.admin ? <LegacyIntegrations /> : <Navigate replace to="/pipelines" />
+}
 
 function LegacyIntegrations() {
   const {search, hash} = useLocation()
@@ -41,7 +46,7 @@ export const router = createBrowserRouter([{
   children: [
     { index: true, element: <Overview /> },
     { path: "deployments", element: <Deployments /> },
-    {path:"applications",element:<Applications/>},
+    {path:"applications",element:<LegacyApplications/>},
     {path:"integrations",element:<PlatformPage><LegacyIntegrations/></PlatformPage>},
     {path:"pipelines",element:<PipelineDirectory/>},
     { path: "activity", element: <Activity /> },

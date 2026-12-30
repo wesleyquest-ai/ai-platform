@@ -17,14 +17,14 @@ export function NodeCapacity({ nodes }: { nodes: InfrastructureNode[] }) {
         const values = ready.map(node => nodeRemaining(node, metric.key))
         if (values.includes(null)) return null
         const best = values.reduce<number>((index, value, i) => (value ?? 0) > (values[index] ?? 0) ? i : index, 0)
-        return <span key={metric.key}>Most {metric.title} left · <strong>{remaining(ready[best],metric)}</strong> on {ready[best].name}</span>
+        return <span key={metric.key}>Most {metric.title} left · <strong>{remaining(ready[best],metric)}</strong> on {ready[best].asset_id || ready[best].name}</span>
       })}
     </div>}
     <div className="max-h-64 overflow-auto">
       <table className="w-full text-left text-xs tabular-nums">
         <thead><tr><th>Node</th><th>State</th><th>CPU left</th><th>Memory left</th></tr></thead>
         <tbody>{nodes.map(node => <tr key={node.name} className="border-t">
-          <td className="py-2 pr-3">{node.name}</td>
+          <td className="py-2 pr-3">{node.asset_id || node.name}</td>
           <td>{node.cordoned ? "Cordoned" : node.ready === false ? "Not ready" :
             node.ready && node.cordoned === false ? "Ready" : "Unknown"}</td>
           {metrics.map(metric => <td key={metric.key}>{remaining(node, metric)}</td>)}

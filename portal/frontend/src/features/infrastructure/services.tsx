@@ -115,8 +115,8 @@ export function Services({ data }: { data: InfrastructureSnapshot }) {
                 Namespace details
               </Link>
               {service.row.service === "airflow" && (
-                <Link className="text-primary hover:underline" to="/applications#airflow">
-                  Open application
+                <Link className="text-primary hover:underline" to={"/infrastructure/connections?env=" + service.env + "#airflow"}>
+                  View connections
                 </Link>
               )}
             </PageToolbar>

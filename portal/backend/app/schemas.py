@@ -127,6 +127,7 @@ class ProjectDetail(DemoResponse):
 
 class Pod(BaseModel):
     node_name: str | None = None
+    node_asset_id: str | None = None
     restarts: int = 0
     created_at: datetime | None = None
     name: str
@@ -192,6 +193,9 @@ class WorkloadAllocation(BaseModel):
 
 
 class InfrastructureNode(WorkloadAllocation):
+    asset_id: str | None = None
+    hostname: str | None = None
+    cluster: str | None = None
     allocatable_pods: int | None = None
     architecture: str | None = Field(default=None, exclude=True)
     blocked: bool = Field(default=False, exclude=True)

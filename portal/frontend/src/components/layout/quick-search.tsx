@@ -10,7 +10,7 @@ import type { PortalUser } from "@/features/auth/api"
 import { projectOrder, usePreferences } from "@/features/projects/preferences"
 import { projectsQuery } from "@/features/projects/api"
 import { mineQuery } from "@/features/workspaces/api"
-import {catalogQuery} from "@/features/applications/api"
+import {catalogQuery, launchLinks} from "@/features/applications/api"
 import {pipelineDirectory,pipelineLink} from "@/features/pipelines/pipeline-api"
 import { deploymentSummaryQuery } from "@/features/deployments/api"
 import { useDashboardQuery } from "@/lib/dashboard-query"
@@ -32,7 +32,7 @@ function Results({ user }: { user: PortalUser | null }) {
   const releases = useDashboardQuery({ ...deploymentSummaryQuery, ...options, enabled: live })
   const prefs = usePreferences(projects.data?.demo === false).data
   const groups: Record<string, Destination[]> = {
-    "Favorites & recent": [], "Quick actions": [], Pages: [], Projects: [], Workspaces: [],Pipelines:[], Applications:[], Services: [],
+    "Favorites & recent": [], "Quick actions": [], Pages: [], Projects: [], Workspaces: [],Pipelines:[], Tools:[], Services: [],
   }
   groups.Pages = visibleNavigation(user).map(({label,href})=>({label,href,context:"Page"}))
   if (projects.data?.demo === false && user?.admin) {
@@ -65,7 +65,13 @@ function Results({ user }: { user: PortalUser | null }) {
         href:"/workspaces?" + new URLSearchParams({project:id,workspace:w.id})})
     }
   }
-  if(live)for(const app of apps.data?.items??[])groups.Applications.push({label:app.name,favorite:appPins.has(app.id),context:app.category,href:"/applications?"+new URLSearchParams({q:app.name})})
+  if (live && user) for (const app of apps.data?.items ?? []) {
+    const favorite = appPins.has(app.id)
+    if (app.path) groups.Tools.push({label:app.name, favorite, context:"Pipelines", href:app.path})
+    if (user.admin) for (const {label,url} of launchLinks(app)) {
+      groups.Tools.push({label, favorite, context:"External tool ↗", href:url})
+    }
+  }
   if(live)for(const item of pipelines.data?.items??[])groups.Pipelines.push({label:item.dag,favorite:pipelinePins.has(item.project+"/"+item.dag),context:"Pipeline · "+item.project+" · "+(item.environment??"dev").toUpperCase(),href:pipelineLink(item)})
   if (live) for (const row of releases.data ?? []) {
     groups.Services.push({label:row.service, favorite:servicePins.has(row.project+"/"+row.service), context:row.project + " · " + row.environment.toUpperCase(),
@@ -92,8 +98,8 @@ function Results({ user }: { user: PortalUser | null }) {
     <div className="min-h-0 overflow-y-auto p-2">
       {matches.map(({heading,items}) => <section key={heading} aria-label={heading}>
         <h3 className="px-3 pt-3 pb-1 text-xs font-semibold text-muted-foreground">{heading}</h3>
-        {items.map(item => <Dialog.Close key={item.href} asChild>
-          <Link className="focus-ring flex min-h-10 flex-wrap items-center justify-between gap-2 rounded-md px-3 py-2 text-sm hover:bg-muted [overflow-wrap:anywhere]" to={item.href}>
+        {items.map(item => <Dialog.Close key={item.label + item.href} asChild>
+          <Link className="focus-ring flex min-h-10 flex-wrap items-center justify-between gap-2 rounded-md px-3 py-2 text-sm hover:bg-muted [overflow-wrap:anywhere]" to={item.href} target={item.href.startsWith("https://") ? "_blank" : undefined} rel="noopener noreferrer">
             <span className="flex items-center gap-2 font-medium">
               {item.favorite && <Star className="size-4 shrink-0 fill-favorite text-favorite" aria-label="Favorite"/>}
               {item.label}

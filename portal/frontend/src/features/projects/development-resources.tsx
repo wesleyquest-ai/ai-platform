@@ -209,7 +209,7 @@ export function Pods({ data, production = false }: { data: KubernetesProjectDeta
                     <StatusBadge status={pod.phase} />
                     <PodIssue reason={pod.reason} />
                   </TableCell>
-                  <TableCell>{pod.node_name ?? "Unassigned"}</TableCell>
+                  <TableCell>{pod.node_asset_id ?? pod.node_name ?? "Unassigned"}</TableCell>
                   <TableCell>{m?.cpu == null ? "—" : cpuLabel(m.cpu)}</TableCell>
                   <TableCell>{m?.memory == null ? "—" : memoryLabel(m.memory)}</TableCell>
                   <TableCell>{pod.restarts ?? "—"}</TableCell>

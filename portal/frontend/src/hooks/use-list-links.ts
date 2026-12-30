@@ -6,7 +6,6 @@ const lists = new Set([
   "/workspaces",
   "/deployments",
   "/pipelines",
-  "/applications",
   "/activity",
   "/registries",
 ])

@@ -21,7 +21,7 @@ export type KubernetesProjectDetail = {
   demo: false
   namespace: string
   status: KubernetesProjectStatus
-  pods: { node_name?: string | null; restarts: number; created_at: string | null; name: string; phase: string; ready: number; total: number; reason: string | null }[]
+  pods: { node_asset_id?: string | null; node_name?: string | null; restarts: number; created_at: string | null; name: string; phase: string; ready: number; total: number; reason: string | null }[]
   quotas: {
     name: string
     entries: { resource: string; used: string | null; hard: string }[]

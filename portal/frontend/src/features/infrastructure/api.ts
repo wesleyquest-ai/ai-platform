@@ -6,6 +6,9 @@ export type InfrastructureNode = Allocation & {
   namespace_usage?: Record<string, ComputeResources>
   namespace_requests?: Record<string, ComputeResources>
   name: string
+  asset_id?: string | null
+  hostname?: string | null
+  cluster?: string | null
   ready: boolean | null
   allocatable_pods?: number | null
   cordoned: boolean | null

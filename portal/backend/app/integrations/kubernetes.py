@@ -9,6 +9,7 @@ from kubernetes.client.exceptions import ApiException
 from kubernetes.utils.quantity import parse_quantity
 from urllib3.exceptions import HTTPError
 
+from ..cluster_config import CLUSTER_ID
 from ..schemas import (
     ComputeResources,
     InfrastructureNode,
@@ -37,6 +38,7 @@ _QUOTA_KEYS = (
     "persistentvolumeclaims",
 )
 _TIMEOUT = (3, 10)
+ASSET_ID = "platform.ai-platform.io/asset-id"
 
 
 def _pages(list_resources: Callable, namespace: str | None = None) -> Iterator:
@@ -124,6 +126,18 @@ def _core_api(mode: KubernetesMode, kubeconfig: str | None) -> Iterator[client.C
         yield client.CoreV1Api(api_client)
 
 
+def node_assets(api: client.CoreV1Api) -> dict[str, str]:
+    """Look up names once per pod batch. Missing node access must not hide pods."""
+    try:
+        return {
+            node.metadata.name: asset
+            for node in _pages(api.list_node)
+            if (asset := (node.metadata.labels or {}).get(ASSET_ID))
+        }
+    except (ApiException, HTTPError, OSError):
+        return {}
+
+
 def _read_pods(api: client.CoreV1Api, namespace: str) -> list[Pod]:
     return [_pod(item) for item in _pages(api.list_namespaced_pod, namespace)]
 
@@ -191,6 +205,11 @@ def read_projects(
 def read_project(namespace: str, mode: KubernetesMode, kubeconfig: str | None) -> KubernetesProjectDetail:
     with _core_api(mode, kubeconfig) as api:
         pods = _read_pods(api, namespace)
+        if any(pod.node_name for pod in pods):
+            assets = node_assets(api)
+            for pod in pods:
+                if pod.node_name:
+                    pod.node_asset_id = assets.get(pod.node_name)
         quotas = [_quota(item) for item in _pages(api.list_namespaced_resource_quota, namespace)]
     return KubernetesProjectDetail(
         namespace=namespace,
@@ -347,6 +366,12 @@ def list_nodes(mode: KubernetesMode, kubeconfig: str | None) -> list[Infrastruct
             nodes.append(
                 InfrastructureNode(
                     name=node.metadata.name,
+                    asset_id=(node.metadata.labels or {}).get(ASSET_ID) or None,
+                    cluster=CLUSTER_ID,
+                    hostname=next(
+                        (a.address for a in status.addresses or [] if a.type == "Hostname"),
+                        (node.metadata.labels or {}).get("kubernetes.io/hostname"),
+                    ),
                     architecture=(node.metadata.labels or {}).get("kubernetes.io/arch"),
                     blocked=any(
                         t.effect in ("NoSchedule", "NoExecute")

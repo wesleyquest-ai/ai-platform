@@ -11,7 +11,12 @@ import { Card } from "@/components/ui/card"
 import { sessionQuery } from "@/features/auth/api"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { apiQuery } from "@/lib/api"
-import { catalogQuery, type Connection } from "./api"
+import { healthQuery, serviceHealth } from "../infrastructure/platform"
+import { StatusBadge } from "@/components/common/status-badge"
+import { ExternalLink } from "lucide-react"
+import { Pin } from "@/components/common/pin"
+import { usePins } from "@/hooks/use-preference"
+import { catalogQuery, launchLinks, type Connection } from "./api"
 
 function Check({ project, env = "dev" }: { project: string; env?: string }) {
   const query = useQuery({
@@ -99,6 +104,9 @@ export function Connections({ project }: { project: string }) {
 }
 
 export function ConnectionList({ query, user, project }: ReturnType<typeof useConnections>) {
+  const health = useDashboardQuery({ ...healthQuery, enabled: !!user?.admin && !project })
+  const services = health.data?.status === "live" ? serviceHealth(health.data.services) : []
+  const { pins, toggle } = usePins("application-pins")
   const [params, setParams] = useSearchParams()
   const q = project ? "" : (params.get("q") ?? "")
   const env = project ? "" : (params.get("env") ?? "")
@@ -111,12 +119,14 @@ export function ConnectionList({ query, user, project }: ReturnType<typeof useCo
   const needle = q.trim().toLowerCase()
   const rows = (query.data?.items ?? []).flatMap((app) => {
     const match = app.name.toLowerCase().includes(needle) || app.category.toLowerCase().includes(needle)
-    if (match && !env) return [app]
+    const launches = !project && user?.admin && match
+      ? launchLinks(app).filter((link) => !env || link.env === env)
+      : []
     const connections = app.connections.filter(
       (c) =>
         (!env || (c.environment ?? "dev") === env) && (match || c.project.toLowerCase().includes(needle)),
     )
-    return connections.length ? [{ ...app, connections }] : []
+    return connections.length || launches.length || (match && !env) ? [{ ...app, connections, launches }] : []
   })
   return (
     <div className="grid min-w-0 gap-4">
@@ -162,7 +172,32 @@ export function ConnectionList({ query, user, project }: ReturnType<typeof useCo
                   {app.status}
                 </span>
               )}
+              {!project && (app.launches.length > 0 || app.path) && (
+                <Pin label={app.name} pinned={pins.has(app.id)} toggle={() => toggle(app.id)} />
+              )}
             </div>
+            {app.launches.length > 0 && (
+              <div className="grid w-full max-w-md grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-2">
+                {app.launches.map(({ env, url, label }) => {
+                  const service = services.find((s) => s.row.service === app.id && s.env === (env || "shared"))
+                  return (
+                    <div key={env} className="grid content-start gap-2">
+                      <Button size="sm" variant="outline" asChild>
+                        <a href={url} target="_blank" rel="noopener noreferrer" aria-label={"Open " + label}>
+                          Open {env ? env.toUpperCase() : app.name} <ExternalLink />
+                        </a>
+                      </Button>
+                      {service && (
+                        <Link className="text-xs text-muted-foreground hover:underline"
+                          to={"/infrastructure/services?" + new URLSearchParams({ service: service.row.namespace })}>
+                          Pods <StatusBadge status={service.status} />
+                        </Link>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
             {configure && project ? (
               <AirflowAccess project={project} check={(env) => <Check project={project} env={env} />} />
             ) : (

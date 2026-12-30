@@ -22,6 +22,18 @@ export type Application = {
   connections: Connection[]
   launch_urls?: Record<string, string>
 }
+export function launchLinks(app: Application) {
+  const name = app.id === "airflow" ? "Airflow" : app.name
+  const links = Object.entries(app.launch_urls ?? {})
+    .filter(([, url]) => url.startsWith("https://"))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([env, url]) => ({ env, url, label: name + " " + env.toUpperCase() }))
+  if (!links.length && app.url?.startsWith("https://")) {
+    links.push({ env: "", url: app.url, label: app.name })
+  }
+  return links
+}
+
 export function catalogQuery(user: PortalUser | null | undefined, manage = false, project?: string) {
   const path = manage
     ? "/integrations" + (project ? "?project=" + encodeURIComponent(project) : "?health=true")

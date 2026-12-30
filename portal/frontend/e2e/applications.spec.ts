@@ -11,31 +11,44 @@ const airflow = {
   status: "Configured",
   connections: [{ project: "alpha", status: "Configured", count: 1 }],
 }
-test("applications launch through the portal and keep direct links for admins", async ({ page }) => {
+test("legacy applications redirects and quick search respect tool permissions", async ({ page }) => {
   const { responses: r } = await mockPortal(page)
   r["/applications"] = { items: [airflow] }
-  r["/pipelines"] = { items: [], unavailable: [] }
   await page.goto("/applications")
-  await expect(page.getByRole("link", { name: "Open Apache Airflow" })).toHaveCount(0)
-  await expect(page.getByRole("link", { name: "Integrations" })).toHaveCount(0)
-  await page.locator("#airflow").getByRole("link").click()
-  await expect(page).toHaveURL(/pipelines\?project=alpha/)
+  await expect(page).toHaveURL(/\/pipelines$/)
+  await expect(page.getByRole("link", { name: "Applications" })).toHaveCount(0)
+  await page.keyboard.press("Control+k")
+  const dialog = page.getByRole("dialog")
+  await dialog.getByRole("textbox").fill("airflow")
+  await expect(dialog.getByRole("link", { name: /Apache Airflow/ })).toHaveAttribute("href", "/pipelines")
+  await expect(dialog.locator('a[target="_blank"]')).toHaveCount(0)
   r["/auth/session"] = { ...session, user: { ...session.user, admin: true } }
   r["/integrations"] = { items: [{ ...airflow, url: "https://airflow.example.test" }] }
   r["/projects/alpha/integrations/airflow/check"] = { dag: "alpha-check", paused: false }
-  r["/applications"] = r["/integrations"]
-  await page.goto("/applications")
-  await expect(page.getByRole("button", { name: "Check connection" })).toHaveCount(0)
-  await expect(page.getByRole("link", { name: "Open Apache Airflow" })).toHaveAttribute(
-    "href",
-    "https://airflow.example.test",
-  )
+  await page.goto("/applications#airflow")
+  await expect(page).toHaveURL(/infrastructure\/connections#airflow$/)
+  await expect(page.getByRole("link", { name: "Open Apache Airflow" })).toHaveAttribute("href","https://airflow.example.test")
   await page.goto("/integrations?q=alpha#airflow")
   await expect(page).toHaveURL(/infrastructure\/connections\?q=alpha#airflow$/)
-  await expect(page.getByRole("link", { name: "Integrations" })).toHaveCount(0)
-  await expect(page.getByRole("link", { name: "Open Apache Airflow" })).toHaveCount(0)
   await page.getByRole("button", { name: "Check connection" }).click()
   await expect(page.getByText(/alpha-check · Reachable/)).toBeVisible()
+})
+
+test("both Airflow environments are available to admins before the first project", async ({page}) => {
+  const { responses: r } = await mockPortal(page)
+  r["/auth/session"] = { ...session, user: { ...session.user, admin: true } }
+  r["/projects"] = { demo: false, items: [] }
+  r["/applications"] = r["/integrations"] = { items: [{ ...airflow, path: null, connections: [],
+    launch_urls: {dev: "https://dev.example.test", prod: "https://prod.example.test"} }] }
+  await page.goto("/infrastructure/connections?env=prod")
+  await expect(page.getByRole("link", { name: "Open Airflow PROD" })).toHaveAttribute("href","https://prod.example.test")
+  await expect(page.getByRole("link", { name: "Open Airflow DEV" })).toHaveCount(0)
+  await page.goto("/pipelines")
+  await expect(page.getByRole("link", { name: "Open Airflow DEV" })).toHaveAttribute("href","https://dev.example.test")
+  await page.keyboard.press("Control+k")
+  const dialog = page.getByRole("dialog")
+  await dialog.getByRole("textbox").fill("airflow prod")
+  await expect(dialog.getByRole("link", { name: /Airflow PROD/ })).toHaveAttribute("href","https://prod.example.test")
 })
 test("owner can check project integrations and open the final mobile resource section", async ({ page }) => {
   const { responses: r } = await mockPortal(page)
@@ -175,8 +188,8 @@ test("integration checks and launch URLs select the right Airflow instance", asy
   }
   r["/projects/alpha/integrations/airflow/check"] = { dag: "alpha-prod", paused: false }
   r["/applications"] = r["/integrations"]
-  await page.goto("/applications")
-  await expect(page.getByRole("button", { name: "Check connection" })).toHaveCount(0)
+  await page.goto("/infrastructure/connections")
+  await expect(page.getByRole("button", { name: "Check connection" })).toHaveCount(2)
   await expect(page.getByRole("link", { name: "Open Airflow PROD" })).toHaveAttribute(
     "href",
     "https://prod.example.test",
@@ -216,7 +229,8 @@ test("developers cannot open connection management through direct links", async 
 
 test("Airflow does not infer permission denial from missing configuration data", async ({ page }) => {
   const { responses: r } = await mockPortal(page)
-  r["/applications"] = {
+  r["/auth/session"] = { ...session, user: { ...session.user, admin: true } }
+  r["/integrations"] = {
     items: [
       {
         ...airflow,
@@ -227,7 +241,7 @@ test("Airflow does not infer permission denial from missing configuration data",
       },
     ],
   }
-  await page.goto("/applications")
+  await page.goto("/infrastructure/connections")
   await expect(page.locator("#airflow")).toContainText("Unavailable")
   await expect(page.locator("#airflow")).not.toContainText("Check access")
 })

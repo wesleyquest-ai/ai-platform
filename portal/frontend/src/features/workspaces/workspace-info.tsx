@@ -47,7 +47,7 @@ export function WorkspaceInfo({
       w.pods?.map((pod, i) => (
         <div key={pod.name ?? i} className="flex flex-wrap items-center gap-2">
           <span>
-            {pod.node_name ?? "Awaiting placement"} · {pod.phase}
+            {pod.node_asset_id ?? pod.node_name ?? "Awaiting placement"} · {pod.phase}
           </span>
           <PodIssue reason={pod.reason} causes={pod.causes} />
           {!compact && pod.name && canReadContainerLogs(pod.reason, pod.causes) && (

@@ -543,6 +543,7 @@ def test_workspace_placement_is_scoped_and_preserves_pending_reason():
     started = datetime(2026, 1, 1, tzinfo=UTC)
     core.list_namespaced_pod.return_value.items[1].metadata.creation_timestamp = started
     core.list_namespaced_pod.return_value.items[0].status.start_time = started
+    core.list_node.return_value = w.client.V1NodeList(metadata=w.client.V1ListMeta(), items=[])
     result = w.placements(core, PROJECT, selector)
     assert result["a"][0].pop("started_at") == started.isoformat()
     assert result["b"][0]["delayed"]
@@ -551,6 +552,16 @@ def test_workspace_placement_is_scoped_and_preserves_pending_reason():
     assert core.list_namespaced_pod.call_args.kwargs["label_selector"] == selector
     assert result["a"] == [{"name": "a-1", "node_name": "node-2", "phase": "Running", "reason": None}]
     assert result["b"][0]["reason"] == "Unschedulable"
+    core.list_node.return_value.items = [
+        w.client.V1Node(
+            metadata=w.client.V1ObjectMeta(
+                name="node-2", labels={"platform.ai-platform.io/asset-id": "sample-node-02"}
+            )
+        )
+    ]
+    assignment = w.placements(core, PROJECT, selector)["a"][0]
+    assert assignment["node_name"] == "node-2"
+    assert assignment["node_asset_id"] == "sample-node-02"
 
 
 def test_capacity_is_scoped_and_advisory(portal, monkeypatch):
