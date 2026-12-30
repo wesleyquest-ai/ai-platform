@@ -9,7 +9,7 @@ from ansible.plugins.filter.core import regex_replace
 
 role = Path(__file__).resolve().parents[1] / "ansible/roles/storage"
 layout = runpy.run_path(str(role / "files/nfs_layout.py"))
-cfg = dict(cluster="onprem", rootPath="/srv/ai-platform", mount="/", minFreeGi=10,
+cfg = dict(cluster="main", rootPath="/srv/ai-platform", mount="/", minFreeGi=10,
            projects=["project-a", "project-b"], clients=["192.0.2.10", "192.0.2.11"])
 
 
@@ -22,7 +22,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(len(lines), 3)
         for line in lines:
             path, *clients = line.split()
-            self.assertTrue(path.startswith("/srv/ai-platform/onprem/"))
+            self.assertTrue(path.startswith("/srv/ai-platform/main/"))
             self.assertEqual(len(clients), 2)
             for address, spec in zip(cfg["clients"], clients):
                 self.assertTrue(spec.startswith(address + ("(ro," if path.endswith("/shared") else "(rw,")))

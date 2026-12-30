@@ -76,13 +76,13 @@ def test_admin_registry(tmp_path, monkeypatch):
     app = create_app(settings)
     api = Mock()
     ns = tmp_path / "ns"
-    ns.write_text("portal-dev")
+    ns.write_text("portal")
     monkeypatch.setattr(routes.reg, "NAMESPACE", ns)
     monkeypatch.setattr(routes, "_core_api", lambda *_: nullcontext(api))
     stored = {}
 
     def read(*args, **kw):
-        assert args == ("portal-registry-credentials", "portal-dev")
+        assert args == ("portal-registry-credentials", "portal")
         return Mock(data=stored.copy(), metadata=Mock(resource_version="1"))
 
     def patch(name, namespace, ops, **kw):

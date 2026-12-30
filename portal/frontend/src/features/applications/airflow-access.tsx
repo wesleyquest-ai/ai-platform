@@ -123,7 +123,7 @@ export function AirflowAccess({ project, check }: { project: string; check: (env
               />
             )}
             {state.status === "Not installed" && <p>Install pipeline access for this Airflow environment.</p>}
-            {state.status === "Sync failed" && <p>Check onprem-pipeline-access-{env} in Argo CD.</p>}
+            {state.status === "Sync failed" && <p>Check pipeline-access-{env} in Argo CD.</p>}
           </div>
         )
       })}

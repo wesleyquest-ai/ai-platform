@@ -9,12 +9,12 @@ all:
     # resource_measurement_interval: 5
     # resource_measurement_headroom_percent: 30
     # Address reachable from workers, independent of the SSH address.
-    k3s_server_host: onprem-node-01.example.invalid
+    k3s_server_host: main-node-01.example.invalid
   children:
     k3s_servers:
       hosts:
-        onprem-node-01:
-          ansible_host: onprem-node-01.example.invalid
+        main-node-01:
+          ansible_host: main-node-01.example.invalid
           ansible_port: 22
           ansible_user: example-user
           # When running on this server, replace the SSH settings above with:
@@ -26,8 +26,8 @@ all:
     # Omit this group until a worker is available.
     k3s_agents:
       hosts:
-        onprem-node-02:
-          ansible_host: onprem-node-02.example.invalid
+        main-node-02:
+          ansible_host: main-node-02.example.invalid
           # storage_nfs_client: true
           # storage_iscsi_client: true
           # storage_local_volume:

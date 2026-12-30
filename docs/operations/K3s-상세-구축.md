@@ -4,8 +4,8 @@
 
 | 장비 | 예시 내부 IP | 하는 일 |
 |---|---|---|
-| 첫 서버 `onprem-node-01` | `192.0.2.10` | K3s 제어면(API와 클러스터 관리)을 실행합니다. 여기서 Ansible로 두 서버를 관리합니다. |
-| 워커 `onprem-node-02` | `192.0.2.11` | 첫 서버가 SSH로 접속해 K3s 에이전트를 설치합니다. 워커는 제어면에 등록한 뒤 워크로드를 실행합니다. |
+| 첫 서버 `main-node-01` | `192.0.2.10` | K3s 제어면(API와 클러스터 관리)을 실행합니다. 여기서 Ansible로 두 서버를 관리합니다. |
+| 워커 `main-node-02` | `192.0.2.11` | 첫 서버가 SSH로 접속해 K3s 에이전트를 설치합니다. 워커는 제어면에 등록한 뒤 워크로드를 실행합니다. |
 
 아래 명령의 문서용 IP는 실제 서버 주소로 바꿉니다. 첫 서버의 Bash 터미널을 사용하세요. 아래 설정의 `ansible_connection: local`은 명령을 실행한 장비를 뜻합니다. 개발 컨테이너에서 실행하면 그 컨테이너가 설치 대상이 됩니다.
 
@@ -110,8 +110,8 @@ sudo k3s kubectl get nodes -o wide
 인벤토리는 Ansible이 어느 서버에 어떤 방식으로 접속할지 정하는 파일입니다. **첫 서버에서 한 번만** 만듭니다.
 
 ```bash
-cp -n inventories/development/hosts.example.yaml inventories/development/hosts.local.yaml
-vi inventories/development/hosts.local.yaml
+cp -n inventories/main/hosts.example.yaml inventories/main/hosts.local.yaml
+vi inventories/main/hosts.local.yaml
 ```
 
 `cp -n`은 기존 설정을 보존합니다. 처음 만든 파일이라면 내용을 아래 YAML 전체로 교체하고 주소와 계정을 수정합니다. 기존 파일이라면 필요한 항목만 수정합니다. `hosts.local.yaml`은 Git에서 제외됩니다. SSH 암호와 K3s 토큰을 적지 않습니다.
@@ -128,22 +128,22 @@ all:
   children:
     k3s_servers:
       hosts:
-        onprem-node-01:
+        main-node-01:
           ansible_connection: local
           ansible_python_interpreter: "{{ ansible_playbook_python }}"
     k3s_agents:
       hosts:
-        onprem-node-02:
+        main-node-02:
           ansible_host: 192.0.2.11
           ansible_user: ubuntu
           ansible_port: 22
 ```
 
 - **한 대로 시작하면** `k3s_agents:`부터 끝까지 삭제합니다. `k3s_server_host`도 생략할 수 있습니다.
-- `onprem-node-01`과 `onprem-node-02`를 실제 노드명으로 바꿉니다. 영문 소문자, 숫자, 하이픈으로 63자 이내로 작성하고 처음과 끝에는 하이픈을 쓰지 않습니다. 신규 설치 시 이 이름으로 Kubernetes에 등록합니다. 기존 서버는 `kubectl get nodes`에 나온 이름을 그대로 사용합니다.
+- `main-node-01`과 `main-node-02`를 실제 노드명으로 바꿉니다. 영문 소문자, 숫자, 하이픈으로 63자 이내로 작성하고 처음과 끝에는 하이픈을 쓰지 않습니다. 신규 설치 시 이 이름으로 Kubernetes에 등록합니다. 기존 서버는 `kubectl get nodes`에 나온 이름을 그대로 사용합니다.
 - 신규 설치 버전은 [K3s 릴리스](https://github.com/k3s-io/k3s/releases)에서 설치 가능한 정확한 태그를 확인해 지정합니다. 예시 버전은 저장소 예시와 같습니다. 자원 예약은 K3s v1.32 이상에서 지원합니다. 기존 클러스터에 워커를 추가할 때는 제어면과 버전을 일치시킵니다.
 - `k3s_server_host`는 워커에서 접근할 수 있는 제어면 IPv4 또는 DNS 이름입니다. `https://`와 포트는 생략합니다. `ansible_host`는 첫 서버에서 SSH로 접속할 워커의 주소입니다.
-- 워커가 여러 대면 `onprem-node-02` 블록을 복사해 각 노드의 이름과 접속 정보를 바꿉니다. 복제한 VM은 machine ID도 달라야 합니다.
+- 워커가 여러 대면 `main-node-02` 블록을 복사해 각 노드의 이름과 접속 정보를 바꿉니다. 복제한 VM은 machine ID도 달라야 합니다.
 
 ### 워커가 있을 때만 접속 확인
 
@@ -173,14 +173,14 @@ ssh -o BatchMode=yes -p 22 ubuntu@192.0.2.11 'python3 --version'
 
 ```bash
 uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-inventory \
-  -i inventories/development/hosts.local.yaml --graph
+  -i inventories/main/hosts.local.yaml --graph
 ```
 
 그룹별 노드 이름과 수가 맞으면 다음 명령으로 실제 접속과 서버 상태를 확인합니다.
 
 ```bash
 uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
-  -i inventories/development/hosts.local.yaml ansible/playbooks/preflight.yaml -K
+  -i inventories/main/hosts.local.yaml ansible/playbooks/preflight.yaml -K
 ```
 
 `k3s_servers` 아래에 첫 서버 한 대, `k3s_agents` 아래에 준비한 워커만 있는지 확인합니다. 각 단계에서 대상 호스트가 실제로 표시되고 `PLAY RECAP`의 `failed=0`, `unreachable=0`을 확인한 뒤 계속합니다. `no hosts matched`는 대상이 없어서 작업을 건너뛴 상태입니다.
@@ -193,14 +193,14 @@ uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
 
 ```bash
 uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
-  -i inventories/development/hosts.local.yaml ansible/playbooks/install-k3s.yaml --check -K
+  -i inventories/main/hosts.local.yaml ansible/playbooks/install-k3s.yaml --check -K
 ```
 
 대상 노드가 표시되고 점검이 성공하면 실제 설치를 실행합니다.
 
 ```bash
 uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
-  -i inventories/development/hosts.local.yaml ansible/playbooks/install-k3s.yaml -K
+  -i inventories/main/hosts.local.yaml ansible/playbooks/install-k3s.yaml -K
 
 sudo k3s kubectl get nodes -o wide
 sudo k3s kubectl get pods -A
@@ -214,19 +214,19 @@ sudo k3s kubectl get pods -A
 
 ```bash
 uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
-  -i inventories/development/hosts.local.yaml ansible/playbooks/join-agents.yaml --check -K
+  -i inventories/main/hosts.local.yaml ansible/playbooks/join-agents.yaml --check -K
 ```
 
 대상 노드가 표시되고 점검이 성공하면 실제 설치를 실행합니다.
 
 ```bash
 uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
-  -i inventories/development/hosts.local.yaml ansible/playbooks/join-agents.yaml -K
+  -i inventories/main/hosts.local.yaml ansible/playbooks/join-agents.yaml -K
 
 sudo k3s kubectl get nodes -o wide
 ```
 
-특정 워커만 등록하려면 두 Ansible 명령에 `--limit onprem-node-02`를 추가합니다. 등록 토큰은 실제 설치 시 제어면에서 읽어 워커로 전달합니다. [토큰 관리 안내](../../foundation/README.md#온라인-워커-등록)를 확인하세요. 모든 대상 노드가 `Ready`여야 합니다.
+특정 워커만 등록하려면 두 Ansible 명령에 `--limit main-node-02`를 추가합니다. 등록 토큰은 실제 설치 시 제어면에서 읽어 워커로 전달합니다. [토큰 관리 안내](../../foundation/README.md#온라인-워커-등록)를 확인하세요. 모든 대상 노드가 `Ready`여야 합니다.
 
 **여기까지 모든 노드가 Ready이면 설치가 끝났습니다.** 자원 예약이 필요 없다면 바로 8단계로 이동합니다.
 
@@ -236,10 +236,10 @@ sudo k3s kubectl get nodes -o wide
 
 ```bash
 uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
-  -i inventories/development/hosts.local.yaml ansible/playbooks/measure-resources.yaml --check -K
+  -i inventories/main/hosts.local.yaml ansible/playbooks/measure-resources.yaml --check -K
 
 uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
-  -i inventories/development/hosts.local.yaml ansible/playbooks/measure-resources.yaml -K
+  -i inventories/main/hosts.local.yaml ansible/playbooks/measure-resources.yaml -K
 ```
 
 기본 10분 동안 5초 간격으로 120개 구간을 측정합니다. 실행만 시험하려면 두 번째 명령에 `-e resource_measurement_duration=30`을 추가합니다. Docker가 없으면 해당 항목만 미측정으로 표시합니다.
@@ -248,10 +248,10 @@ uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
 
 ## 7. (선택) 예약값 검토 및 적용
 
-`vi inventories/development/hosts.local.yaml`로 파일을 다시 엽니다. 대상 호스트마다 기존 접속 정보를 유지하고 아래처럼 **해당 호스트 키 아래**에 두 예약값을 추가합니다. 아래는 들여쓰기 예시이며 값은 노드별 검토 결과로 교체합니다.
+`vi inventories/main/hosts.local.yaml`로 파일을 다시 엽니다. 대상 호스트마다 기존 접속 정보를 유지하고 아래처럼 **해당 호스트 키 아래**에 두 예약값을 추가합니다. 아래는 들여쓰기 예시이며 값은 노드별 검토 결과로 교체합니다.
 
 ```yaml
-        onprem-node-02:
+        main-node-02:
           ansible_host: 192.0.2.11
           ansible_user: ubuntu
           ansible_port: 22
@@ -263,21 +263,21 @@ uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
 
 ```bash
 uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
-  -i inventories/development/hosts.local.yaml ansible/playbooks/configure-nodes.yaml --check --diff -K
+  -i inventories/main/hosts.local.yaml ansible/playbooks/configure-nodes.yaml --check --diff -K
 ```
 
 `projected`는 예상 할당 가능량, `requests`는 배치된 Pod의 요청 합계입니다. 출력 단위는 mCPU와 바이트입니다. 예상량과 기존 요청, 신규 워크로드 여유분을 확인합니다.
 
-**실제 적용 시 설정이 변경된 노드의 K3s 서비스가 재시작됩니다.** 자동 drain은 수행하지 않습니다. 제어면이 한 대면 API가 일시 중단될 수 있으므로 유지보수 시간에 적용합니다. 아래 명령은 워커 한 대에 먼저 적용합니다. 단일 서버는 `onprem-node-02` 대신 첫 서버 이름을 넣습니다.
+**실제 적용 시 설정이 변경된 노드의 K3s 서비스가 재시작됩니다.** 자동 drain은 수행하지 않습니다. 제어면이 한 대면 API가 일시 중단될 수 있으므로 유지보수 시간에 적용합니다. 아래 명령은 워커 한 대에 먼저 적용합니다. 단일 서버는 `main-node-02` 대신 첫 서버 이름을 넣습니다.
 
 ```bash
 uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
-  -i inventories/development/hosts.local.yaml ansible/playbooks/configure-nodes.yaml --limit onprem-node-02 -K
+  -i inventories/main/hosts.local.yaml ansible/playbooks/configure-nodes.yaml --limit main-node-02 -K
 
 sudo k3s kubectl get nodes
 ```
 
-해당 노드가 `Ready`이고 예상한 할당 가능량이 반영됐는지 확인합니다. 나머지 노드는 같은 명령에서 `--limit` 대상을 한 대씩 바꿔 적용합니다. 전체 인벤토리의 예약값을 검토했다면 `--limit onprem-node-02`를 생략해 순차 적용할 수 있습니다.
+해당 노드가 `Ready`이고 예상한 할당 가능량이 반영됐는지 확인합니다. 나머지 노드는 같은 명령에서 `--limit` 대상을 한 대씩 바꿔 적용합니다. 전체 인벤토리의 예약값을 검토했다면 `--limit main-node-02`를 생략해 순차 적용할 수 있습니다.
 
 ## 8. 최종 확인 및 GitOps 인계
 
@@ -288,7 +288,7 @@ sudo k3s kubectl get pods -A
 sudo k3s kubectl get ingressclass,storageclass
 
 uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
-  -i inventories/development/hosts.local.yaml ansible/playbooks/preflight.yaml -K
+  -i inventories/main/hosts.local.yaml ansible/playbooks/preflight.yaml -K
 ```
 
 등록한 노드 수, 전체 노드 Ready, 노드별 Capacity와 Allocatable, 시스템 Pod 상태를 확인합니다. 예약을 적용했다면 7단계 예상량과 실제 Allocatable을 단위를 맞춰 비교합니다.

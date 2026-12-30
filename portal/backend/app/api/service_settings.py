@@ -42,7 +42,7 @@ def inspect_live(settings, app, uid, project, env, name):
                 "argoproj.io", "v1alpha1", "argocd", "applications", key, _request_timeout=_TIMEOUT
             )
 
-        parent = application("onprem-services")
+        parent = application("services")
         source = parent["spec"]["source"]
         policy = parent["spec"].get("syncPolicy", {}).get("automated") or {}
         child = application(app)
@@ -50,7 +50,7 @@ def inspect_live(settings, app, uid, project, env, name):
         track = meta.get("annotations", {}).get("argocd.argoproj.io/tracking-id")
         if (
             meta["uid"] != uid
-            or track != f"onprem-services:argoproj.io/Application:argocd/{app}"
+            or track != f"services:argoproj.io/Application:argocd/{app}"
             or "resources-finalizer.argocd.argoproj.io" not in meta.get("finalizers", [])
             or child.get("operation")
             or meta.get("deletionTimestamp")
@@ -58,7 +58,7 @@ def inspect_live(settings, app, uid, project, env, name):
             or source.get("path") != MANAGED
             or source.get("targetRevision") != "main"
             or source["repoURL"].removesuffix(".git") != settings.gitops_web_url
-            or parent["spec"]["project"] != "onprem-project-policies"
+            or parent["spec"]["project"] != "project-policies"
         ):
             raise HTTPException(409, "Check Argo CD ownership before changing this service.")
         ns = f"{project}-{env}"
@@ -218,7 +218,7 @@ async def manage(ctx, user, project, env, name, edit=None):
                     raise gitops.conflict()
             if edit.action == "delete":
                 if not prune or edit.resources:
-                    raise HTTPException(409, "Verify onprem-services sync and deletion settings.")
+                    raise HTTPException(409, "Verify services sync and deletion settings.")
                 entries = []
                 updates = removal(tree, project, env, name, path)
             else:

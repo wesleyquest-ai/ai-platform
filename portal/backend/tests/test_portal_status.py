@@ -85,7 +85,7 @@ images:
 
 def test_portal_probe_failure_isolated_and_cached():
     service = PortalStatus(None)
-    service.desired = AsyncMock(return_value={"namespace": "portal-dev"})
+    service.desired = AsyncMock(return_value={"namespace": "portal"})
     service.schema = AsyncMock(return_value={"missing": 0})
     service.replicas = AsyncMock(side_effect=TimeoutError)
 

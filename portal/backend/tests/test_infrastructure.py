@@ -89,7 +89,7 @@ async def test_infrastructure_groups_namespace_usage_and_preserves_missing_measu
     }.items():
         query = infrastructure.DETAIL_QUERIES[key][0]
         if key in {"active_pods", "pod_ready", "images", "restarts"}:
-            query = infrastructure.scoped_pod_query(query, {"argocd", "monitoring", "portal-dev"})
+            query = infrastructure.scoped_pod_query(query, {"argocd", "monitoring", "portal"})
         results[query] = rows
 
     async def get_samples(client, url, *, params):
@@ -245,7 +245,7 @@ def test_platform_sync_only_returns_operational_fields(monkeypatch):
         assert selector == "!platform.ai-platform.io/project"
         yield {
             "metadata": {"name": "portal"},
-            "spec": {"destination": {"namespace": "portal-dev"}},
+            "spec": {"destination": {"namespace": "portal"}},
             "status": {
                 "sync": {"status": "Synced", "revision": "abc"},
                 "health": {"status": "Healthy"},
@@ -269,7 +269,7 @@ def test_platform_sync_only_returns_operational_fields(monkeypatch):
     monkeypatch.setattr(deployments, "applications", listing)
     result = deployments.platform_sync(SimpleNamespace(kubernetes_mode="in-cluster", kubeconfig=None))
     assert result == {
-        "portal-dev": [
+        "portal": [
             dict(
                 name="portal",
                 sync="Synced",

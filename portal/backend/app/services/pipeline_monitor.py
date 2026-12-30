@@ -237,7 +237,7 @@ def deletion_revision(row, sync):
         (
             app.get("revision")
             for app in sync
-            if app["name"] == "onprem-airflow-" + row["environment"]
+            if app["name"] == "airflow-" + row["environment"]
             and app["sync"] == "Synced"
             and app["health"] == "Healthy"
             and app.get("operation") == "Succeeded"

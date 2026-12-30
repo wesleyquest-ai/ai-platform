@@ -66,7 +66,8 @@ test("session check tolerates an outage and stops on unauthorized", async ({ pag
   await expect(page.getByRole("link", { name: /Alpha project/ })).toBeVisible()
   status["/auth/session"] = 401
   await retry(page).click()
-  await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible()
+  await expect(page).toHaveURL(/\/api\/v1\/auth\/login\?returnTo=%2Fprojects&auto=1$/)
+  expect(calls["/auth/login"]).toBe(1)
   const count = calls["/auth/session"]
   await page.clock.fastForward(61_000)
   expect(calls["/auth/session"]).toBe(count)
@@ -129,12 +130,13 @@ test("seven-day chart distinguishes missing data from measured zero", async ({ p
 })
 
 test("401 from a data request ends the current session", async ({ page }) => {
-  const { status } = await mockPortal(page)
+  const { status, calls } = await mockPortal(page)
   await page.goto("/projects")
   await expect(page.getByRole("link", { name: /Alpha project/ })).toBeVisible()
   status["/projects"] = 401
   await refresh(page).click()
-  await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible()
+  await expect(page).toHaveURL(/\/api\/v1\/auth\/login\?returnTo=%2Fprojects&auto=1$/)
+  expect(calls["/auth/login"]).toBe(1)
   await expect(page.getByRole("link", { name: /Alpha project/ })).toHaveCount(0)
 })
 

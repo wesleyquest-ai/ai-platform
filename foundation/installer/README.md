@@ -1,5 +1,23 @@
 # AI Platform Installer
 
+로컬 설치기는 `PLATFORM_INVENTORY`가 있으면 그 경로를 우선한다. 기본 경로는 `foundation/inventories/<클러스터 ID>/hosts.local.yaml`이다. 기본 클러스터 `main`에서 새 파일이 없을 때만 이전 `inventories/development/hosts.local.yaml`을 읽는다. 기존 파일이 있으면 새 예시로 덮어쓰지 않는다. 다른 클러스터는 해당 ID의 인벤토리를 따로 준비한다. 원격 설치는 기존 `$PLATFORM_SITE/inventory.yaml`을 사용한다.
+
+## 클러스터 선택
+
+기본 클러스터 ID는 `main`이다. 설치기와 CI의 `PLATFORM_CLUSTER_ID`로 `clusters/<id>`와 `apps/portal/overlays/<id>`를 함께 선택한다. 클러스터마다 독립적인 Argo CD를 사용하므로 공용 Application과 AppProject에는 클러스터 접두사를 붙이지 않는다. Git 브랜치, OS 호스트명, Kubernetes 노드명과 kubeconfig 이름은 별개다.
+
+이 매뉴얼은 기본값을 사용한다. 다른 사이트는 독립 GitOps 저장소에서 클러스터와 Portal 오버레이 디렉터리를 같은 ID로 준비한다. 기존 사이트의 NFS 설정과 프로젝트를 복제하지 않는다. 예를 들어 `research-2`를 선택한 경우 설치와 CI에 같은 변수를 지정하고 GitOps 루트에서 다음 명령을 실행한다.
+
+```bash
+export PLATFORM_CLUSTER_ID=research-2
+python3 "clusters/$PLATFORM_CLUSTER_ID/scripts/render-delivery.py"
+bash projects/check.sh
+```
+
+렌더링은 Argo CD 경로와 Portal 컨테이너 환경변수를 갱신한다. 다른 터미널에서도 같은 ID를 지정하고 설치기 `version`으로 확인한다. 프로젝트 카탈로그와 플랫폼 설정이 저장소 단위로 공유되므로 한 저장소에서 독립 클러스터 여러 개를 동시에 운영하지 않는다.
+
+기존 사이트는 `clusters/main/config/nfs.yaml`의 `storageId: onprem`을 유지한다. 이 값은 기존 NFS 공유 경로와 exports 파일명을 보존한다. 새 설치는 초기화 시 선택한 클러스터 ID를 기록한다. 저장소 이전 없이 이 값을 변경하지 않는다.
+
 | 명령 실행 위치 | 기본 방식 | 안내 |
 |---|---|---|
 | ai-platform 최상위 폴더 | Local | [첫 서버에서 설치](../../docs/매뉴얼/로컬-설치.md) |
@@ -13,7 +31,7 @@
 - `local/init.py`는 첫 서버의 인벤토리를 만듭니다.
 - `remote/`에는 원격 API 접근 설정과 설치 이미지 빌드 파일이 있습니다.
 
-설치 API 2부터 스크립트 경로가 변경됐습니다. 두 저장소를 함께 업데이트하고 원격 설치용 이미지는 다시 빌드합니다. 기존 클러스터를 재설치할 필요는 없습니다.
+설치 API 10에서는 repo 다음에 database를 실행하고 projects를 진행합니다. 기존 서버는 GitOps의 platform/database/README.md에서 Keycloak과 Grafana 전환 순서를 먼저 확인합니다. 두 저장소를 함께 업데이트하고 원격 설치용 이미지는 다시 빌드합니다. 기존 클러스터를 재설치할 필요는 없습니다.
 
 ## 이미지 준비
 
@@ -60,15 +78,15 @@ docker run --rm --entrypoint /bin/bash ai-platform-installer:dev -ec 'ansible-pl
 
 Local에서 `init`은 인벤토리의 첫 두 주석에 GitOps 경로와 선택한 IPv4를 저장합니다. 환경 변수 `PLATFORM_GITOPS`, `PLATFORM_INGRESS_IP`가 우선합니다. DNS로 전환하려면 두 번째 주석의 IP를 지우고 `unset PLATFORM_INGRESS_IP`를 실행합니다. 기존 인벤토리는 계속 환경 변수를 사용합니다.
 
-`version`은 클러스터 접속 없이 Git 태그 또는 커밋과 GitOps의 포털 이미지 태그를 표시합니다. 독립 묶음처럼 Git 이력이 없으면 `unversioned`입니다. 설치 인터페이스가 바뀌면 실행 파일의 `api`와 GitOps의 `clusters/onprem/installer-api`를 함께 변경하고 원격 이미지를 다시 빌드하세요. `status`에는 실제 클러스터 접근 권한이 필요합니다.
+`version`은 클러스터 접속 없이 Git 태그 또는 커밋과 GitOps의 포털 이미지 태그를 표시합니다. 독립 묶음처럼 Git 이력이 없으면 `unversioned`입니다. 설치 인터페이스가 바뀌면 실행 파일의 `api`와 GitOps의 `clusters/main/installer-api`를 함께 변경하고 원격 이미지를 다시 빌드하세요. `status`에는 실제 클러스터 접근 권한이 필요합니다.
 
 ## 선택형 Workspace NFS
 
-`./platform-installer storage --init`에서 1은 기존 local-path 유지, 2는 경로 감지(기본), 3은 외부 NFS 직접 입력이다. 1은 설정 파일을 만들지 않고 NFS 설치를 생략한다. 2는 로컬 디스크를 관리형 NFS로 구성하거나 이미 마운트된 NAS의 서버와 원본 경로를 찾는다. 감지한 원본이 바뀌면 설치를 중단한다. 현재 onprem은 NFS를 사용한다. 같은 사이트에서는 기존 nfs.yaml을 재사용한다. 다른 사이트에서는 전용 GitOps 저장소에서 기존 서버 주소와 디스크 UUID를 교체한다. 로컬 홈만 사용하려면 workspace를 local-path로 지정하고 해당 사이트의 nfs.yaml을 제외한다.
+`./platform-installer storage --init`에서 1은 기존 local-path 유지, 2는 경로 감지(기본), 3은 외부 NFS 직접 입력이다. 1은 설정 파일을 만들지 않고 NFS 설치를 생략한다. 2는 로컬 디스크를 관리형 NFS로 구성하거나 이미 마운트된 NAS의 서버와 원본 경로를 찾는다. 감지한 원본이 바뀌면 설치를 중단한다. 현재 main은 NFS를 사용한다. 같은 사이트에서는 기존 nfs.yaml을 재사용한다. 다른 사이트에서는 전용 GitOps 저장소에서 기존 서버 주소와 디스크 UUID를 교체한다. 로컬 홈만 사용하려면 workspace를 local-path로 지정하고 해당 사이트의 nfs.yaml을 제외한다.
 
 관리형은 전용 NFSv4.1 이상 서버를 사용한다. `storage --check`로 각 노드 경로와 방화벽을 검사한다. UFW 정책이 필요하면 `storage --configure-firewall`을 실행하고 다시 검사한다. 직접 관리하는 외부 방화벽은 관리자가 노드별 접근을 검증한 뒤에만 `firewall: external`로 표시한다. `verify storage`는 임시 홈과 프로젝트별 검사 Pod 및 파일을 만들고 정리한다. 프로젝트가 없으면 공유 검사는 건너뛴다. 외부 NAS 사용 시 프로젝트 데이터 정리는 수동이다.
 
-관리형 NFS는 `/srv/ai-platform/<cluster>` 아래 workspaces, projects, shared 세 경로만 내보낸다. 신규 설치는 별도 프로젝트 동기화 서비스를 만들지 않는다. 기존 타이머가 있으면 GitOps의 `platform/storage/nfs-migration.md` 전환 절차를 먼저 따른다. 프로젝트가 없는 상태에서 `storage --check`, `storage --install`, `verify storage`를 실행한다. 비공개 GitOps 저장소의 `clusters/onprem/storage.yaml`과 `clusters/onprem/nfs.yaml`을 함께 검토하고 반영하면 Argo CD가 프로젝트별 PVC와 공유 PV를 생성한다. CSI는 개인 홈과 프로젝트 디렉터리를 각각 nfs-workspace, nfs-project로 관리한다. DB와 기존 홈은 변경하지 않는다. 노드 추가 시 인벤토리, 방화벽과 내보내기 허용 목록을 다시 확인한다.
+관리형 NFS는 `/srv/ai-platform/<cluster>` 아래 workspaces, projects, shared 세 경로만 내보낸다. 신규 설치는 별도 프로젝트 동기화 서비스를 만들지 않는다. 기존 타이머가 있으면 GitOps의 `platform/storage/nfs-migration.md` 전환 절차를 먼저 따른다. 프로젝트가 없는 상태에서 `storage --check`, `storage --install`, `verify storage`를 실행한다. 비공개 GitOps 저장소의 `clusters/main/config/storage.yaml`과 `clusters/main/config/nfs.yaml`을 함께 검토하고 반영하면 Argo CD가 프로젝트별 PVC와 공유 PV를 생성한다. CSI는 개인 홈과 프로젝트 디렉터리를 각각 nfs-workspace, nfs-project로 관리한다. DB와 기존 홈은 변경하지 않는다. 노드 추가 시 인벤토리, 방화벽과 내보내기 허용 목록을 다시 확인한다.
 
 ## 프로젝트 영구 삭제와 NFS
 

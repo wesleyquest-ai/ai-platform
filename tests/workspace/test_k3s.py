@@ -22,18 +22,18 @@ PROFILE = {
 class TestWorkspace(unittest.TestCase):
     def test_yaml_profile_without_generated_file(self):
         with TemporaryDirectory() as tmp:
-            cluster = Path(tmp) / "clusters/onprem"
-            cluster.mkdir(parents=True)
-            (cluster / "storage.yaml").write_text(
+            cluster = Path(tmp) / "clusters/main"
+            (cluster / "config").mkdir(parents=True)
+            (cluster / "config/storage.yaml").write_text(
                 "storage:\n  workspace: {storageClass: nfs-workspace}\n  database: {storageClass: local-path}\n"
             )
-            (cluster / "nfs.yaml").write_text(
+            (cluster / "config/nfs.yaml").write_text(
                 "projects: auto\nprojectGi: 5\nsharedGi: 5\nbackend: managed-nfs\n"
                 "server: 192.0.2.5\nrootPath: /exports/demo\nmount: /exports\nminFreeGi: 20\n"
             )
             self.assertEqual(
                 k3s.load_profile(cluster),
-                {**PROFILE, "shared": "/exports/demo/onprem/shared"},
+                {**PROFILE, "shared": "/exports/demo/main/shared"},
             )
 
     def test_storage_guard(self):

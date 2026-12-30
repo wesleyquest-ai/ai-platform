@@ -64,7 +64,7 @@ def state(settings, project, env):
                 and row.get("health", {}).get("status") == "Healthy"
             )
 
-        access = app("onprem-pipeline-access-" + env)
+        access = app("pipeline-access-" + env)
         granted = any(
             o.get("namespace") == ns
             and o["kind"] == "RoleBinding"
@@ -72,7 +72,7 @@ def state(settings, project, env):
             and o.get("status") == "Synced"
             for o in access.get("resources", [])
         )
-        installed = ready(app("onprem-airflow-" + env)) and ready(app(ns + "-policies"))
+        installed = ready(app("airflow-" + env)) and ready(app(ns + "-policies"))
     cfg, _ = airflow.connection(settings, project, env)
     if not access:
         status = "Not installed"

@@ -1,11 +1,15 @@
 import { useEffect } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import { sessionQuery } from "./api"
+import { attemptKey, sessionQuery } from "./api"
 
 export function useSessionActivity(enabled: boolean) {
   const client = useQueryClient()
   useEffect(() => {
     if (!enabled) return
+    // Keep the guard through immediate 401s after a callback, then allow a new SSO flow.
+    const stable = window.setTimeout(() => {
+      try { sessionStorage.removeItem(attemptKey) } catch { /* Storage may be disabled. */ }
+    }, 10_000)
     let next = 0
     const controller = new AbortController()
     const signal = controller.signal
@@ -21,6 +25,9 @@ export function useSessionActivity(enabled: boolean) {
     for (const type of ["keydown", "pointerdown", "wheel", "touchstart"]) {
       window.addEventListener(type, notify, { capture: true, passive: true, signal })
     }
-    return () => controller.abort()
+    return () => {
+      window.clearTimeout(stable)
+      controller.abort()
+    }
   }, [client, enabled])
 }

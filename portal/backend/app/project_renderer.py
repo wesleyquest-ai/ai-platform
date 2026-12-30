@@ -5,12 +5,17 @@ import re
 
 import yaml
 
+if __package__:
+    from .cluster_config import POLICIES_DIR, PORTAL_OVERLAY
+else:
+    from cluster_config import POLICIES_DIR, PORTAL_OVERLAY
+
 # Bump only when the generated manifest contract changes incompatibly.
 FORMAT_VERSION = "9"
 FORMAT_PATH = "projects/renderer-version"
 TEMPLATES = ("application", "namespace", "policies")
 INDEX = "projects/kustomization.yaml"
-OVERLAY = "apps/portal/overlays/development"
+OVERLAY = PORTAL_OVERLAY
 CATALOG = f"{OVERLAY}/projects.json"
 DELETED = f"{OVERLAY}/deleted.json"
 PHASES = ("freeze", "release")
@@ -42,7 +47,7 @@ def paths(key):
     return {
         "namespace": f"projects/{key}/namespace/kustomization.yaml",
         "policies": f"projects/{key}/policies/kustomization.yaml",
-        "application": f"clusters/onprem/project-policies/{key}-dev-policies.yaml",
+        "application": f"{POLICIES_DIR}/{key}-dev-policies.yaml",
     }
 
 
@@ -50,7 +55,7 @@ def production_paths(key):
     return {
         "namespace": f"projects/{key}/production-namespace/kustomization.yaml",
         "policies": f"projects/{key}/production/kustomization.yaml",
-        "application": f"clusters/onprem/project-policies/{key}-prod-policies.yaml",
+        "application": f"{POLICIES_DIR}/{key}-prod-policies.yaml",
     }
 
 

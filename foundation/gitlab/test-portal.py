@@ -59,15 +59,17 @@ def get(kind, name, ns):
 def patches():
     result = []
     for kind, name, version in [
+        ("ConfigMap", "portal-verification", "v1"),
+        ("Job", "portal-verify", "batch/v1"),
         ("ServiceAccount", "portal-reader", "v1"),
         ("ConfigMap", "portal-projects", "v1"),
-        ("ConfigMap", "portal-postgres-init", "v1"),
-        ("Service", "portal-postgres", "v1"),
+        ("ConfigMap", "pipeline-catalog", "v1"),
+        ("ConfigMap", "pipeline-catalog-prod", "v1"),
+        ("Ingress", "workspace", "networking.k8s.io/v1"),
+        ("Ingress", "service-gateway", "networking.k8s.io/v1"),
         ("Service", "portal-session-redis", "v1"),
         ("Deployment", "portal-session-redis", "apps/v1"),
-        ("StatefulSet", "portal-postgres", "apps/v1"),
         ("Ingress", "portal", "networking.k8s.io/v1"),
-        ("NetworkPolicy", "portal-postgres", "networking.k8s.io/v1"),
         ("NetworkPolicy", "portal-session-redis", "networking.k8s.io/v1"),
     ]:
         result.append(
@@ -113,7 +115,7 @@ def application(url, revision):
     source = {
         "repoURL": url,
         "targetRevision": revision,
-        "path": "apps/portal/overlays/development",
+        "path": "apps/portal/overlays/main",
         "kustomize": {"namespace": NS, "patches": patches()},
     }
     return resource(
@@ -186,7 +188,7 @@ def main():
         parser.error("Supply full GitOps SHA and image SHA")
     app = application(url, args.revision)
     kube("create", "--dry-run=server", "-f", "-", obj=app)
-    if not get("application", "onprem-portal-dev", ARGO):
+    if not get("application", "portal", ARGO):
         sys.exit("Missing baseline portal application")
     create(resource("Namespace", NS))
     project = {
@@ -269,7 +271,7 @@ def kube_status():
             "get",
             "applications.argoproj.io",
             APP,
-            "onprem-portal-dev",
+            "portal",
             "-o",
             "custom-columns=APP:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status,REV:.status.sync.revision",
         )
@@ -283,7 +285,7 @@ def tokens(group, revision, tag, registry):
     gitops=Project.find_by_full_path(group+'/gitops')
     source=Project.find_by_full_path(group+'/ai-platform')
     raise 'GitLab revision mismatch' unless gitops.repository.commit('main').id==revision && source.repository.commit('main').id==tag
-    manifest=gitops.repository.blob_at(revision,'apps/portal/overlays/development/kustomization.yaml').data
+    manifest=gitops.repository.blob_at(revision,'apps/portal/overlays/main/kustomization.yaml').data
     images=YAML.safe_load(manifest)['images']
     %w[backend frontend].each do |c|
       raise 'Image mismatch' unless images.include?({'name'=>registry+'/'+group+'/ai-platform/portal-'+c,'newTag'=>tag})

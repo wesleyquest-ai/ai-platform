@@ -127,7 +127,7 @@ function ServiceDetail({ row, dashboard }: { row: NamespaceMetrics; dashboard?: 
         })}
       </div>
       {(row.service === "portal" ||
-        row.namespace.startsWith("portal-") ||
+        row.namespace === "portal" ||
         row.pods?.some((p) => /^portal-(frontend|backend)-/.test(p.name))) && (
         <PortalRollout row={row} syncing={!!rolling} delayed={delayed} />
       )}

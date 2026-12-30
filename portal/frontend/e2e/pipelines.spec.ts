@@ -271,7 +271,7 @@ test("portal rollout distinguishes target, running, database and degraded sync",
     limits: usage,
     requests: usage,
     service: "portal",
-    namespace: "portal-dev",
+    namespace: "portal",
     pods: [{ name: "portal-backend-a", ready: true, phase: "Running", images: ["test/portal-backend:old"] }],
   }
   r["/infrastructure"] = {
@@ -284,16 +284,16 @@ test("portal rollout distinguishes target, running, database and degraded sync",
     usage_groups: [{ name: "platform", usage, namespaces: [row] }],
   }
   r["/infrastructure/services/portal"] = {
-    desired: { namespace: "portal-dev", images: { "portal-backend": "test/portal-backend:new" } },
+    desired: { namespace: "portal", images: { "portal-backend": "test/portal-backend:new" } },
     schema: { missing: 1, latest: "019" },
     replicas: { "portal-backend": { desired: 2, ready: 1, updated: 1 } },
   }
   r["/infrastructure/services/gitops"] = {
-    "portal-dev": [{ name: "portal", sync: "OutOfSync", health: "Degraded", operation: "Failed" }],
+    "portal": [{ name: "portal", sync: "OutOfSync", health: "Degraded", operation: "Failed" }],
   }
   r["/infrastructure/services/history"] = { namespaces: {} }
   await page.goto("/infrastructure/services")
-  await page.getByRole("button", { name: /portal-dev/i }).click()
+  await page.locator('button[data-resource-key="portal"]').click()
   await expect(page.getByText("Version differs")).toBeVisible()
   await expect(page.getByText("1 / 2 ready")).toBeVisible()
   await expect(page.getByText(/migration.*missing/)).toBeVisible()
@@ -305,7 +305,7 @@ test("portal rollout distinguishes target, running, database and degraded sync",
     sync: "OutOfSync",
     started: new Date().toISOString(),
   }
-  r["/infrastructure/services/gitops"] = { "portal-dev": [app] }
+  r["/infrastructure/services/gitops"] = { "portal": [app] }
   await page.getByRole("button", { name: "Refresh", exact: true }).click()
   await expect(page.getByText("Rolling out", { exact: true })).toBeVisible()
   app.started = new Date(Date.now() - 16 * 60 * 1000).toISOString()

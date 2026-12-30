@@ -64,7 +64,7 @@ def test_live_guards(monkeypatch):
     parent = {
         "spec": {
             "source": {"repoURL": URL, "path": services.MANAGED, "targetRevision": "main"},
-            "project": "onprem-project-policies",
+            "project": "project-policies",
             "syncPolicy": {"automated": {"prune": True, "allowEmpty": True}},
         },
         "metadata": {},
@@ -73,11 +73,11 @@ def test_live_guards(monkeypatch):
     app = yaml.safe_load(PROD[REG])
     app["metadata"]["uid"] = "uid"
     app["metadata"]["annotations"]["argocd.argoproj.io/tracking-id"] = (
-        "onprem-services:argoproj.io/Application:argocd/" + APP
+        "services:argoproj.io/Application:argocd/" + APP
     )
     api = Mock()
     api.get_namespaced_custom_object.side_effect = lambda *args, **kw: (
-        parent if args[4] == "onprem-services" else app
+        parent if args[4] == "services" else app
     )
     monkeypatch.setattr(settings, "_core_api", lambda *_: nullcontext(api))
     monkeypatch.setattr(settings.client, "CustomObjectsApi", lambda _: api)

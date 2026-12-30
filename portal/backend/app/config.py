@@ -108,4 +108,4 @@ class Settings(BaseSettings, OIDCSettings):
 
     prometheus_url: HttpUrl | None = None
     infrastructure_enabled: bool = False
-    infrastructure_platform_namespaces: set[str] = {"argocd", "monitoring", "portal-dev"}
+    infrastructure_platform_namespaces: set[str] = {"argocd", "monitoring", "portal"}

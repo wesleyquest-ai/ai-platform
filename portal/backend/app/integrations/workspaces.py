@@ -125,7 +125,7 @@ def check_policies(policies, expected_egress=None):
     ):
         raise HTTPException(409, "Review service egress isolation before starting.")
     portal = {
-        "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "portal-dev"}},
+        "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "portal"}},
         "podSelector": {"matchLabels": {APP: "portal-backend"}},
     }
     if (

@@ -205,7 +205,7 @@ def test_automation_preflight(monkeypatch):
             drain.require_automation(Mock())
     argo.get_namespaced_custom_object.side_effect = [
         spec("projects"),
-        spec("clusters/onprem/project-policies"),
+        spec("clusters/main/project-policies"),
     ]
     drain.require_automation(Mock())
 
