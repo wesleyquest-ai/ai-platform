@@ -1,3 +1,4 @@
+import { Choice } from "@/components/common/filters"
 import { RotateCw } from "lucide-react"
 import { useState } from "react"
 import { TaskGraph } from "./task-graph"
@@ -8,16 +9,56 @@ import { Diagnosis } from "@/components/common/diagnosis"
 import { Button } from "@/components/ui/button"
 import { useDashboardQuery, runningRefreshMs } from "@/lib/dashboard-query"
 type Task = { id: string; state: string; attempt: number; index: number; duration: number | null }
-export function Tasks({ path, run, canRun }: { path: string; run: Run; canRun: boolean }) {
+export function Tasks({
+  path,
+  run,
+  canRun,
+  logs,
+  selected,
+  select,
+}: {
+  path: string
+  run: Run
+  canRun: boolean
+  logs: boolean
+  selected: string
+  select: (key: string) => void
+}) {
   const query = useDashboardQuery({
     ...apiQuery<{ tasks: Task[]; more: boolean }>(path + "/tasks", [path, "tasks", run.state]),
     refetchInterval: active(run.state) ? runningRefreshMs : false,
   })
-  const [selected, select] = useState("")
   const tasks = query.data?.tasks ?? []
   const key = (task: Task) => task.id + ":" + task.index
   const failed = tasks.filter((t) => t.state === "failed")
   const task = tasks.find((t) => key(t) === selected)
+  if (logs && canRun)
+    return (
+      <section aria-label="Task logs" className="min-w-0 space-y-3 p-4">
+        <p className="break-all font-mono text-xs text-muted-foreground">{run.id}</p>
+        <QueryFeedback query={query} />
+        {query.data && !query.error && (
+          <>
+            {tasks.some((t) => t.attempt > 0) ? (
+              <Choice
+                label="Task"
+                value={task ? selected : ""}
+                onChange={select}
+                options={[
+                  ["", "Select a task"],
+                  ...tasks
+                    .filter((t) => t.attempt > 0)
+                    .map((t) => [key(t), t.id + (t.index >= 0 ? " [" + t.index + "]" : "")] as const),
+                ]}
+              />
+            ) : (
+              <p>No task attempts yet.</p>
+            )}
+            {task && task.attempt > 0 && <Logs key={selected + ":" + task.attempt} task={task} path={path} />}
+          </>
+        )}
+      </section>
+    )
   return (
     <section aria-label="Tasks" className="min-w-0 space-y-3 p-4">
       <div className="flex flex-wrap justify-between gap-2 text-sm font-semibold">
@@ -53,7 +94,6 @@ export function Tasks({ path, run, canRun }: { path: string; run: Run; canRun: b
       )}
       <TaskGraph base={path.split("/runs/")[0]} tasks={tasks} />
       <QueryFeedback query={query} />
-      {task && canRun && !query.error && <Logs key={selected + ":" + task.attempt} task={task} path={path} />}
       {!query.error &&
         [...tasks]
           .sort((a, b) => Number(b.state === "failed") - Number(a.state === "failed"))
@@ -70,9 +110,8 @@ export function Tasks({ path, run, canRun }: { path: string; run: Run; canRun: b
                   variant="outline"
                   size="sm"
                   disabled={!item.attempt}
-                  aria-expanded={key(item) === selected}
                   aria-label={"Logs for " + item.id}
-                  onClick={() => select(key(item) === selected ? "" : key(item))}
+                  onClick={() => select(key(item))}
                 >
                   Logs
                 </Button>

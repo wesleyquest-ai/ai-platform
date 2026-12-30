@@ -12,7 +12,7 @@ import { projectsQuery } from "@/features/projects/api"
 import { mineQuery } from "@/features/workspaces/api"
 import {catalogQuery} from "@/features/applications/api"
 import {pipelineDirectory,pipelineLink} from "@/features/pipelines/pipeline-api"
-import { deploymentQuery } from "@/features/deployments/api"
+import { deploymentSummaryQuery } from "@/features/deployments/api"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 
 type Destination = { label: string; href: string; context: string; favorite?: boolean }
@@ -29,7 +29,7 @@ function Results({ user }: { user: PortalUser | null }) {
   const mine = useDashboardQuery({ ...mineQuery, ...options, enabled: projects.data?.demo === false && hasWorkspaceRole(user) })
   const apps=useDashboardQuery({...catalogQuery(user),...options,staleTime:30000,enabled:live&&!!user})
   const pipelines=useDashboardQuery({...pipelineDirectory,...options,staleTime:30000,enabled:live})
-  const releases = useDashboardQuery({ ...deploymentQuery(), ...options, enabled: live })
+  const releases = useDashboardQuery({ ...deploymentSummaryQuery, ...options, enabled: live })
   const prefs = usePreferences(projects.data?.demo === false).data
   const groups: Record<string, Destination[]> = {
     "Favorites & recent": [], "Quick actions": [], Pages: [], Projects: [], Workspaces: [],Pipelines:[], Applications:[], Services: [],

@@ -1,4 +1,4 @@
-import { attention, type Release } from "../deployments/api"
+import { attention, type ReleaseSummary } from "../deployments/api"
 import { QuotaMeter } from "@/components/common/resource-meter"
 import { ArrowRight, Star } from "lucide-react"
 import { Link } from "react-router"
@@ -13,7 +13,7 @@ export function MyProjects({
   resources,
   deployments,
 }: {
-  deployments?: Release[]
+  deployments?: ReleaseSummary[]
   projects: ProjectDirectory
   resources?: Record<string, { usage: ComputeResources; limits: ComputeResources }>
 }) {
@@ -26,10 +26,10 @@ export function MyProjects({
     if (attention(release)) summary.issues++
     byProject.set(release.project, summary)
   }
-  const rows = [...projects.items].sort(projectOrder(data)).slice(0, 4)
+  const rows = [...projects.items].sort(projectOrder(data)).slice(0, 5)
 
   return (
-    <section className="space-y-3" aria-label="My projects">
+    <section className="@container/projects min-w-0 space-y-3" aria-label="My projects">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2>My projects</h2>
         <Link
@@ -40,7 +40,7 @@ export function MyProjects({
           <ArrowRight className="size-4" />
         </Link>
       </div>
-      <div className={rows.length > 1 ? "grid gap-3 @2xl/main:grid-cols-2" : "grid"}>
+      <div className={rows.length > 1 ? "grid gap-3 @2xl/projects:grid-cols-2" : "grid"}>
         {rows.map((project) => {
           const values = resources?.[project.id]
           const { dev, prod, issues } = byProject.get(project.id) ?? { dev: 0, prod: 0, issues: 0 }

@@ -27,18 +27,13 @@ function total(values: (number | null | undefined)[]) {
   return sum
 }
 
-export function serviceDemand(data: InfrastructureSnapshot, key: Key) {
-  const rows = platformRows(data)
-  return { usage: total(rows.map((r) => r.usage[key])), requests: total(rows.map((r) => r.requests?.[key])) }
-}
-
-export function isCheckNamespace(namespace: string) {
+function isCheckNamespace(namespace: string) {
   return /-(dev|prod)-check$/.test(namespace)
 }
 
-export function platformServices(data: InfrastructureSnapshot) {
-  const groups = new Map<string, NamespaceMetrics[]>()
-  for (const row of platformRows(data)) {
+export function serviceGroups<T extends Pick<NamespaceMetrics, "service" | "namespace">>(rows: T[]) {
+  const groups = new Map<string, T[]>()
+  for (const row of rows) {
     const label = row.service || row.namespace
     const service = isCheckNamespace(label) ? label.replace(/-check$/, "") : label
     const env =
@@ -53,16 +48,40 @@ export function platformServices(data: InfrastructureSnapshot) {
       members.find((r) => r.namespace === r.service && !isCheckNamespace(r.namespace)) ??
       members.find((r) => !r.namespace.endsWith("-check")) ??
       members[0]
+    return { primary, members, env, name }
+  })
+}
+
+type Health = Pick<NamespaceMetrics, "service" | "namespace"> & { status: string }
+type HealthSnapshot = {
+  status: "live"
+  services: Health[]
+  running_pods: number | null
+  nodes: Pick<InfrastructureSnapshot["nodes"][number], "ready" | "memory_pressure" | "disk_pressure">[]
+}
+export const healthQuery = apiQuery<HealthSnapshot | { status: "disabled" }>("/infrastructure/health")
+
+const statusOrder = ["Needs attention", "Unknown", "Ready", "Idle"]
+export function servicePriority(status: string) {
+  return statusOrder.indexOf(status)
+}
+function groupStatus(states: string[]) {
+  return statusOrder.find((status) => states.includes(status)) ?? "Unknown"
+}
+
+export function serviceHealth(rows: Health[]) {
+  return serviceGroups(rows).map(({ primary, members, env, name }) => {
+    const status = groupStatus(members.map((r) => r.status))
+    return { row: { namespace: primary.namespace, service: name }, status, env }
+  })
+}
+
+export function platformServices(data: InfrastructureSnapshot) {
+  return serviceGroups(platformRows(data)).map(({ primary, members, env, name }) => {
     const pods = members.flatMap((r) => r.pods ?? [])
     const count = members.every((r) => r.pods != null) ? pods.length : undefined
     const ready = pods.filter((p) => p.ready && p.phase === "Running").length
-    const status = pods.some((p) => p.ready === false || p.phase !== "Running")
-      ? "Needs attention"
-      : count === 0
-        ? "Idle"
-        : count && count === ready
-          ? "Ready"
-          : "Unknown"
+    const status = groupStatus(members.map((r) => r.service_status ?? "Unknown"))
     function aggregate(field: "usage" | "requests" | "limits") {
       function sum(metric: Key) {
         const readings = members.map(

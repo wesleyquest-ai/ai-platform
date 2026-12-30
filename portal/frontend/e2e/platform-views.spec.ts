@@ -101,6 +101,7 @@ test("platform services combine check namespaces within the same environment", a
   const namespaces = ["airflow-dev", "airflow-dev-check", "airflow-prod"].map((namespace) => ({
     namespace,
     service: namespace,
+    service_status: namespace.endsWith("-check") ? "Needs attention" : "Ready",
     usage,
     pods: [{ name: namespace, phase: "Running", ready: true }],
   }))
@@ -120,6 +121,7 @@ test("platform services combine check namespaces within the same environment", a
   await expect(cards).toContainText("Platform services1")
   await expect(cards).toContainText("Running pods2")
   await expect(cards).toContainText("2 cores")
+  await expect(page.locator('[data-resource-key="airflow-dev"]')).toContainText("Needs attention")
   await page.locator('[data-resource-key="airflow-dev"]').click()
   await page.getByRole("combobox", { name: "Service namespace" }).click()
   await page.getByRole("option", { name: "airflow-dev-check" }).click()

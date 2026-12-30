@@ -2,14 +2,14 @@ import { QuotaMeter } from "@/components/common/resource-meter"
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { Info } from "lucide-react"
-import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card } from "@/components/ui/card"
 import { quantity } from "@/lib/quota"
-import { QuotaSummary } from "./quota-meter"
 import { projectUsageQuery, type KubernetesProjectDetail, type UsageReading } from "./api"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { UsageHistory } from "@/components/charts/usage-history"
 
 import { quotaEntry, metrics, type Metric } from "./quota-metrics"
+
 import { QuotaTable } from "./quota-table"
 const explanations = {
   no_data: "No samples yet",
@@ -48,13 +48,6 @@ export function ProjectUsage({
 
   return (
     <>
-      {quota && (
-        <Card className="gap-4 p-5 shadow-none">
-          <CardTitle>Allocated / project quota</CardTitle>
-          <QuotaSummary entries={quota.entries} title={production ? "Production" : "Development"} />
-          <CardDescription>Each pod must also fit on one node.</CardDescription>
-        </Card>
-      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold">Current usage</h2>
         {usage?.evaluated_at && (
@@ -91,7 +84,7 @@ export function ProjectUsage({
                   {hard === null ? "Quota unavailable" : "/ " + format(hard)}
                 </span>
               </div>
-              <div className="mt-auto min-h-4 text-xs text-muted-foreground">
+              <div className="min-h-4 text-xs text-muted-foreground">
                 {used === null ? (
                   missing(metric)
                 ) : (
@@ -108,15 +101,9 @@ export function ProjectUsage({
         <summary className="focus-ring cursor-pointer px-5 py-3 text-sm font-medium">
           Quota details · Requests and limits
         </summary>
-        <CardHeader className="p-5">
-          <CardTitle>
-            <h2>Resource quotas</h2>
-          </CardTitle>
-          <CardDescription>Requests and limits show allocated amounts against quota.</CardDescription>
-        </CardHeader>
         {!quotas.length && <EmptyState message="No resource quotas are configured." />}
         {quotas.map((q) => (
-          <QuotaTable key={q.name} quota={q} actual={actual} />
+          <QuotaTable key={q.name} quota={q} />
         ))}
       </details>
     </>

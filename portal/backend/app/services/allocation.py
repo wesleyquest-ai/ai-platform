@@ -114,7 +114,7 @@ def project_namespaces(settings, ids):
 
 
 async def read_infrastructure(
-    settings: Settings, ids: set[str], *, detailed: bool = False
+    settings: Settings, ids: set[str], *, detailed: bool = False, health_only: bool = False
 ) -> InfrastructureSnapshot | InfrastructureDisabled:
     if not settings.infrastructure_enabled:
         return InfrastructureDisabled()
@@ -129,6 +129,7 @@ async def read_infrastructure(
             project_namespaces(settings, ids),
             settings.infrastructure_platform_namespaces,
             detailed=detailed,
+            health_only=health_only,
             inventory_nodes=capacity.nodes if capacity else None,
         )
     except (httpx.HTTPError, ValueError) as exc:

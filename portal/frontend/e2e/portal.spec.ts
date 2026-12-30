@@ -7,7 +7,8 @@ test("overview pauses polling and manual refresh updates all visible summaries",
   await page.clock.install()
   const { calls } = await mockPortal(page)
   await page.goto("/")
-  await expect(page.getByText("Recent deployments", { exact: true })).toBeVisible()
+  await expect(page.getByRole("heading",{name:"My projects"})).toBeVisible()
+  await expect(page.getByText("Recent deployments", { exact: true })).toHaveCount(0)
   await expect(refresh(page)).toBeEnabled()
   const toggle = page.getByRole("checkbox", { name: "Auto-refresh" })
   await toggle.press("Space")
@@ -102,7 +103,7 @@ test("seven-day chart distinguishes missing data from measured zero", async ({ p
   const sample = { cpu_cores: 1, memory_bytes: 1024 ** 3 }
   responses["/auth/session"] = { ...session, user: { ...session.user, admin: true } }
   responses["/admin/operations"] = { items: [] }
-  responses["/infrastructure"] = { status: "disabled" }
+  responses["/infrastructure"] = { status: "live", nodes:[],usage_groups:[],usage:sample,allocatable:sample }
   responses["/overview/usage"] = {
     status: "live",
     evaluated_at: new Date().toISOString(),
@@ -119,8 +120,11 @@ test("seven-day chart distinguishes missing data from measured zero", async ({ p
     route.fulfill({ json: route.request().url().endsWith("=7d") ? samples : [] }),
   )
   await page.goto("/")
-  await page.locator("summary").filter({hasText:"Cluster usage history"}).click()
+  await expect(page.getByText("Cluster usage history")).toHaveCount(0)
+  await page.goto("/infrastructure")
   await page.getByRole("button", { name: "7d", exact: true }).click()
+  await expect(page).toHaveURL(/window=7d/)
+  await page.reload()
   await expect(page.getByText(/73\/169 hourly samples/)).toBeVisible()
   await expect(page.getByText(/96 missing/)).toBeVisible()
   await expect(page.getByText(/169\/169 hourly samples/)).toBeVisible()

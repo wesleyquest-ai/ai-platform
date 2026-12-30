@@ -6,14 +6,13 @@ import {
   Comparison,
   environmentFilter,
 } from "@/components/common/environment-table"
-import { useProjectEnvironment } from "../projects/environment"
-import { Link, useSearchParams } from "react-router"
+import { useEnvironmentFilters } from "../projects/environment"
+import { Link } from "react-router"
 import { SnapshotView } from "./pipeline-summary"
 import { StatusFilters } from "@/components/common/status-filters"
 import { matches, pipelineRows, version } from "./pipeline-filters"
 
 import { pageNumber } from "@/lib/list"
-import { filterParams } from "@/lib/filter-params"
 import { Pagination } from "@/components/common/pagination"
 import { EnvironmentFilters } from "@/components/common/environment-filters"
 import { PageHeading } from "@/components/common/page-heading"
@@ -27,8 +26,7 @@ import { envs, usePipelineHealth, pipelineLink, type PipelineItem } from "./pipe
 
 export default function PipelineDirectory({ project }: { project?: string }) {
   const { pins, toggle } = usePins("pipeline-pins")
-  const [params, set] = useSearchParams()
-  const { remember } = useProjectEnvironment()
+  const { params, reset, change, clear } = useEnvironmentFilters(project, "dag")
   const env = environmentFilter(params)
   const scope = project ?? params.get("project") ?? ""
   const status = ["Failed", "Running", "Paused", "Unavailable"].find((s) => params.get("status") === s) ?? ""
@@ -77,13 +75,7 @@ export default function PipelineDirectory({ project }: { project?: string }) {
   const target = params.get("target") || env
   const selectedEnv = target === "prod" ? "prod" : "dev"
   const selectedProject = project ?? params.get("source") ?? scope
-  const reset = ["source", "target", "run", "list", "review"]
   const nav = useResourceNavigation("dag", reset, !loading)
-  function change(key: string, value: string) {
-    if (key === "env") remember(project, value)
-    const next = filterParams(params, key, value, ["dag", ...reset, ...(key === "page" ? [] : ["page"])])
-    set(next, { replace: true })
-  }
   function select(item: PipelineItem) {
     nav.open(item.dag, { target: item.environment ?? "dev", ...(!project ? { source: item.project } : {}) })
   }
@@ -133,7 +125,6 @@ export default function PipelineDirectory({ project }: { project?: string }) {
         <SnapshotView
           previous={item.health.previous}
           stale={item.health.stale}
-          checked={item.health.checked}
           data={item.health.snapshot}
           loading={!item.health.checked}
         />
@@ -171,10 +162,7 @@ export default function PipelineDirectory({ project }: { project?: string }) {
           sort={sort}
           projects={project ? undefined : (directory.data?.projects ?? items.map((i) => i.project))}
           change={change}
-          clear={() => {
-            remember(project, "")
-            set({})
-          }}
+          clear={clear}
         />
         {pending > 0 && (
           <span role="status" className="text-xs text-muted-foreground">

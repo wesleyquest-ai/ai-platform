@@ -1,12 +1,10 @@
-import {useRemovalSubmitted} from "@/components/common/resource-page"
+import { useRemovalSubmitted } from "@/components/common/resource-page"
 import { useState } from "react"
 import { Link } from "react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { activityKey } from "@/components/operations/api"
-import { WorkloadActions } from "@/components/common/workload-actions"
 import { ConfirmAction } from "@/components/common/confirm-action"
 import { SubmissionWarning } from "@/components/operations/change-guidance"
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { Button } from "@/components/ui/button"
 import { apiQuery, postApi, isTemporaryFailure } from "@/lib/api"
 import type { Env } from "./pipeline-api"
@@ -37,7 +35,7 @@ export function PipelineControls({
   canRun,
   refresh,
 }: Props) {
-  const removalSubmitted=useRemovalSubmitted()
+  const removalSubmitted = useRemovalSubmitted()
   const client = useQueryClient()
   const [action, choose] = useState<Action>()
   const path =
@@ -49,9 +47,6 @@ export function PipelineControls({
     encodeURIComponent(dag) +
     "/" +
     action
-  const activity =
-    "/activity?" +
-    new URLSearchParams({ resource: "pipeline", project, environment: env, q: dag.slice(0, 100) })
   const review = useQuery({
     ...apiQuery<Review>(path),
     enabled: !!action,
@@ -70,7 +65,9 @@ export function PipelineControls({
       )
       return { ...(await response.json()), removed: action === "delete" }
     },
-    onSuccess:result=>{if(result.removed)removalSubmitted()},
+    onSuccess: (result) => {
+      if (result.removed) removalSubmitted()
+    },
     onSettled: async () => {
       await Promise.all([
         refresh(),
@@ -97,28 +94,32 @@ export function PipelineControls({
   }
   return (
     <>
-      <WorkloadActions activity={activity} disabled={submit.isPending || !!action}>
-        {canRun && (
-          <>
-            <DropdownMenuItem disabled={disabled || locked} onSelect={() => start(schedule)}>
-              {labels[schedule]}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              variant="destructive"
-              disabled={disabled || locked || !versioned || !paused || active}
-              onSelect={() => start("delete")}
-            >
-              {!versioned
-                ? "Delete unavailable · No published version"
-                : paused && !active
-                  ? "Delete pipeline"
-                  : active
-                    ? "Delete after runs finish"
-                    : "Pause before deleting"}
-            </DropdownMenuItem>
-          </>
-        )}
-      </WorkloadActions>
+      {canRun && (
+        <div className="flex flex-wrap items-center gap-2 p-4">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={disabled || locked || !!action}
+            onClick={() => start(schedule)}
+          >
+            {labels[schedule]}
+          </Button>
+          <Button
+            variant="destructive"
+            size="sm"
+            disabled={disabled || locked || !!action || !versioned || !paused || active}
+            onClick={() => start("delete")}
+          >
+            {!versioned
+              ? "Delete unavailable · No published version"
+              : active
+                ? "Delete after runs finish"
+                : !paused
+                  ? "Pause before deleting"
+                  : "Delete pipeline"}
+          </Button>
+        </div>
+      )}
       {action && review.data && !review.isFetching && !review.error && !submit.isPending && (
         <ConfirmAction
           title={labels[action]}

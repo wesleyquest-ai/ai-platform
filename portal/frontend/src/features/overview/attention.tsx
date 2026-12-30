@@ -4,7 +4,7 @@ import { activityQuery } from "@/components/operations/api"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { TriangleAlert } from "lucide-react"
 import { Link } from "react-router"
-import { attention, failed, type Release } from "../deployments/api"
+import { attention, failed, type ReleaseSummary } from "../deployments/api"
 import type { ComputeResources } from "../infrastructure/api"
 import { metrics } from "../infrastructure/utilization"
 
@@ -23,7 +23,7 @@ export function OverviewAttention({
   workspaceIssues: number
   projects: Project[]
   problemCount: number
-  deployments?: Release[]
+  deployments?: ReleaseSummary[]
   readings?: Record<string, Reading>
 }) {
 

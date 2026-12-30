@@ -53,6 +53,7 @@ def router(ctx: Context) -> APIRouter:
         pin: list[str] = Query(default=[]),
         release: str = "",
         scope: str = "",
+        summary: bool = False,
     ):
         if user is None:
             raise HTTPException(401, "Sign in to view deployments.")
@@ -78,6 +79,12 @@ def router(ctx: Context) -> APIRouter:
             rows = await asyncio.to_thread(deployments.read, settings, allowed)
             if page:
                 return deployment_page(rows, page, env, q, status, sort, pin, release, scope)
+            if summary:
+                fields = (
+                    "project", "service", "application", "environment", "health", "sync",
+                    "operation", "ready", "desired",
+                )
+                return [{key: row.get(key) for key in fields} for row in rows]
             return rows
         except (ApiException, ConfigException, HTTPError, OSError) as exc:
             raise HTTPException(503, "Deployment data unavailable. Check portal-reader access.") from exc

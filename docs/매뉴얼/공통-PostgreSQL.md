@@ -1,8 +1,8 @@
 # PostgreSQL 설치와 기존 사이트 전환
 
-[설치 매뉴얼](README.md) · [API 10 통합 패치](platform-postgres.zip)
+[설치 매뉴얼](README.md) · [플랫폼 운영](플랫폼-운영.md)
 
-패치 기준은 ai-platform `ef07bec`와 gitops `f072e54`다. 이전 초기화 패치를 포함한다. 이미 변경을 적용한 저장소에는 중복 적용하지 않는다. 아래 GitOps 경로는 별도 GitOps 저장소 루트를 기준으로 한다.
+두 저장소의 설치 API 10 호환성을 확인한다. 아래 GitOps 경로는 별도 GitOps 저장소 루트를 기준으로 한다.
 
 설치 API 10에서 CloudNativePG가 세 클러스터를 관리한다. DB 연결은 클러스터 내부 TCP 5432만 사용한다.
 
@@ -25,7 +25,7 @@ GitOps 루트의 `clusters/main/scripts/database/`에서 DB 작업별 실행 파
 | `migrate-keycloak.py` | Keycloak 사전 백업, 격리 복원 시험, 중단 후 최종 이전 |
 | `backup-platform.py` | 이전 완료 후 플랫폼 PostgreSQL 논리 백업 |
 
-각 명령은 `--help`로 인자를 확인할 수 있다. `migrate-keycloak.py`에 백업 경로만 전달하면 최종 이전을 시도한다. 사전 점검에서는 `--backup-only` 또는 `--test-restore`를 지정한다.
+각 명령은 `--help`로 인자를 확인할 수 있다. `migrate-keycloak.py`에 백업 경로만 전달하면 최종 이전을 시도한다. 원본과 빈 대상의 연결은 `--preflight`로 검사한다. 백업만 만들 때는 `--backup-only`, 격리 복원 시험에는 `--test-restore`를 사용한다.
 
 ## 신규 설치
 
@@ -47,11 +47,13 @@ sudo k3s kubectl get pvc -A
 
 **기존 Argo CD 등록 전환** 기존 `onprem-*` Application과 AppProject의 YAML, 배포 리비전, 자동 동기화 정책, Helm releaseName과 PV 경로를 접근이 제한된 곳에 기록한다. 새 이름이 다른 앱이나 프로젝트에 사용 중이면 중단한다. GitOps 경로가 바뀌므로 기존 앱은 자동 동기화를 끄고 현재 정상 리비전에 고정한다. 다중 소스 앱은 Git 소스만 고정하고 Helm 버전을 유지한다. 기존 리소스의 [추적 정보](https://argo-cd.readthedocs.io/en/stable/user-guide/resource_tracking/)를 확인하고, 각 서비스의 전환 직전에만 이전 Application을 [비연쇄 삭제](https://argo-cd.readthedocs.io/en/stable/user-guide/app_deletion/)한다. 예를 들어 `argocd app delete onprem-identity --cascade=false`는 Keycloak 최종 덤프 검증 후 새 identity 등록 직전에 실행한다. 이전과 새 앱을 동시에 동기화하지 않는다. 인계 후 실제 서비스와 PVC UID, 새 앱의 관리 리소스를 확인하고 참조가 사라진 이전 AppProject만 정리한다. 실패하면 새 앱 동기화를 중단하고 비연쇄로 등록을 해제한 뒤 이전 리비전과 수동 동기화 설정으로 이전 등록을 복구한다. DB 쓰기 재개 후에는 데이터 복구 절차도 따른다.
 
-기존 사이트는 `clusters/main/config/nfs.yaml`의 `storageId: onprem`을 유지한다. 이 값은 기존 NFS 공유 경로와 exports 파일명을 보존한다. 새 설치는 초기화 시 선택한 클러스터 ID를 기록한다. 저장소 이전 없이 이 값을 변경하지 않는다.
+기본 NFS 경로는 `<rootPath>/<cluster-id>`이다. 기존 경로가 클러스터 ID와 다르면 이전이 끝날 때까지 `storageId`로 지정한다. main 사이트의 기존 onprem 경로는 NFS 이전 절차를 마친 뒤에만 새 설정을 배포한다.
 
 **main 반영 전에** 상위 앱 및 onprem-monitoring 자동 동기화를 멈추고 onprem-identity 수동 동기화를 유지한다. 기존 Grafana의 저장 방식, 사용자·조직·대시보드·데이터 소스·알림과 인증 설정을 백업한다. 임시 SQLite 파일은 Pod 교체로 사라질 수 있다. [Grafana 백업](https://grafana.com/docs/grafana/latest/administration/back-up-grafana/)과 복원 시험을 먼저 마친다. 기존 Portal 및 Airflow를 폐기하기로 한 사이트에서만 [초기화](포털-Airflow-초기화.md)를 병행한다.
 
 ### Grafana SQLite 사전 백업
+
+Grafana 13에서 기존 `dashboard` 테이블이 비어 있어도 대시보드가 존재할 수 있다. 백업에서 `SELECT name FROM resource WHERE resource='dashboards' ORDER BY name`으로 UID를 조회해 GitOps 정의와 비교한다. UID가 같아도 내용과 변경 이력은 다를 수 있다. 사용자 설정과 조직 권한, 데이터 소스, 알림 구성은 별도로 대조한다.
 
 기존 monitoring-grafana Pod 한 개가 storage emptyDir을 /var/lib/grafana에 마운트하고 기본 SQLite DB를 사용하는 사이트에서만 실행한다. Grafana 설정과 데이터베이스 환경변수를 먼저 확인한다. Pod 교체, sso, projects 실행 전에 해당 노드의 GitOps 루트에서 실행한다. 로컬 Docker에 지정한 Python 3.12 이미지가 있어야 한다.
 
@@ -92,6 +94,16 @@ python3 clusters/main/scripts/database/migrate-keycloak.py --test-restore "$back
 이 명령은 Kubernetes에 접속하지 않는다. 네트워크를 차단한 임시 Docker 컨테이너의 PostgreSQL 17에 일반 역할로 [단일 트랜잭션 복원](https://www.postgresql.org/docs/17/app-pgrestore.html)을 실행한다. 임시 저장 공간은 512 MiB이며 종료 시 제거된다. `PASS isolated restore`와 함께 realm, 사용자, 클라이언트 건수가 모두 양수인지 확인한다. 실패하면 전환을 중단하고 원인을 확인한다.
 
 전환 시에는 쓰기를 중지한 뒤 새 경로에 최종 덤프를 생성한다. 사전 백업을 최종 이관에 그대로 사용하지 않는다.
+
+### Keycloak 중단 전 연결 확인
+
+새 플랫폼 DB가 준비된 후 기존 Keycloak을 실행한 채 GitOps 루트에서 다음 명령을 실행한다. 기존 DB 사용자와 대상 DB의 public 테이블 부재를 확인하고, PostgreSQL 17 기본 서버에 TLS로 두 차례 새로 연결해 계정과 public 스키마 내 객체 생성 권한을 확인한다.
+
+```bash
+python3 clusters/main/scripts/database/migrate-keycloak.py --preflight
+```
+
+명령마다 별도 포트 포워딩을 사용한다. 최종 PASS가 없으면 이관하지 않는다. 이 검사는 실제 애플리케이션 Pod의 네트워크 경로나 복원 성공을 보장하지 않는다. 복원 중 오류가 나면 대상 DB 상태를 확인한다. 쓰기 명령은 자동 재시도하지 않는다.
 
 ### 전환 순서
 

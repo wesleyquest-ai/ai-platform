@@ -57,25 +57,34 @@ test("quota bars distinguish CPU, memory and storage in both themes", async ({ p
   responses["/projects/alpha"] = alpha
   responses["/projects/alpha/production"] = { configured: false }
   responses["/projects/alpha/workspaces"] = inventory
-  await page.goto("/projects/alpha")
-  const bars = page.getByRole("progressbar", { name: /^Development (CPU|Memory|Storage) allocated$/ })
-  await expect(bars).toHaveCount(3)
-  const colors = () => bars.evaluateAll((elements) => elements.map((el) => getComputedStyle(el).color))
-  const light = await colors()
-  expect(new Set(light).size).toBe(3)
-  await page.getByLabel("Switch to dark mode").click()
-  await expect.poll(colors).not.toEqual(light)
-  expect(new Set(await colors()).size).toBe(3)
+  await page.goto("/projects/alpha/resources")
+  await page.getByText(/Quota details/).click()
+  const bars = page.getByRole("progressbar", { name: /^requests.(cpu|memory) quota used$/ })
+  const palettes: string[][] = []
+  for(const theme of ["light","dark"]) {
+    if(theme==="dark")await page.getByLabel("Switch to dark mode").click()
+    await expect(bars).toHaveCount(2)
+    const colors = await bars.evaluateAll(elements=>elements.map(el=>getComputedStyle(el).color))
+    await page.getByRole("link",{name:/^storage$/i}).click()
+    const storage=page.getByRole("progressbar",{name:"requests.storage"})
+    await expect(storage).toBeVisible()
+    colors.push(await storage.evaluate(el=>getComputedStyle(el).color))
+    expect(new Set(colors).size).toBe(3)
+    palettes.push(colors)
+    await page.getByRole("link",{name:/^usage$/i}).click()
+    await page.getByText(/Quota details/).click()
+  }
+  expect(palettes[0]).not.toEqual(palettes[1])
 })
 
 test("administrator overview links pressure on a ready node to Nodes", async ({ page }) => {
   const { responses } = await mockPortal(page)
   responses["/auth/session"] = { ...session, user: { ...session.user, admin: true, roles: {} } }
   responses["/admin/operations"] = { items: [] }
-  responses["/infrastructure"] = {
+  responses["/infrastructure/health"] = {
     status: "live",
     nodes: [{ ready: true, memory_pressure: true }],
-    usage_groups: [],
+    services: [],
   }
   await page.goto("/")
   const cluster = page.getByRole("region", { name: "Cluster overview" })
@@ -110,30 +119,25 @@ test("infrastructure separates resource and group colors and clears resolved war
   await page.goto("/infrastructure")
   await expect(page.getByText(/Less than 10% of NFS/)).toBeVisible()
   const panel = page.getByRole("tabpanel")
-  const pending = panel.locator("dl > div").filter({ hasText: "Pending pods" })
+  const pending = panel.getByRole("region", { name: "Pending pod diagnostics" })
   const pressure = panel.getByRole("link", { name: /pressure needs attention/ })
   await expect(pressure).toHaveAttribute("href", "/infrastructure/nodes")
-  await expect(pending.locator("svg")).toBeVisible()
-  const progress = panel.getByRole("progressbar", { name: /Requests/ })
+  await expect(pending).toContainText("Pending pods · 2")
+  const progress = panel.getByRole("progressbar", { name: /Requested/ })
   await expect(progress).toHaveCount(2)
-  const stacks = panel.locator(".stacked-bar")
-  await expect(stacks).toHaveCount(2)
+  await expect(panel.getByText("Resource distribution")).toHaveCount(0)
+  const groups = panel.locator("button[aria-pressed]")
   for (const theme of ["light", "dark"]) {
     if (theme === "dark") await page.getByLabel("Switch to dark mode").click()
     const resources = await progress.evaluateAll((bars) => bars.map((bar) => getComputedStyle(bar).color))
     await expect(progress.first()).toHaveCSS("height", "8px")
-    const segments = stacks.first().getByRole("link")
-    const colors = await segments.evaluateAll((links) =>
-      links.map((link) => getComputedStyle(link).backgroundColor),
-    )
+    await page.getByRole("tab",{name:"Namespaces"}).click()
+    await expect(groups).toHaveCount(4)
+    const colors = await groups
+      .locator("span[style]")
+      .evaluateAll((links) => links.map((link) => getComputedStyle(link).backgroundColor))
     expect(new Set([...resources, ...colors]).size).toBe(6)
-    expect(
-      await stacks
-        .last()
-        .getByRole("link")
-        .evaluateAll((links) => links.map((link) => getComputedStyle(link).backgroundColor)),
-    ).toEqual(colors)
-    expect(await segments.nth(1).evaluate((el) => getComputedStyle(el, "::before").width)).toBe("2px")
+    await page.getByRole("tab",{name:"Overview"}).click()
     await expect(panel.getByText("85%", { exact: true })).toHaveClass(/text-warning/)
     await expect(panel.getByText("100%", { exact: true })).toHaveClass(/text-destructive/)
   }
@@ -141,17 +145,18 @@ test("infrastructure separates resource and group colors and clears resolved war
   cluster.pending_pods = 0
   responses["/infrastructure/storage"] = { capacity_bytes: 1000, available_bytes: 100 }
   await refresh(page).click()
-  await expect(pending.locator("dd")).toHaveText("0")
+  await expect(pending).toHaveCount(0)
   await expect(page.getByText(/Less than 10% of NFS/)).toHaveCount(0)
   await expect(pressure).toHaveCount(0)
-  await expect(pending.locator("svg")).toHaveCount(0)
   await page.setViewportSize({ width: 360, height: 780 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
-  await stacks
-    .first()
-    .getByRole("link", { name: /Projects/ })
-    .click()
+  await page.getByRole("tab",{name:"Namespaces"}).click()
+  await groups.filter({ hasText: "Projects" }).click()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
   await expect(page).toHaveURL(/infrastructure\/namespaces\?group=projects/)
+  await expect(groups.filter({hasText:"Projects"})).toHaveAttribute("aria-pressed","true")
+  await page.getByRole("button",{name:"Show all groups"}).click()
+  await expect(page).toHaveURL(/infrastructure\/namespaces$/)
 })
 
 test("project preset keeps the reviewed quota and allows customization", async ({ page }) => {
@@ -214,15 +219,18 @@ test("infrastructure details follow the selected node and namespace", async ({ p
       capacity: usage,
       allocatable: usage,
       host_usage: usage,
-      namespace_usage: { "alpha-dev":usage },
+      namespace_usage: { "alpha-dev": usage },
     })),
-    usage_groups: [{ name: "projects", namespaces: [{ namespace: "alpha-dev", ...values }] }],
+    usage_groups: [{ name: "projects", usage, namespaces: [{ namespace: "alpha-dev",active_pods:1, ...values }] }],
   }
   await page.goto("/infrastructure/nodes")
   await page.getByRole("button", { name: /worker-a/ }).click()
   await expect(page.getByRole("region", { name: "Node details" })).toContainText("worker-a")
-  await expect(page.getByRole("link",{name:/alpha-dev.*1 core/})).toHaveAttribute("href","/infrastructure/namespaces?namespace=alpha-dev")
-  await page.getByRole("button",{name:"Back to Nodes"}).click()
+  await expect(page.getByRole("link", { name: /alpha-dev.*1 core/ })).toHaveAttribute(
+    "href",
+    "/infrastructure/namespaces?namespace=alpha-dev",
+  )
+  await page.getByRole("button", { name: "Back to Nodes" }).click()
   await page.getByRole("button", { name: /worker-b/ }).click()
   await expect(page.getByRole("region", { name: "Node details" })).toContainText("worker-b")
   await page.keyboard.press("Escape")
@@ -238,7 +246,9 @@ test("members cannot open the admin directory", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible()
 })
 
-test("mobile dark administration pages and the legacy allocation link handle missing nodes", async ({ page }) => {
+test("mobile dark administration pages and the legacy allocation link handle missing nodes", async ({
+  page,
+}) => {
   const { responses } = await mockPortal(page)
   responses["/auth/session"] = { ...session, user: { ...session.user, admin: true } }
   responses["/admin/directory"] = {
@@ -248,10 +258,17 @@ test("mobile dark administration pages and the legacy allocation link handle mis
   responses["/admin/report"] = {
     items: [{ project: "alpha", total: 4, succeeded: 3, failed: 1, deployments: 3, workspaces: 1 }],
   }
-  const compute={cpu_cores:1,memory_bytes:2**30}
-  responses["/infrastructure"] = {status:"live",nodes:[],usage_groups:[],metrics_available:true,usage:compute,allocatable:compute}
-  responses["/admin/projects"]={enabled:true,projects:{}}
-  responses["/admin/resource-pool"]={cpuMillis:0,memoryMiB:0}
+  const compute = { cpu_cores: 1, memory_bytes: 2 ** 30 }
+  responses["/infrastructure"] = {
+    status: "live",
+    nodes: [],
+    usage_groups: [],
+    metrics_available: true,
+    usage: compute,
+    allocatable: compute,
+  }
+  responses["/admin/projects"] = { enabled: true, projects: {} }
+  responses["/admin/resource-pool"] = { cpuMillis: 0, memoryMiB: 0 }
   responses["/infrastructure/storage"] = {}
   responses["/admin/audit"] = {
     items: [
@@ -269,7 +286,7 @@ test("mobile dark administration pages and the legacy allocation link handle mis
   }
   await page.setViewportSize({ width: 320, height: 740 })
   for (const [path, label] of [
-    ["infrastructure/allocation", "Project allocation"],
+    ["infrastructure/allocation", "Project quotas"],
     ["directory", "researcher"],
     ["audit", "group · create"],
   ]) {
@@ -279,7 +296,7 @@ test("mobile dark administration pages and the legacy allocation link handle mis
     if (path === "infrastructure/allocation") await expect(page).toHaveURL(/infrastructure$/)
     if (path === "directory") {
       await expect(page.getByRole("button", { name: "New group" })).toHaveCount(0)
-      await expect(page.getByRole("tab",{name:"Groups"})).toHaveCount(0)
+      await expect(page.getByRole("tab", { name: "Groups" })).toHaveCount(0)
     }
     if (path === "audit") {
       await page.locator("summary").press("Enter")
@@ -308,68 +325,130 @@ test("project quotas distinguish exhausted, unknown and remaining capacity", asy
   responses["/projects/alpha/production"] = { configured: false }
   responses["/projects/alpha/workspaces"] = inventory
   await page.goto("/projects/alpha")
+  await page.goto("/projects/alpha/resources")
+  await page.getByText(/Quota details/).click()
   await expect(page.getByText("Quota reached")).toBeVisible()
   await expect(page.getByText("Usage unavailable", { exact: true })).toBeVisible()
+  await page.getByRole("link",{name:/^storage$/i}).click()
   await expect(page.getByText("3 available", { exact: true })).toBeVisible()
   await expect(page.getByRole("progressbar", { name: "Development GPU allocated" })).toHaveCount(0)
 })
 
 test("service cards distinguish partial measurements, idle pods and missing data", async ({ page }) => {
   const { responses } = await mockPortal(page)
-  responses["/auth/session"]={...session,user:{...session.user,admin:true}}
-  const usage = {cpu_cores: 1, memory_bytes:null}
+  responses["/auth/session"] = { ...session, user: { ...session.user, admin: true } }
+  const usage = { cpu_cores: 1, memory_bytes: null }
   const namespaces = [
-    {namespace:"idle",usage,pods:[]},
-    {namespace:"missing",usage:{cpu_cores:null,memory_bytes:null},pods:null},
+    { namespace: "idle", service_status:"Idle", usage, pods: [] },
+    { namespace: "missing", usage: { cpu_cores: null, memory_bytes: null }, pods: null },
   ]
   responses["/infrastructure"] = {
-    status:"live", evaluated_at:new Date().toISOString(), metrics_available:true,service_labels_available:true,
-    usage, nodes:[], usage_groups:[{name:"platform",usage,namespaces}],
+    status: "live",
+    evaluated_at: new Date().toISOString(),
+    metrics_available: true,
+    service_labels_available: true,
+    usage,
+    nodes: [],
+    usage_groups: [{ name: "platform", usage, namespaces }],
   }
   responses["/infrastructure/services/gitops"] = {}
-  responses["/infrastructure/services/history"] = {namespaces:{}}
+  responses["/infrastructure/services/history"] = { namespaces: {} }
   await page.goto("/infrastructure/services")
   const cards = page.locator("main dl")
   await expect(cards).toContainText("1 core")
-  await expect(cards).toContainText("Memory usageNo data")
+  await expect(cards).toContainText("Memory usage—")
   await expect(cards).toContainText("Running pods0Partial")
   await expect(cards.getByText("Partial · 1/2 services")).toHaveCount(2)
   await page.getByRole("searchbox").fill("idle")
   await expect(cards.getByText(/Partial/)).toHaveCount(0)
-  const trigger = page.getByRole("button",{name:/idle.*0 active pods/i})
+  const trigger = page.getByRole("button", { name: /idle.*0 active pods/i })
   await trigger.click()
   await expect(page.getByText("No active pods.")).toBeVisible()
-  await page.getByRole("button",{name:"Back to Platform services"}).click()
+  await page.getByRole("button", { name: "Back to Platform services" }).click()
   await expect(trigger).toBeFocused()
   await expect(page).toHaveURL(/services\?q=idle$/)
 })
 
-test("overview icons precede project labels and the project tabs support keyboard navigation", async ({page})=>{
-  const {responses}=await mockPortal(page)
-  responses["/auth/session"]={...session,user:{...session.user,admin:true}}
+test("overview icons precede project labels and the project tabs support keyboard navigation", async ({
+  page,
+}) => {
+  const { responses } = await mockPortal(page)
+  responses["/auth/session"] = { ...session, user: { ...session.user, admin: true } }
   await page.goto("/")
-  const links = page.getByRole("region",{name:"Project summary"}).getByRole("link")
+  const links = page.getByRole("region", { name: "Project summary" }).getByRole("link")
   await expect(links).toHaveCount(3)
-  for(const link of await links.all()){
-    const icon=(await link.locator("svg").boundingBox())!
-    const text=(await link.locator("svg + span").boundingBox())!
-    expect(text.x-icon.x-icon.width).toBeGreaterThanOrEqual(8)
+  for (const link of await links.all()) {
+    const icon = (await link.locator("svg").boundingBox())!
+    const text = (await link.locator("svg + span").boundingBox())!
+    expect(text.x - icon.x - icon.width).toBeGreaterThanOrEqual(8)
   }
   await links.first().click()
-  await page.getByRole("tab",{name:"All projects"}).press("ArrowRight")
-  await expect(page.getByRole("tab",{name:"Favorites"})).toHaveAttribute("aria-selected","true")
+  await page.getByRole("tab", { name: "All projects" }).press("ArrowRight")
+  await expect(page.getByRole("tab", { name: "Favorites" })).toHaveAttribute("aria-selected", "true")
   await expect(page).toHaveURL(/scope=favorites/)
-  await page.getByRole("tab",{name:"My projects"}).click()
-  await expect(page.getByRole("link",{name:/Alpha project/})).toBeVisible()
+  await page.getByRole("tab", { name: "My projects" }).click()
+  await expect(page.getByRole("link", { name: /Alpha project/ })).toBeVisible()
 })
 
-test("recent projects show visited projects in most recent order",async({page})=>{
-  const {responses}=await mockPortal(page)
-  responses["/projects"]={demo:false,items:[project,{...project,id:"beta",name:"Beta project"},{...project,id:"gamma",name:"Gamma project"}]}
-  responses["/me/projects"]={alpha:{visited_at:"2026-02-01T12:00:00Z"},beta:{visited_at:"2026-02-03T12:00:00Z"}}
+test("recent projects show visited projects in most recent order", async ({ page }) => {
+  const { responses } = await mockPortal(page)
+  responses["/projects"] = {
+    demo: false,
+    items: [
+      project,
+      { ...project, id: "beta", name: "Beta project" },
+      { ...project, id: "gamma", name: "Gamma project" },
+    ],
+  }
+  responses["/me/projects"] = {
+    alpha: { visited_at: "2026-02-01T12:00:00Z" },
+    beta: { visited_at: "2026-02-03T12:00:00Z" },
+  }
   await page.goto("/projects")
-  await page.getByRole("tab",{name:"Recent",exact:true}).click()
-  const rows=page.locator("tbody tr")
+  await page.getByRole("tab", { name: "Recent", exact: true }).click()
+  const rows = page.locator("tbody tr")
   await expect(rows).toHaveCount(2)
   await expect(rows.first()).toContainText("Beta project")
+})
+
+test("project overview compares both environments and links to combined resource cards", async ({ page }) => {
+  const { responses: r } = await mockPortal(page)
+  r["/projects/alpha"] = alpha
+  r["/projects/alpha/production"] = {
+    configured: true,
+    namespace: "alpha-prod",
+    state: "Active",
+    status: "Healthy",
+    quotas: alpha.quotas,
+    pods: [],
+  }
+  r["/projects/alpha/workspaces"] = {
+    ...inventory,
+    items: [{ id: "stopped", state: "Stopped", name: "offline", image:"python",cpu:500,memory:1024,home:10 }],
+  }
+  r["/projects/alpha/usage"] = { cpu_cores: { status: "available", value: 0.1 } }
+  r["/me/projects"] = { alpha: { description: "Research project" } }
+  await page.goto("/projects/alpha")
+  await expect(page.getByText("Project information")).toHaveCount(0)
+  await expect(page.getByText("Research project", { exact: false })).toBeVisible()
+  await expect(page.getByRole("button",{name:"Start",exact:true})).toBeVisible()
+  const summary = page.getByRole("region", { name: "Environment summary" })
+  await expect(summary.getByRole("link", { name: /Deployments/ })).toHaveCount(2)
+  await expect(summary.getByRole("link", { name: /Pipelines/ })).toHaveCount(2)
+  await expect(summary.getByRole("link", { name: "Production" })).toHaveAttribute(
+    "href",
+    "/projects/alpha/resources?env=prod",
+  )
+  await page.setViewportSize({ width: 360, height: 740 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
+  await summary.getByRole("link", { name: "Development" }).click()
+  const usage = page.getByRole("region", { name: "Resource usage" })
+  await expect(usage).toContainText("No workloads")
+  await expect(usage).not.toContainText("Requests")
+  await page.getByText(/Quota details/).click()
+  const table=page.getByRole("table",{name:"Resource quotas for project-capacity"})
+  await expect(table).toContainText("0.5 cores / 2 cores")
+  await expect(table).toContainText("1 GiB / 8 GiB")
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
+  await expect(page.getByText("Allocated / project quota", { exact: true })).toHaveCount(0)
 })

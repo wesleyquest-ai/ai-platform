@@ -358,6 +358,7 @@ def list_nodes(mode: KubernetesMode, kubeconfig: str | None) -> list[Infrastruct
                     ),
                     capacity=_node_resources(status.capacity),
                     allocatable=_node_resources(status.allocatable),
+                    allocatable_pods=(status.allocatable or {}).get("pods"),
                 )
             )
     return sorted(nodes, key=lambda n: n.name)

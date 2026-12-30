@@ -1,5 +1,5 @@
 import { usePreference } from "@/hooks/use-preference"
-import {useResourceNavigation} from "@/components/common/resource-page"
+import { useResourceNavigation } from "@/components/common/resource-page"
 import { WorkspacePage, useWorkspaceSelection } from "./workspace-detail"
 import { useDraftGuard } from "@/components/common/unsaved-changes"
 import { useWorkspaceChange } from "./use-workspace-change"
@@ -18,7 +18,7 @@ export function Workspaces({
   project,
   inventory,
   gpu = true,
-  requested = true,
+  requested = false,
   compact = false,
   resources = true,
   featured,
@@ -34,14 +34,14 @@ export function Workspaces({
   const base = workspacePath(project)
   const query = useDashboardQuery({ ...workspaceQuery(project), enabled: !inventory })
   const data = inventory ?? query.data
-  const usage = useStorageUsage(project, resources && !!data?.items.length)
+  const usage = useStorageUsage(project, resources && requested && !!data?.items.length)
   const [params] = useSearchParams()
-  const formNav=useResourceNavigation("create",["copy","edit"],false)
+  const formNav = useResourceNavigation("create", ["copy", "edit"], false)
   const creating =
     !compact && params.get("create") === "workspace" && (!inventory || params.get("project") === project)
   function setCreating(value: boolean) {
     change.reset()
-    if(value)formNav.open("workspace",inventory?{project}:{})
+    if (value) formNav.open("workspace", inventory ? { project } : {})
     else formNav.close()
   }
   const editing = creating && params.has("edit")
@@ -50,6 +50,8 @@ export function Workspaces({
   const unavailable =
     sourceId !== null && (!source || (editing && (source.state !== "Stopped" || !source.version)))
   const change = useWorkspaceChange(project, editing ? source?.id : undefined)
+  const overview = compact && !inventory
+  const items = data?.items
   const list = (
     <Card className="min-w-0 gap-4 p-5 shadow-none">
       {featured ? (
@@ -72,6 +74,11 @@ export function Workspaces({
               "My workspaces"
             )}
           </CardTitle>
+          {overview && !!data?.items.length && (
+            <Link className="text-sm text-primary hover:underline" to={base}>
+              View all
+            </Link>
+          )}
           {!compact && (
             <Button
               variant={creating ? "outline" : "default"}
@@ -117,15 +124,16 @@ export function Workspaces({
           Create a workspace
         </Link>
       )}
-      {usage.error && (
+      {resources && requested && usage.error && (
         <p role="status" className="text-xs text-muted-foreground">
           Home usage unavailable.
         </p>
       )}
-      {!creating && !!data?.items.length && (
+      {!creating && !!items?.length && (
         <WorkspaceRows
           project={project}
-          items={data.items}
+          items={items}
+          limit={overview ? 3 : undefined}
           compact={compact}
           featured={!!featured}
           resources={resources}
@@ -137,10 +145,19 @@ export function Workspaces({
       )}
     </Card>
   )
-  const nav=useWorkspaceSelection(!inventory&&!compact&&!!data)
-  if (!inventory&&!compact&&!creating&&nav.id&& !query.isPending) {
-    const workspace=data?.items.find(w=>w.id===nav.id)
-    return <WorkspacePage key={nav.id} available={query.isSuccess&&!query.isFetching} entry={workspace?{workspace,project}:undefined} close={nav.close}><QueryFeedback query={query}/></WorkspacePage>
+  const nav = useWorkspaceSelection(!inventory && !compact && !!data)
+  if (!inventory && !compact && !creating && nav.id && !query.isPending) {
+    const workspace = data?.items.find((w) => w.id === nav.id)
+    return (
+      <WorkspacePage
+        key={nav.id}
+        available={query.isSuccess && !query.isFetching}
+        entry={workspace ? { workspace, project } : undefined}
+        close={nav.close}
+      >
+        <QueryFeedback query={query} />
+      </WorkspacePage>
+    )
   }
   return list
 }
@@ -160,7 +177,7 @@ function Creation({
   change: ReturnType<typeof useWorkspaceChange>
   close: () => void
 }) {
-  const [,remember]=usePreference("workspace-defaults-"+project)
+  const [, remember] = usePreference("workspace-defaults-" + project)
   const guard = useDraftGuard()
   return (
     <>
@@ -179,9 +196,9 @@ function Creation({
             { path: editing ? "/" + source!.id + "/settings" : "", body },
             {
               onSuccess: () => {
-                if(!editing){
-                  const {image,cpu,memory,gpu,home}=body
-                  remember(JSON.stringify({image,cpu,memory,gpu,home}))
+                if (!editing) {
+                  const { image, cpu, memory, gpu, home } = body
+                  remember(JSON.stringify({ image, cpu, memory, gpu, home }))
                 }
                 guard.finish()
                 close()

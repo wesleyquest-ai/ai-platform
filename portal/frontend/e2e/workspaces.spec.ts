@@ -1,5 +1,10 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type Page } from "@playwright/test"
 import { mockPortal, alpha, inventory } from "./portal-fixture"
+
+async function showStorage(page:Page) {
+  await page.getByRole("button",{name:"Columns"}).click()
+  await page.getByRole("menuitemcheckbox",{name:"Home storage"}).click()
+}
 
 test("workspaces switch from five seconds to normal polling after startup", async ({ page }) => {
   await page.clock.install()
@@ -18,6 +23,8 @@ test("workspaces switch from five seconds to normal polling after startup", asyn
   responses["/projects/alpha/storage-usage"] = { used: { one: 2 ** 31 } }
   await page.goto("/workspaces")
   await expect(page.getByText("Starting", { exact: true })).toBeVisible()
+  expect(calls["/projects/alpha/storage-usage"]).toBeUndefined()
+  await showStorage(page)
   await expect(page.getByRole("columnheader", { name: "Home requested" })).toBeVisible()
   await expect(page.getByRole("cell", { name: "1 GiB", exact: true })).toBeVisible()
   await expect(page.getByRole("columnheader", { name: "Home used" })).toBeVisible()
@@ -156,6 +163,7 @@ test("workspace filters, disk measurements and personal display preference", asy
   }
   responses["/projects/alpha/storage-usage"] = { used: { w: 0 } }
   await page.goto("/workspaces")
+  await showStorage(page)
   await expect(page.getByText("0 GiB",{exact:true})).toBeVisible()
   await page.getByRole("button", { name: /Issues 1/ }).click()
   await expect(page.getByText("studio")).toHaveCount(0)
@@ -187,6 +195,7 @@ test("only visible project groups request disk measurements", async ({ page }) =
   responses["/workspaces/mine"] = { enabled: true, projects }
   await page.goto("/workspaces")
   await expect(page.getByRole("button", { name: "Actions for IDE 7" })).toBeVisible()
+  await showStorage(page)
   expect(calls["/projects/project-8/storage-usage"]).toBeUndefined()
   await page.getByRole("button", { name: "Next" }).click()
   await expect(page.getByRole("button", { name: "Actions for IDE 8" })).toBeVisible()

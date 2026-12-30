@@ -38,20 +38,7 @@ function EnvironmentCell({ row, select }: { row: Release; select: Select }) {
         className="focus-ring flex min-h-9 min-w-0 flex-1 flex-col items-start gap-1 rounded text-left hover:underline"
       >
         <ReleaseStatus row={row} />
-        {row.history[0]?.deployed && (
-          <RelativeTime prefix="Deployed " time={Date.parse(row.history[0].deployed)} />
-        )}
-        <span className="flex w-full min-w-0 gap-2 text-xs text-muted-foreground">
-          <span title={row.images.join(", ")} className="min-w-0 truncate font-mono">
-            {version}
-            {row.images.length > 1 && " +" + (row.images.length - 1)}
-          </span>
-          {row.ready != null && row.desired != null && row.ready >= row.desired && (
-            <span className="shrink-0 tabular-nums">
-              {row.ready}/{row.desired} ready
-            </span>
-          )}
-        </span>
+        {row.history[0]?.deployed && <RelativeTime time={Date.parse(row.history[0].deployed)} />}
       </button>
       {row.external_url && (
         <a
@@ -112,7 +99,7 @@ export function ServiceTable({
   project,
   environment,
 }: {
-  bookmarks:ReturnType<typeof usePins>
+  bookmarks: ReturnType<typeof usePins>
   sort: string
   rows: Release[]
   all: Release[]
@@ -182,7 +169,10 @@ export function ServiceTable({
                   </EnvironmentValue>
                 </TableCell>
               ))}
-              <TableCell data-row-action className="text-right @max-3xl/main:col-start-2 @max-3xl/main:row-start-1">
+              <TableCell
+                data-row-action
+                className="text-right @max-3xl/main:col-start-2 @max-3xl/main:row-start-1"
+              >
                 <RowAction group={service} visible={group} select={select} />
               </TableCell>
             </TableRow>

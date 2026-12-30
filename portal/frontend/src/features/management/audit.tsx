@@ -1,37 +1,18 @@
-import { StatusBadge } from "@/components/common/status-badge"
+import { AuditEvents } from "./audit-events"
 import { useState } from "react"
 import { Input } from "@/components/ui/input"
 import { PageToolbar } from "@/components/common/page-toolbar"
-import { ChevronRight } from "lucide-react"
 import { useMutation } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
-import { CopyButton } from "@/components/operations/copy-button"
-import { AuditChanges, type AuditEvent } from "./audit-changes"
-import { pipelineTitles } from "@/components/operations/labels"
+import { type AuditEvent } from "./audit-changes"
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
 import { Choice, SearchField, ClearFilters, environments } from "@/components/common/filters"
 import { Pagination } from "@/components/common/pagination"
 import { apiQuery, downloadCsv } from "@/lib/api"
 import { dashboardRefreshMs, useDashboardQuery } from "@/lib/dashboard-query"
-import { Heading, panel, row, useAdminFilters, useSearchTerm } from "./common"
+import { Heading, panel, useAdminFilters, useSearchTerm } from "./common"
 
 const categories = ["group", "membership", "project", "workspace", "pipeline", "deployment", "registry"]
-function AuditOutcome({ state }: { state: unknown }) {
-  if (typeof state !== "string") return null
-  const status =
-    state === "done" || state === "verified"
-      ? "Succeeded"
-      : state === "failed"
-        ? "Failed"
-        : state === "unconfirmed"
-          ? "Unconfirmed"
-          : null
-  return status ? (
-    <span className="block normal-case">
-      <StatusBadge status={status} />
-    </span>
-  ) : null
-}
 export function Audit() {
   const { params, q, update, page, reset } = useAdminFilters()
   const size = ["10", "25", "50"].includes(params.get("size") ?? "") ? Number(params.get("size")) : 25
@@ -242,76 +223,13 @@ export function Audit() {
             </div>
           )}
           {!query.data.items.length && <EmptyState message="No matching events." />}
-          <div className="divide-y">
-            {query.data.items.map((event) => (
-              <details key={event.id} open={expanded === event.id} className="group">
-                <summary
-                  onClick={(e) => {
-                    e.preventDefault()
-                    update("expanded", expanded === event.id ? (eventId ? "closed" : "") : event.id)
-                  }}
-                  className="cursor-pointer list-none rounded-md px-2 py-3 hover:bg-muted/50 group-open:bg-muted/50"
-                >
-                  <span className="grid items-center gap-2 @3xl/main:grid-cols-[1fr_1.3fr_1fr_12rem]">
-                    <strong
-                      className={
-                        "capitalize " +
-                        (event.action === "delete"
-                          ? "text-destructive"
-                          : event.action === "create"
-                            ? "text-success"
-                            : "")
-                      }
-                    >
-                      {event.category === "pipeline"
-                        ? (pipelineTitles[event.action] ?? event.action)
-                        : event.category + " · " + event.action}
-                      <AuditOutcome state={event.changes.state} />
-                    </strong>
-                    <span className="min-w-0">
-                      {event.category === "membership"
-                        ? (query.data?.users?.[event.target] ?? event.target)
-                        : event.target}
-                      {typeof event.changes.environment === "string" && (
-                        <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs uppercase">
-                          {event.changes.environment}
-                        </span>
-                      )}
-                      {event.project && event.target !== event.project && (
-                        <span className="block text-xs text-muted-foreground">{event.project}</span>
-                      )}
-                    </span>
-                    <span>
-                      <span className="text-muted-foreground @3xl/main:hidden">By </span>
-                      {event.username}
-                    </span>
-                    <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <time dateTime={event.occurred_at}>{new Date(event.occurred_at).toLocaleString()}</time>
-                      <ChevronRight aria-hidden className="ml-auto size-4 shrink-0 group-open:rotate-90" />
-                    </span>
-                  </span>
-                </summary>
-                <div className="space-y-3 p-3">
-                  <div className={row}>
-                    <p className="mr-auto text-xs text-muted-foreground">Actor · {event.actor}</p>
-                    <Button variant="ghost" size="sm" onClick={() => update("actor", event.actor)}>
-                      Filter by user
-                    </Button>
-                    {event.project && (
-                      <Button variant="ghost" size="sm" onClick={() => update("project", event.project!)}>
-                        Filter by project
-                      </Button>
-                    )}
-                    <CopyButton
-                      text={window.location.origin + "/audit?event=" + encodeURIComponent(event.id)}
-                      label="Copy event link"
-                    />
-                  </div>
-                  <AuditChanges event={event} users={query.data?.users ?? {}} />
-                </div>
-              </details>
-            ))}
-          </div>
+          <AuditEvents
+            items={query.data.items}
+            users={query.data.users ?? {}}
+            expanded={expanded}
+            eventId={eventId}
+            update={update}
+          />
           {!eventId && (page > 1 || query.data.more) && query.data.items.length >= 10 && (
             <nav
               aria-label="Audit pagination footer"

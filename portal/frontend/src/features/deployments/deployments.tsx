@@ -1,11 +1,10 @@
-import { useProjectEnvironment } from "../projects/environment"
+import { useEnvironmentFilters } from "../projects/environment"
 import { usePins } from "@/hooks/use-preference"
 import { Pagination } from "@/components/common/pagination"
 import { pageNumber } from "@/lib/list"
 import { apiQuery } from "@/lib/api"
 import { environmentFilter } from "@/components/common/environment-table"
 import { canManageServices } from "@/config/navigation"
-import { filterParams } from "@/lib/filter-params"
 import { useQuery } from "@tanstack/react-query"
 import { ProjectAction } from "@/components/common/project-action"
 import { sessionQuery } from "../auth/api"
@@ -16,7 +15,6 @@ import { CircleAlert, LoaderCircle } from "lucide-react"
 import { EnvironmentFilters } from "@/components/common/environment-filters"
 import { ServiceTable } from "./service-table"
 import { ServiceOperations } from "./service-operations"
-import { useSearchParams } from "react-router"
 import { type Release, releaseState, deploymentKey, refreshInterval } from "./api"
 import { PageHeading } from "@/components/common/page-heading"
 import { Refresh } from "@/components/common/refresh"
@@ -45,9 +43,9 @@ export function Deployments({
   canRegister?: boolean
   production?: boolean
 }) {
-  const { remember } = useProjectEnvironment()
+  const { params, change: update, clear, reset } = useEnvironmentFilters(project, "release")
   const bookmarks = usePins("service-pins")
-  const [params, setParams] = useSearchParams()
+
   const environment = environmentFilter(params)
   const search = params.get("q") ?? ""
   const filter = ["attention", "Progressing", "Healthy"].find((v) => params.get("status") === v) ?? ""
@@ -88,13 +86,7 @@ export function Deployments({
   })
   const page = Array.isArray(query.data) ? undefined : query.data
   const all = Array.isArray(query.data) ? query.data : (page?.items ?? [])
-  const nav = useResourceNavigation("release", ["tab"], !!query.data && !query.isPlaceholderData)
-  function update(key: string, value: string) {
-    if (key === "env") remember(project, value)
-    const next = filterParams(params, key, value, ["release", "tab"])
-    if (key !== "page") next.delete("page")
-    setParams(next, { replace: true })
-  }
+  const nav = useResourceNavigation("release", reset, !!query.data && !query.isPlaceholderData)
   const rows = all.filter((row) => !environment || row.environment === environment)
   const scoped = rows.filter(
     (r) =>
@@ -221,10 +213,7 @@ export function Deployments({
             sort={sort}
             projects={project ? undefined : (page?.projects ?? all.map((row) => row.project))}
             change={update}
-            clear={() => {
-              remember(project, "")
-              setParams({})
-            }}
+            clear={clear}
           />
           <div
             inert={query.isPlaceholderData}

@@ -35,6 +35,28 @@ def router(ctx: Context) -> APIRouter:
             snapshot.grafana_namespace_dashboard = settings.grafana_namespace_dashboard
         return snapshot
 
+    @api.get("/infrastructure/health")
+    async def health(user: Viewer, ids: ProjectIds):
+        if user is not None and not user.admin:
+            raise HTTPException(403, "Administrator access is required.")
+        snapshot = await read_infrastructure(settings, ids, detailed=True, health_only=True)
+        if isinstance(snapshot, InfrastructureDisabled):
+            return snapshot
+        platform = next(group for group in snapshot.usage_groups if group.name == "platform")
+        services = [
+            dict(namespace=row.namespace, service=row.service, status=row.service_status)
+            for row in platform.namespaces
+        ]
+        return dict(
+            status="live",
+            running_pods=snapshot.running_pods,
+            services=services,
+            nodes=[
+                node.model_dump(include={"ready", "memory_pressure", "disk_pressure"})
+                for node in snapshot.nodes
+            ],
+        )
+
     @api.get("/infrastructure/placement")
     async def preview(
         user: Viewer,

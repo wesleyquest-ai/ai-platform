@@ -63,9 +63,9 @@ export function UsageCharts({
                 className="size-3 rounded-sm"
                 style={{ backgroundColor: `var(--resource-${key})` }}
               />
-              {title}
+              {storage ? "Usage history" : title}
               <span className="text-xs font-normal text-muted-foreground">
-                {key === "cpu" ? "5 min average" : key === "storage" ? "Filesystem used" : "Working set"}
+                {key === "cpu" ? "5 min average" : key === "storage" ? range : "Working set"}
               </span>
             </h3>
             <Coverage points={points} field={key} weekly={range === "7d"} />

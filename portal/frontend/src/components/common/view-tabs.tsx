@@ -1,24 +1,9 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react"
+import { useActiveScroll } from "@/hooks/use-active-scroll"
+import { type ReactNode } from "react"
 import { TabsList } from "@/components/ui/tabs"
 
 export function ViewTabs({ label, value, children }: { label: string; value?: string; children: ReactNode }) {
-  const tabs = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const list = tabs.current
-    if (!list) return
-    function ensure(list: HTMLDivElement) {
-      const active = list.querySelector('[aria-selected="true"]')
-      if (!active) return
-      const bounds = list.getBoundingClientRect()
-      const item = active.getBoundingClientRect()
-      if (item.right > bounds.right) list.scrollLeft += item.right - bounds.right + 4
-      else if (item.left < bounds.left) list.scrollLeft -= bounds.left - item.left + 4
-    }
-    ensure(list)
-    const resize = new ResizeObserver(() => ensure(list))
-    resize.observe(list)
-    return () => resize.disconnect()
-  }, [value])
+  const tabs = useActiveScroll<HTMLDivElement>(value)
   return (
     <TabsList
       ref={tabs}

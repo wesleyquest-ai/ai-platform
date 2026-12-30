@@ -20,6 +20,7 @@ import { WorkspaceInfo, WorkspaceStorageLink } from "./workspace-info"
 
 type Props = {
   project: string
+  limit?:number
   items: Workspace[]
   compact: boolean
   featured: boolean
@@ -42,7 +43,7 @@ type Column = keyof typeof labels
 
 export function WorkspaceRows({
   project,
-  items,
+  items,limit,
   compact,
   featured,
   resources,
@@ -61,8 +62,7 @@ export function WorkspaceRows({
   if (resources) {
     columns.push("cpu", "memory")
     if (gpu && items.some((w) => w.gpu)) columns.push("gpu")
-    if (requested) columns.push("home")
-    columns.push("used")
+    if (requested) columns.push("home","used")
   }
   const active = sort && columns.includes(sort.key) ? sort : undefined
   function compare(a: Workspace, b: Workspace) {
@@ -73,14 +73,14 @@ export function WorkspaceRows({
     return compareValues(left, right, desc)
   }
   const user = useQuery(sessionQuery).data?.user
-  const last = compact && user ? recentWorkspace(user.id) : null
+  const last = user && (compact || !active) ? recentWorkspace(user.id) : null
   const recent = (w: Workspace) => last === project + "/" + w.id
   const ordered = [...items].sort(
     (a, b) =>
       Number(recent(b)) - Number(recent(a)) ||
       Number(pinned.has(b.id)) - Number(pinned.has(a.id)) ||
       compare(a, b),
-  )
+  ).slice(0,limit)
   function name(w: Workspace) {
     const started = w.pods?.find((p) => p.started_at)?.started_at
     const path = "/projects/" + encodeURIComponent(project) + "/workspaces"
@@ -100,15 +100,12 @@ export function WorkspaceRows({
             {w.name}
           </button>
         )}
-        <p className="truncate text-xs font-normal text-muted-foreground">
-          {featured && project + " · "}
-          {w.image.split("/").pop()?.split("@")[0]}
-        </p>
+        {featured && <p className="truncate text-xs text-muted-foreground">{project}</p>}
         {started && <RelativeTime prefix="Started " time={Date.parse(started)} />}
       </div>
     )
   }
-  function info(w: Workspace, detail = false) {
+  function info(w: Workspace) {
     return (
       <WorkspaceInfo
         workspace={w}
@@ -117,7 +114,7 @@ export function WorkspaceRows({
         resources={resources}
         gpu={gpu}
         requested={requested}
-        detail={detail}
+        detail={false}
         used={used?.[w.id]}
         loading={loading}
       />

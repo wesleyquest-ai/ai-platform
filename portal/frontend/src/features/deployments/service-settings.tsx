@@ -1,3 +1,4 @@
+import { ServiceResourceFields, fields } from "./service-resource-fields"
 import { cpuLabel, memoryLabel } from "@/lib/format-compute"
 import {
   RuntimeFields,
@@ -8,12 +9,12 @@ import {
   type Runtime,
 } from "@/components/common/runtime-fields"
 import { ServiceExposure, modeName } from "./service-exposure"
-import { bounds, scale, toApi } from "@/lib/resource-units"
-import {SubmissionWarning} from "@/components/operations/change-guidance"
+import { scale } from "@/lib/resource-units"
+import { SubmissionWarning } from "@/components/operations/change-guidance"
 import { EnvironmentBadge } from "@/components/common/environment-badge"
 import { useServiceChange } from "./service-operations"
-import {useRemovalSubmitted} from "@/components/common/resource-page"
-import {Link} from "react-router"
+import { useRemovalSubmitted } from "@/components/common/resource-page"
+import { Link } from "react-router"
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { apiQuery, postApi } from "@/lib/api"
@@ -33,12 +34,6 @@ type Plan = {
   resources: Resources
 }
 type Action = "configure" | "delete"
-
-const fields = [
-  ["cpu", "CPU per pod (cores)", 1, 100000],
-  ["memory", "Memory per pod (GiB)", 16, 1048576],
-  ["replicas", "Replicas", 1, 100],
-] as const
 
 type DraftEvents = { edit: () => void; finish: () => void }
 
@@ -82,9 +77,9 @@ function Editor({
     exposure !== (plan.exposure ?? "internal") ||
     probeChange ||
     fields.some(([key]) => draft[key] !== plan.resources[key])
-  const removalSubmitted=useRemovalSubmitted()
+  const removalSubmitted = useRemovalSubmitted()
   const save = useServiceChange({
-    stay:deleting,
+    stay: deleting,
     row,
     mutationFn: async () => {
       const response = await postApi(
@@ -105,7 +100,7 @@ function Editor({
     },
     onSuccess: () => {
       finish()
-      if(deleting)removalSubmitted()
+      if (deleting) removalSubmitted()
       setRows([])
     },
   })
@@ -113,7 +108,14 @@ function Editor({
     return (
       <div role="status" className="space-y-3 rounded-md border p-4">
         <p>GitOps {save.data.revision.slice(0, 8)}</p>
-        {deleting&&save.data.operation_id&&<Link className="underline" to={"/activity?operation="+encodeURIComponent(save.data.operation_id)}>View activity</Link>}
+        {deleting && save.data.operation_id && (
+          <Link
+            className="underline"
+            to={"/activity?operation=" + encodeURIComponent(save.data.operation_id)}
+          >
+            View activity
+          </Link>
+        )}
         <p>
           {deleting
             ? "Deletion submitted. Argo CD will remove this deployment and service."
@@ -129,14 +131,17 @@ function Editor({
         <h3 className="font-semibold">
           {deleting ? "Delete service" : "Review settings"} · {row.namespace}
         </h3>
-        <div className="flex flex-wrap items-center gap-2"><EnvironmentBadge environment={row.environment} full/>{row.project} · {row.service}</div>
+        <div className="flex flex-wrap items-center gap-2">
+          <EnvironmentBadge environment={row.environment} full />
+          {row.project} · {row.service}
+        </div>
         {deleting ? (
           <div className="space-y-3 rounded-md border border-destructive p-4">
             <p>
               This removes the Argo CD application, Deployment, Pods and Service in {row.namespace}. Other
               environments and registry images are kept.
             </p>
-            {row.ready!=null && <p>{row.ready} ready replicas will stop.</p>}
+            {row.ready != null && <p>{row.ready} ready replicas will stop.</p>}
             {row.external_url && <p className="break-all">Endpoint removed · {row.external_url}</p>}
             <label className="block">
               Type <strong>{row.application}</strong> to confirm
@@ -150,24 +155,30 @@ function Editor({
           </div>
         ) : (
           <>
-            {fields.filter(([key])=>plan.resources[key]!==draft[key]).map(([key, label]) => (
-              <div key={key} className="flex justify-between border-b pb-2">
-                <span>{label}</span>
-                <span>
-                  {plan.resources[key] / scale(key)} → {draft[key] / scale(key)}
-                </span>
-              </div>
-            ))}
+            {fields
+              .filter(([key]) => plan.resources[key] !== draft[key])
+              .map(([key, label]) => (
+                <div key={key} className="flex justify-between border-b pb-2">
+                  <span>{label}</span>
+                  <span>
+                    {plan.resources[key] / scale(key)} → {draft[key] / scale(key)}
+                  </span>
+                </div>
+              ))}
             <RuntimeReview rows={rows} before={plan.runtime} />
-            {plan.exposure!==exposure && <p>Service access · {modeName(plan.exposure)} → {modeName(exposure)}</p>}
+            {plan.exposure !== exposure && (
+              <p>
+                Service access · {modeName(plan.exposure)} → {modeName(exposure)}
+              </p>
+            )}
             {prod && (
               <p>
                 HTTP readiness · {plan.readiness_path ?? "TCP"} → {readiness}. One temporary pod is required.
               </p>
             )}
             <p>
-              Requests and limits will match. Changing variables, secrets, CPU or memory restarts pods. A single
-              replica may cause downtime.
+              Requests and limits will match. Changing variables, secrets, CPU or memory restarts pods. A
+              single replica may cause downtime.
             </p>
             {(prod || exposure === "public") && (
               <label className="flex items-start gap-2 rounded-md border border-warning p-3">
@@ -183,7 +194,7 @@ function Editor({
             )}
           </>
         )}
-        <SubmissionWarning error={save.error} resource="deployment" project={row.project}/>
+        <SubmissionWarning error={save.error} resource="deployment" project={row.project} />
         {save.error && (
           <p role="alert" className="text-destructive">
             {save.error.message}
@@ -233,19 +244,7 @@ function Editor({
           }}
         />
         <h3 className="font-semibold">Resources and replicas</h3>
-        {fields.map(([key, label, min, max]) => (
-          <label key={key} className="flex items-center justify-between gap-3">
-            {label}
-            <Input
-              className="w-32"
-              type="number"
-              {...bounds(key, min, max)}
-              required
-              defaultValue={draft[key] / scale(key)}
-              onChange={(e) => setDraft({ ...draft, [key]: toApi(key, e.target) })}
-            />
-          </label>
-        ))}
+        <ServiceResourceFields values={draft} change={(key, value) => setDraft({ ...draft, [key]: value })} />
         {prod && (
           <label className="flex items-center justify-between gap-2">
             HTTP readiness path
@@ -260,11 +259,13 @@ function Editor({
         )}
         {prod && plan.readiness_path === null && (
           <p>
-            Saving enables rolling updates with one extra pod. Confirm that the readiness path returns HTTP 200.
+            Saving enables rolling updates with one extra pod. Confirm that the readiness path returns HTTP
+            200.
           </p>
         )}
         <p className="text-muted-foreground">
-          Total · {cpuLabel(draft.replicas*draft.cpu/1000)} · {memoryLabel(draft.replicas*draft.memory*2**20)}
+          Total · {cpuLabel((draft.replicas * draft.cpu) / 1000)} ·{" "}
+          {memoryLabel(draft.replicas * draft.memory * 2 ** 20)}
         </p>
         <details className="space-y-3 rounded-lg border p-3" open={!!rows.length}>
           <summary className="cursor-pointer font-medium">Variables &amp; secrets · {rows.length}</summary>

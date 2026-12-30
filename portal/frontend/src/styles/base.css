@@ -15,18 +15,6 @@
     @apply text-base font-semibold tracking-tight;
   }
 
-  /* Paint the separator inside each segment without shifting its measured width. */
-  .stacked-bar > * + * {
-    position: relative;
-  }
-  .stacked-bar > * + *::before {
-    content: "";
-    position: absolute;
-    inset: 0 auto 0 0;
-    width: min(2px, 25%);
-    background: var(--card);
-  }
-
   .capacity-progress {
     appearance: none;
     display: block;

@@ -37,14 +37,17 @@ export const deploymentQuery = (project?: string) =>
   apiQuery<Release[]>("/deployments" + (project ? "?project=" + encodeURIComponent(project) : ""),
     [...deploymentKey, "list", project ?? null])
 
-export const failed = (r:Release) => ["Failed","Error"].includes(r.operation ?? "")
-export const attention = (r: Release) => r.sync !== "Synced" || failed(r) ||
+export type ReleaseSummary = Pick<Release, "project"|"service"|"application"|"environment"|"health"|"sync"|"operation"|"ready"|"desired">
+export const deploymentSummaryQuery = apiQuery<ReleaseSummary[]>("/deployments?summary=true", [...deploymentKey,"summary"])
+
+export const failed = (r:ReleaseSummary) => ["Failed","Error"].includes(r.operation ?? "")
+export const attention = (r: ReleaseSummary) => r.sync !== "Synced" || failed(r) ||
   (r.health==="Healthy" && r.ready!=null && r.desired!=null && r.ready<r.desired) ||
   !["Healthy","Progressing"].includes(r.health)
 
-export const progressing = (r:Release) => r.operation==="Running" || r.health==="Progressing"
+export const progressing = (r:ReleaseSummary) => r.operation==="Running" || r.health==="Progressing"
 
-export function refreshInterval(query: { state: { data?: Release[] } }) {
+export function refreshInterval(query: { state: { data?: ReleaseSummary[] } }) {
   return query.state.data?.some(progressing)
     ? runningRefreshMs : dashboardRefreshMs
 }

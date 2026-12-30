@@ -47,6 +47,7 @@ async def test_infrastructure_groups_namespace_usage_and_preserves_missing_measu
         infrastructure.CAPACITY_QUERY: capacity,
         infrastructure.ALLOCATABLE_QUERY: [
             sample({"node": "node-a", "resource": "cpu"}, 7),
+            sample({"node": "node-a", "resource": "pods"}, 110),
             sample({"node": "node-b", "resource": "cpu"}, 14),
         ],
         infrastructure.CORDON_QUERY: [sample({"node": "node-a"}, 0), sample({"node": "node-b"}, 1)],
@@ -84,8 +85,13 @@ async def test_infrastructure_groups_namespace_usage_and_preserves_missing_measu
         "limits": [sample({"node": "node-b", "namespace": "monitoring", "resource": "cpu"}, 4)],
         "host_cpu": [sample({"nodename": "node-b"}, 3)],
         "pressure": [sample({"node": "node-b", "condition": "MemoryPressure"}, 1)],
-        "namespaces": [sample({"namespace": name}, 1) for name in ("empty", "argocd")],
-        "pods": [sample({"phase": "Pending"}, 1), sample({"phase": "Running"}, 4)],
+        "namespaces": [
+            sample({"namespace": name}, 1) for name in ("empty", "argocd", "kube-public", "kube-node-lease")
+        ],
+        "pods": [
+            sample({"namespace": "project-a", "phase": "Pending"}, 1),
+            sample({"namespace": "pipelines", "phase": "Running"}, 4),
+        ],
     }.items():
         query = infrastructure.DETAIL_QUERIES[key][0]
         if key in {"active_pods", "pod_ready", "images", "restarts"}:
@@ -128,6 +134,7 @@ async def test_infrastructure_groups_namespace_usage_and_preserves_missing_measu
     assert {query["time"] for query in requests} == {
         datetime.fromisoformat(result["evaluated_at"]).timestamp()
     }
+    assert [n["allocatable_pods"] for n in result["nodes"]] == [110, None]
     assert [n["cordoned"] for n in result["nodes"]] == [False, True]
     assert len(requests) == 7 + len(infrastructure.DETAIL_QUERIES)
     assert result["running_pods"] == 4 and result["pending_pods"] == 1
@@ -169,10 +176,46 @@ async def test_infrastructure_groups_namespace_usage_and_preserves_missing_measu
     ]
     assert all(not row["service"] for key in ("system", "projects") for row in groups[key]["namespaces"])
     assert monitoring["requests"]["cpu_cores"] == 3
+    assert {"kube-public", "kube-node-lease"} <= {r["namespace"] for r in groups["system"]["namespaces"]}
+    counts = {r["namespace"]: r["active_pods"] for group in groups.values() for r in group["namespaces"]}
+    assert counts["empty"] == 0 and counts["project-a"] == 1 and counts["project-b"] is None
     assert "empty" in {item["namespace"] for item in groups["other"]["namespaces"]}
     projects = {item["namespace"]: item["usage"] for item in groups["projects"]["namespaces"]}
     assert projects["project-a"] == {"cpu_cores": 0.0, "memory_bytes": None}
     assert projects["project-b"] == {"cpu_cores": None, "memory_bytes": None}
+
+    requests.clear()
+    async with AsyncClient(
+        transport=ASGITransport(app=create_app(settings)), base_url="http://test"
+    ) as client:
+        health = await client.request("GET", "/api/v1/infrastructure/health")
+    assert health.status_code == 200
+    assert len(requests) == 10  # 4 demo node queries, service labels and 5 health metrics
+    assert not any(
+        "container_cpu_usage" in p["query"] or "kube_pod_container_info" in p["query"] for p in requests
+    )
+    body = health.json()
+    assert "usage_groups" not in body
+    assert body["running_pods"] == 4
+    states = {s["namespace"]: s["status"] for s in body["services"]}
+    assert states["pipelines"] == "Ready" and states["argocd"] == "Idle"
+    assert states["monitoring"] == "Unknown"
+    assert states == {r["namespace"]: r["service_status"] for r in groups["platform"]["namespaces"]}
+
+
+async def test_missing_pod_metrics_do_not_mark_namespaces_idle(monkeypatch):
+    async def samples(client, query, timestamp):
+        if query == infrastructure.DETAIL_QUERIES["namespaces"][0]:
+            return [infrastructure.PrometheusSample(metric={"namespace": "default"}, value=[1, "1"])]
+        if query == infrastructure.DETAIL_QUERIES["pods"][0]:
+            raise httpx.ReadTimeout("missing pod metrics")
+        return []
+
+    monkeypatch.setattr(infrastructure, "query_vector", samples)
+    snapshot = await infrastructure.read_snapshot("http://prometheus.test", set(), set(), detailed=True)
+    other = next(group for group in snapshot.usage_groups if group.name == "other")
+    assert other.namespaces[0].active_pods is None
+    assert snapshot.running_pods is None
 
 
 async def test_infrastructure_uses_failed_refresh_response_for_upstream_errors(monkeypatch):

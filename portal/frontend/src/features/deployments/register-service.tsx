@@ -9,7 +9,8 @@ import {
 } from "@/components/common/runtime-fields"
 import { postApi } from "@/lib/api"
 import { ServiceExposure, modeName } from "./service-exposure"
-import { bounds, scale, toApi } from "@/lib/resource-units"
+import { ServiceResourceFields } from "./service-resource-fields"
+import { bounds, toApi } from "@/lib/resource-units"
 import { Choice, environments } from "@/components/common/filters"
 import { useServiceChange } from "./service-operations"
 import { useState } from "react"
@@ -54,12 +55,6 @@ function Registration({ known, project, production, env, close }: Props & { clos
   const [confirmed, setConfirmed] = useState(false)
   const prod = target === "prod"
   const app = project + "-" + name + "-" + target
-  const resources = [
-    ["port", "Container port", 1024, 65535],
-    ["cpu", "CPU per pod (cores)", 1, 100000],
-    ["memory", "Memory per pod (GiB)", 16, 1048576],
-    ["replicas", "Replicas", 1, 100],
-  ] as const
   const save = useServiceChange({
     mutationFn: async () => {
       const response = await postApi(
@@ -71,7 +66,7 @@ function Registration({ known, project, production, env, close }: Props & { clos
           source: source || null,
           ...image,
           readiness_path: prod ? readiness : "/",
-          ...Object.fromEntries(resources.map(([k]) => [k, Number(settings[k])])),
+          ...Object.fromEntries(Object.entries(settings).map(([k, v]) => [k, Number(v)])),
           exposure,
           confirmation: prod || exposure === "public" ? app : "",
         },
@@ -132,7 +127,8 @@ function Registration({ known, project, production, env, close }: Props & { clos
               ClusterIP · TCP {settings.port} · {settings.replicas} pod(s)
             </p>
             <p>
-              {cpuLabel(Number(settings.cpu)/1000)} · {memoryLabel(Number(settings.memory)*2**20)} per pod
+              {cpuLabel(Number(settings.cpu) / 1000)} · {memoryLabel(Number(settings.memory) * 2 ** 20)} per
+              pod
             </p>
             {prod && <p>HTTP readiness · {readiness} · Allow one temporary pod for updates.</p>}
             <RuntimeReview rows={rows} />
@@ -245,19 +241,21 @@ function Registration({ known, project, production, env, close }: Props & { clos
             )}
             <h3 className="font-semibold">Resources and replicas</h3>
             <div className="grid grid-cols-2 gap-3">
-              {resources.map(([k, label, min, max]) => (
-                <label key={k}>
-                  {label}
-                  <Input
-                    type="number"
-                    {...bounds(k, min, max)}
-                    required
-                    key={k === "replicas" ? target : k}
-                    defaultValue={Number(settings[k]) / scale(k)}
-                    onChange={(e) => setSettings({ ...settings, [k]: String(toApi(k, e.target)) })}
-                  />
-                </label>
-              ))}
+              <label>
+                Container port
+                <Input
+                  type="number"
+                  required
+                  {...bounds("port", 1024, 65535)}
+                  defaultValue={settings.port}
+                  onChange={(e) => setSettings({ ...settings, port: String(toApi("port", e.target)) })}
+                />
+              </label>
+              <ServiceResourceFields
+                environment={target}
+                values={settings}
+                change={(key, value) => setSettings({ ...settings, [key]: String(value) })}
+              />
             </div>
             <ServiceExposure
               value={exposure}

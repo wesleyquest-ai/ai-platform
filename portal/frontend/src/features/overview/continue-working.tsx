@@ -1,37 +1,17 @@
-
 import { Link } from "react-router"
-import { useRecentResource } from "@/hooks/use-recent-resource"
+
 import { EnvironmentBadge } from "@/components/common/environment-badge"
-import type { Release } from "../deployments/api"
+import type { ReleaseSummary } from "../deployments/api"
 
 import { type PipelineItem, pipelineLink } from "../pipelines/pipeline-api"
-import { recentWorkspace } from "../workspaces/use-workspace-change"
-import type { Mine } from "../workspaces/api"
-
 export function ContinueWorking({
-  user,pipeline:dag,
-  deployments,
-  mine,
+  pipeline: dag,
+  service,
 }: {
-  user: string; pipeline?:PipelineItem
-  deployments?: Release[]
-  mine?: Mine
+  pipeline?: PipelineItem
+  service?: ReleaseSummary
 }) {
-  const lastRelease=useRecentResource("deployment")
-  const service = deployments?.find((r) => r.application === lastRelease)
-  const last = recentWorkspace(user)
   const links: { label: string; project: string; name: string; to: string; env?: string }[] = []
-  if (mine?.enabled && last)
-    for (const [project, inventory] of Object.entries(mine.projects)) {
-      const w = inventory?.items.find((item) => project + "/" + item.id === last)
-      if (w)
-        links.push({
-          label: "Workspace",
-          project,
-          name: w.name,
-          to: "/workspaces?" + new URLSearchParams({ project, workspace: w.id }),
-        })
-    }
   if (dag)
     links.push({
       label: "Pipeline",
@@ -56,9 +36,9 @@ export function ContinueWorking({
     })
   if (!links.length) return null
   return (
-    <section aria-label="Continue working" className="space-y-2">
+    <section aria-label="Continue working" className="flex min-w-0 flex-wrap items-center gap-2">
       <h2 className="text-sm font-medium">Continue working</h2>
-      <div className="flex flex-wrap gap-2">
+      <div className="contents">
         {links.map((l) => (
           <Link
             key={l.label}

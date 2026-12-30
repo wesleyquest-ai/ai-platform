@@ -18,7 +18,7 @@ export function SummaryCards({
                 <TriangleAlert aria-hidden className="size-4" />
               </span>
             ) : (
-              (count ?? "No data")
+              (count ?? "—")
             )}
             {note && <span className="mt-1 block text-xs font-normal text-muted-foreground">{note}</span>}
           </dd>

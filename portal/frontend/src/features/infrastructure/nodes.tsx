@@ -104,12 +104,12 @@ function NodeDetail({node}:{node:InfrastructureNode}) {
               <dl className="grid grid-cols-2 gap-y-4 text-sm @md:grid-cols-3">
                 {values.map(([label, value]) => <div key={label} className="space-y-1">
                   <dt className="text-xs text-muted-foreground">{label}</dt>
-                  <dd className="font-medium tabular-nums">{value == null ? "No data" : format(value)}</dd>
+                  <dd className="font-medium tabular-nums">{value == null ? "—" : format(value)}</dd>
                 </div>)}
               </dl>
               <div className="border-t pt-3">
                 <Utilization metric={metric} label="Requests / allocatable" usage={node.requests ?? missing} limit={node.allocatable ?? missing}/>
-                <p className="my-2 text-xs text-muted-foreground">Limits · {node.limits?.[key]==null?"No data":format(node.limits[key]!)}</p>
+                <p className="my-2 text-xs text-muted-foreground">Limits · {node.limits?.[key]==null?"—":format(node.limits[key]!)}</p>
                 <Utilization metric={metric} label={`Host ${title} / capacity`} usage={node.host_usage ?? missing} limit={node.capacity ?? missing} />
               </div>
             </section>
@@ -126,7 +126,7 @@ function NodeDetail({node}:{node:InfrastructureNode}) {
               .sort(([,a],[,b])=>compareValues(a[key],b[key],true)).slice(0,5)
             return <div key={key}>
               <h4 className="text-xs text-muted-foreground">{title}</h4>
-              {!rows.length && <p>No data</p>}
+              {!rows.length && <p>No node measurements.</p>}
               {rows.map(([name,usage])=><Link key={name} className="focus-ring flex justify-between gap-2 border-b py-2 hover:underline" to={"/infrastructure/namespaces?namespace="+encodeURIComponent(name)}><span className="break-all text-primary">{name}</span><span className="shrink-0 tabular-nums">{format(usage[key]!)}</span></Link>)}
             </div>
           })}</div>
@@ -141,7 +141,7 @@ function NodeDetail({node}:{node:InfrastructureNode}) {
                   <span key={key}>{title} · {values[key] == null ? "—" : format(values[key])}</span>)}
               </div>)}
           </section>}
-        <p className="col-span-full text-xs text-muted-foreground">Remaining estimates exclude init containers and pod overhead. Host usage includes Kubernetes. <MetricHelp label="How node resources are measured">Reserved is capacity minus allocatable, including system reservations and eviction thresholds. The platform reserve is managed in Overview under Project allocation. Requests and limits cover scheduled regular containers.</MetricHelp></p>
+        <p className="col-span-full text-xs text-muted-foreground">Remaining estimates exclude init containers and pod overhead. Host usage includes Kubernetes. <MetricHelp label="How node resources are measured">Reserved is capacity minus allocatable, including system reservations and eviction thresholds. The project quota budget also accounts for the platform reserve in GitOps. Requests and limits cover scheduled regular containers.</MetricHelp></p>
       </div>
   </>
 }

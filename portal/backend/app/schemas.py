@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl, computed_field
 
 ProjectStatus = Literal["Healthy", "Needs attention", "Provisioning"]
 KubernetesProjectStatus = Literal["Healthy", "Needs attention", "No workloads", "Completed"]
@@ -192,6 +192,7 @@ class WorkloadAllocation(BaseModel):
 
 
 class InfrastructureNode(WorkloadAllocation):
+    allocatable_pods: int | None = None
     architecture: str | None = Field(default=None, exclude=True)
     blocked: bool = Field(default=False, exclude=True)
     namespace_usage: dict[str, ComputeResources] = Field(default_factory=dict)
@@ -224,6 +225,20 @@ class ServiceHistory(BaseModel):
 
 
 class NamespaceUsage(WorkloadAllocation):
+    @computed_field
+    @property
+    def service_status(self) -> Literal["Unknown", "Idle", "Needs attention", "Ready"] | None:
+        if not self.service:
+            return None
+        if self.pods is None:
+            return "Unknown"
+        if not self.pods:
+            return "Idle"
+        if any(p.ready is False or p.phase != "Running" for p in self.pods):
+            return "Needs attention"
+        return "Ready" if all(p.ready for p in self.pods) else "Unknown"
+
+    active_pods: int | None = None
     service: str | None = None
     pods: list[ServicePod] | None = None
     namespace: str

@@ -70,15 +70,3 @@ export function nodeRemaining(node: InfrastructureNode, key: Key) {
   if (total == null || requested == null || !eligible(node)) return null
   return Math.max(0, total - requested)
 }
-
-export function remainingTotal(nodes: InfrastructureNode[], key: Key) {
-  if (!nodes.length) return null
-  let remaining = 0
-  for (const node of nodes) {
-    if (node.ready === false || node.cordoned === true) continue
-    const value = nodeRemaining(node, key)
-    if (value == null) return null
-    remaining += value
-  }
-  return remaining
-}

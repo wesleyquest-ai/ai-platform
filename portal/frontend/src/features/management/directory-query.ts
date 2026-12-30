@@ -1,6 +1,6 @@
 import { apiQuery } from "@/lib/api"
 export type Group = { project: string; name: string; subjects: string[]; role: string; revision?: string }
-type Account = { last_login_at?: string | null; id: string; username: string; roles: Record<string, string> }
+export type Account = { last_login_at?: string | null; id: string; username: string; roles: Record<string, string> }
 export function directoryQuery(
   q: string,
   page: number,

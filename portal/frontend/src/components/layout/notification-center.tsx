@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { deploymentQuery } from "@/features/deployments/api"
+import { deploymentSummaryQuery } from "@/features/deployments/api"
 import { RelativeTime } from "@/components/common/refresh"
 import { Bell } from "lucide-react"
 import { Popover } from "radix-ui"
@@ -122,7 +122,7 @@ export function NotificationCenter({ recent = [], error }: { error: boolean; rec
 
 function ResourceLink({ op, fallback, mark }: { op: Operation; fallback: string; mark: () => void }) {
   const query = useQuery({
-    ...deploymentQuery(),
+    ...deploymentSummaryQuery,
     enabled: op.kind === "service",
     staleTime: 30000,
     retry: false,

@@ -13,11 +13,13 @@ export const resourcesQuery = apiQuery<Resources>("/overview/resources")
 export const servicesQuery = apiQuery<DemoList<Service>>("/overview/services")
 export const activitiesQuery = apiQuery<DemoList<Activity>>("/overview/activities")
 
-export const overviewUsageQuery = apiQuery<{
+export type OverviewUsage = {
   status: "live"
   evaluated_at: string
   usage: ComputeResources
   allocatable: ComputeResources
   projects?: Record<string, { usage: ComputeResources; limits: ComputeResources }>
   membership: { project_count: number; usage: ComputeResources; limits: ComputeResources } | null
-} | { status: "disabled" }>("/overview/usage")
+} | { status: "disabled" }
+
+export const overviewUsageQuery = apiQuery<OverviewUsage>("/overview/usage")

@@ -1,6 +1,8 @@
 import { active } from "./pipeline-state"
 import { envs, type PipelineItem } from "./pipeline-api"
-export type Group = { project: string; dag: string; dev?: PipelineItem; prod?: PipelineItem }
+import { groupByEnvironment, type EnvironmentGroup } from "@/lib/environment-groups"
+
+export type Group = Pick<PipelineItem, "project" | "dag"> & EnvironmentGroup<PipelineItem>
 const labels = {
   "": "All pipelines",
   Failed: "Failed",
@@ -59,21 +61,18 @@ export function pipelineRows(
   status: string,
   sort: string,
 ) {
-  const groups = new Map<string, Group>()
-  for (const item of items) {
-    const e = item.environment ?? "dev"
-    if (
-      (env && env !== e) ||
-      (scope && scope !== item.project) ||
-      !(item.project + " " + item.dag).toLowerCase().includes(q.trim().toLowerCase())
-    )
-      continue
-    const key = item.project + ":" + item.dag
-    const group: Group = groups.get(key) ?? { project: item.project, dag: item.dag }
-    group[e] = item
-    groups.set(key, group)
-  }
-  const all = [...groups.values()]
+  const term = q.trim().toLowerCase()
+  const visible = items.filter(
+    (item) =>
+      (!env || env === (item.environment ?? "dev")) &&
+      (!scope || scope === item.project) &&
+      (item.project + " " + item.dag).toLowerCase().includes(term),
+  )
+  const groups = groupByEnvironment(visible, (item) => item.project + ":" + item.dag)
+  const all = Array.from(groups.values(), (group) => {
+    const { project, dag } = group.dev ?? group.prod!
+    return { project, dag, ...group }
+  })
   const filtered = (value: string) => all.filter((row) => entries(row).some((i) => matches(i, value)))
   const pending = all.filter((row) => entries(row).some((i) => i.health && !i.health.checked)).length
   const options = Object.entries(labels).map(([value, label]) => ({

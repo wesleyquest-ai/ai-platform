@@ -16,7 +16,7 @@ bash projects/check.sh
 
 렌더링은 Argo CD 경로와 Portal 컨테이너 환경변수를 갱신한다. 다른 터미널에서도 같은 ID를 지정하고 설치기 `version`으로 확인한다. 프로젝트 카탈로그와 플랫폼 설정이 저장소 단위로 공유되므로 한 저장소에서 독립 클러스터 여러 개를 동시에 운영하지 않는다.
 
-기존 사이트는 `clusters/main/config/nfs.yaml`의 `storageId: onprem`을 유지한다. 이 값은 기존 NFS 공유 경로와 exports 파일명을 보존한다. 새 설치는 초기화 시 선택한 클러스터 ID를 기록한다. 저장소 이전 없이 이 값을 변경하지 않는다.
+기본 NFS 경로는 `<rootPath>/<cluster-id>`이다. 기존 경로가 클러스터 ID와 다르면 이전이 끝날 때까지 `storageId`로 지정한다. main 사이트의 기존 onprem 경로는 NFS 이전 절차를 마친 뒤에만 새 설정을 배포한다.
 
 | 명령 실행 위치 | 기본 방식 | 안내 |
 |---|---|---|

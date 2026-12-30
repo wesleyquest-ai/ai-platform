@@ -1,6 +1,6 @@
 import { Box, Cpu, MemoryStick } from "lucide-react"
 import { cpuLabel, memoryLabel } from "@/lib/format-compute"
-import { quantity } from "@/lib/quota"
+
 import type { KubernetesProjectDetail } from "./api"
 
 export type Quota = KubernetesProjectDetail["quotas"][number]
@@ -29,11 +29,6 @@ export const metrics = [
   },
 ] as const
 export type Metric = (typeof metrics)[number]
-
-export function amount(raw: string | null, metric: Metric) {
-  const value = quantity(raw)
-  return value === null ? (raw ?? "—") : metric.format(value)
-}
 
 export function quotaEntry(quota: Quota | undefined, metric: Metric) {
   return quota?.entries.find((e) => e.resource === (metric.key === "pods" ? "pods" : "limits." + metric.key))

@@ -21,7 +21,9 @@ from .platform_services import LABEL_QUERY, scoped_pod_query, service_labels
 from .prometheus import PrometheusSample, query_vector, sample_value, workload_usage_expressions
 
 CAPACITY_QUERY = 'max by (node,resource) (kube_node_status_capacity{node!="",resource=~"cpu|memory"})'
-ALLOCATABLE_QUERY = 'max by (node,resource) (kube_node_status_allocatable{node!="",resource=~"cpu|memory"})'
+ALLOCATABLE_QUERY = (
+    'max by (node,resource) (kube_node_status_allocatable{node!="",resource=~"cpu|memory|pods"})'
+)
 CORDON_QUERY = 'max by (node) (kube_node_spec_unschedulable{node!=""})'
 READY_QUERY = 'min by (node) (kube_node_status_condition{node!="",condition="Ready",status="true"})'
 
@@ -58,7 +60,7 @@ def _node_resources(readings: dict[tuple[str, ...], float], node: str) -> Comput
 
 
 def _group_name(namespace: str, projects: Set[str], platform: Set[str]) -> UsageGroupName:
-    if namespace == "kube-system":
+    if namespace in {"kube-system", "kube-public", "kube-node-lease"}:
         return "system"
     if namespace in projects:
         return "projects"
@@ -130,9 +132,9 @@ DETAIL_QUERIES = {
     ),
     "namespaces": ("max by (namespace) (kube_namespace_created)", ("namespace",)),
     "pods": (
-        "sum by (phase) (max by (namespace,pod,uid,phase) "
-        '(kube_pod_status_phase{phase=~"Running|Pending"}))',
-        ("phase",),
+        "sum by (namespace,phase) (max by (namespace,pod,uid,phase) "
+        '(kube_pod_status_phase{phase=~"Running|Pending|Unknown"}))',
+        ("namespace", "phase"),
     ),
 }
 
@@ -179,23 +181,32 @@ async def read_snapshot(
     platform: Set[str],
     *,
     detailed: bool = False,
+    health_only: bool = False,
     inventory_nodes: list[InfrastructureNode] | None = None,
 ) -> InfrastructureSnapshot:
     evaluated_at = datetime.now(UTC)
     timestamp = evaluated_at.timestamp()
-    cpu, memory = workload_usage_expressions('namespace!=""', by_node=detailed)
-    scope = "namespace,node" if detailed else "namespace"
-    queries = (f"sum by ({scope}) ({cpu})", f"sum by ({scope}) ({memory})")
+    usage_fields = () if health_only else ("cpu_cores", "memory_bytes")
+    queries: tuple[str, ...] = ()
+    if usage_fields:
+        cpu, memory = workload_usage_expressions('namespace!=""', by_node=detailed)
+        scope = "namespace,node" if detailed else "namespace"
+        queries = (f"sum by ({scope}) ({cpu})", f"sum by ({scope}) ({memory})")
     if inventory_nodes is None:  # Prometheus-only demo
         queries += (CAPACITY_QUERY, ALLOCATABLE_QUERY, READY_QUERY, CORDON_QUERY)
     required = len(queries)
     queries += (LABEL_QUERY,)
+    details = {
+        key: value
+        for key, value in DETAIL_QUERIES.items()
+        if not health_only or key in {"active_pods", "pod_ready", "pressure", "pods", "namespaces"}
+    }
     if detailed:
         queries += tuple(
             scoped_pod_query(query, platform)
             if key in {"active_pods", "pod_ready", "images", "restarts"}
             else query
-            for key, (query, _) in DETAIL_QUERIES.items()
+            for key, (query, _) in details.items()
         )
     async with httpx.AsyncClient(base_url=str(url).rstrip("/") + "/", timeout=5.0) as client:
         results = await asyncio.gather(
@@ -205,10 +216,11 @@ async def read_snapshot(
         if isinstance(result, BaseException):
             raise result
     if inventory_nodes is None:
-        capacity = _index(results[2], "node", "resource")
-        allocatable = _index(results[3], "node", "resource")
-        ready = _index(results[4], "node")
-        cordoned = _index(results[5], "node")
+        node_values = results[len(usage_fields) : required]
+        capacity = _index(node_values[0], "node", "resource")
+        allocatable = _index(node_values[1], "node", "resource")
+        ready = _index(node_values[2], "node")
+        cordoned = _index(node_values[3], "node")
         if any(value not in {0, 1} for value in (*ready.values(), *cordoned.values())):
             raise ValueError("Invalid node condition")
         names = sorted(
@@ -221,6 +233,7 @@ async def read_snapshot(
                 cordoned=bool(cordoned[(name,)]) if (name,) in cordoned else None,
                 capacity=_node_resources(capacity, name),
                 allocatable=_node_resources(allocatable, name),
+                allocatable_pods=allocatable.get((name, "pods")),
             )
             for name in names
         ]
@@ -230,9 +243,7 @@ async def read_snapshot(
     pod_query_ok = False
     extra = {key: {} for key in DETAIL_QUERIES}
     if detailed:
-        for (key, (_, dimensions)), result in zip(
-            DETAIL_QUERIES.items(), results[required + 1 :], strict=True
-        ):
+        for (key, (_, dimensions)), result in zip(details.items(), results[required + 1 :], strict=True):
             try:
                 if isinstance(result, BaseException):
                     raise result
@@ -244,7 +255,7 @@ async def read_snapshot(
 
     by_namespace: dict[str, list[ComputeResources]] = {}
     by_node: dict[str, dict[str, list[ComputeResources]]] = {}
-    for samples, field in zip(results[:2], ("cpu_cores", "memory_bytes"), strict=True):
+    for samples, field in zip(results[: len(usage_fields)], usage_fields, strict=True):
         for sample in samples:
             namespace = sample.metric.get("namespace")
             if not namespace:
@@ -305,16 +316,28 @@ async def read_snapshot(
             )
         )
     inventory = {name for (name,) in extra["namespaces"]}
+    active_counts: dict[str, int] = {}
+    phase_counts: dict[str, int] = {}
+    for (ns, phase), count in extra["pods"].items():
+        active_counts[ns] = active_counts.get(ns, 0) + int(count)
+        phase_counts[phase] = phase_counts.get(phase, 0) + int(count)
+    if phase_counts:
+        for ns in inventory:
+            active_counts.setdefault(ns, 0)
     # An empty scoped result alone cannot distinguish idle services from missing metrics.
     if pod_query_ok and extra["pods"]:
         for name in inventory & platform:
-            platform_pods.setdefault(name, [])
-    namespaces = inventory | by_namespace.keys() | ns_requests.keys() | ns_limits.keys()
+            if active_counts.get(name) == 0:
+                platform_pods.setdefault(name, [])
+    namespaces = (
+        inventory | active_counts.keys() | by_namespace.keys() | ns_requests.keys() | ns_limits.keys()
+    )
     for name in sorted(namespaces | projects | platform | {"kube-system"}):
         group = _group_name(name, projects, platform)
         groups[group].append(
             NamespaceUsage(
                 namespace=name,
+                active_pods=active_counts.get(name),
                 service=labels.get(name, name) if group == "platform" else None,
                 pods=platform_pods.get(name) if group == "platform" else None,
                 usage=_total(by_namespace.get(name, [])),
@@ -340,9 +363,9 @@ async def read_snapshot(
         service_labels_available=bool(labels),
         capacity=_total((node.capacity for node in nodes), require_all=True),
         namespace_count=len(inventory) or None,
-        running_pods=extra["pods"].get(("Running",)),
+        running_pods=phase_counts.get("Running"),
         pending_reasons=reasons,
-        pending_pods=extra["pods"].get(("Pending",)),
+        pending_pods=phase_counts.get("Pending"),
         requests=_total(requests.values()),
         limits=_total(limits.values()),
         allocatable=_total((node.allocatable for node in nodes), require_all=True),

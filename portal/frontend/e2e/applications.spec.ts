@@ -79,7 +79,8 @@ test("directory uses server counts and only requests visible pages", async ({ pa
   await page.goto("/pipelines")
   await request
   await expect(page.getByRole("button", { name: /All pipelines\s*1000/ })).toBeVisible()
-  await expect(page.getByText("100% success")).toHaveCount(8)
+  await expect(page.getByText("success",{exact:true})).toHaveCount(8)
+  await expect(page.getByText("100% success")).toHaveCount(0)
   expect(calls["/pipelines/summary"]).toBeUndefined()
 })
 test("uncertain submissions block repeats and Auto controls running task polling", async ({ page }) => {
@@ -114,6 +115,7 @@ test("uncertain submissions block repeats and Auto controls running task polling
   const tasks = runs + "/" + id + "/tasks"
   r[tasks] = { tasks: [] }
   await page.getByRole("button", { name: "Refresh runs" }).click()
+  await page.getByRole("tab",{name:"Tasks"}).click()
   await expect(page.getByText("0 / 0 succeeded")).toBeVisible()
   await page.getByText("Auto", { exact: true }).click()
   await expect(page.getByText(/Submission unconfirmed/)).toHaveCount(0)

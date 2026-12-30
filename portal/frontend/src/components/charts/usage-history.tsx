@@ -1,12 +1,12 @@
 import { QueryFeedback } from "@/components/common/feedback"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { UsageCharts, type UsagePoint } from "@/components/charts/usage-charts"
-import { useState } from "react"
+import { historyRanges, useHistoryRange } from "@/hooks/use-history-range"
 import { Card, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { apiQuery } from "@/lib/api"
 
-function StorageHistory({ range }: { range: string }) {
+export function StorageHistory({ range }: { range: string }) {
   const query = useDashboardQuery({
     ...apiQuery<Record<string, number | null>>("/infrastructure/storage/history?window=" + range),
     retry: false,
@@ -31,16 +31,8 @@ function StorageHistory({ range }: { range: string }) {
   )
 }
 
-export function UsageHistory({
-  id,
-  production = false,
-  storage = false,
-}: {
-  id?: string
-  production?: boolean
-  storage?: boolean
-}) {
-  const [range, setRange] = useState("1h")
+export function UsageHistory({ id, production = false }: { id?: string; production?: boolean }) {
+  const [range, setRange] = useHistoryRange()
   const endpoint = id ? `/projects/${id}` : "/overview"
   const query = useDashboardQuery({
     ...apiQuery<UsagePoint[]>(`${endpoint}/history?window=${range}${production ? "&environment=prod" : ""}`),
@@ -63,7 +55,7 @@ export function UsageHistory({
           </CardDescription>
         </div>
         <div className="flex rounded-lg border p-0.5">
-          {["1h", "6h", "24h", "7d"].map((w) => (
+          {historyRanges.map((w) => (
             <Button
               key={w}
               size="sm"
@@ -88,7 +80,6 @@ export function UsageHistory({
           <UsageCharts points={query.data} range={range} />
         </>
       )}
-      {storage && <StorageHistory range={range} />}
     </Card>
   )
 }

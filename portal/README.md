@@ -1,8 +1,14 @@
 # AI Platform Portal
 
-The AI Platform console starts in read-only mode. With the GitOps writer configured, platform administrators can manage development projects directly using Projects → New project and the row actions menu. Overview shows project status and cluster usage and the combined usage of assigned projects. Projects opens an environment summary. Development shows Pod status, quotas and usage. Production shows the current unprovisioned state. Infrastructure shows cluster and shared platform service usage, with node and namespace details for administrators. FastAPI serves demo data by default. Live capacity requires Kubernetes node list permission. Usage charts require Prometheus.
+The AI Platform console starts in read-only mode. With the GitOps writer configured, platform administrators can manage development projects directly using Projects → New project and the row actions menu. Overview shows recent work and projects. Administrators see cluster and platform health via `GET /api/v1/infrastructure/health`. Project Overview compares development and production. Resources → Usage shows current usage, history and an expandable quota table. Storage shows PVC and storage requests. Infrastructure → Namespaces filters namespace usage by resource group. Infrastructure shows cluster and shared platform service usage, with node and namespace details for administrators. FastAPI serves demo data by default. Live capacity requires Kubernetes node list permission. Usage charts require Prometheus.
 
 ## Overview metrics
+
+Overview, search and notification links share `GET /api/v1/deployments?summary=true`.
+The response excludes images, revisions and history. The project view still receives the images needed
+for production comparisons. Platform service health and infrastructure details use the same per-namespace
+status calculation. Deploy the backend before the frontend to expose `service_status`.
+
 
 With live project and infrastructure metrics enabled, `GET /api/v1/overview/usage` reports
 container usage against allocatable resources across all nodes. My resource usage covers
@@ -136,9 +142,9 @@ Platform admins use `/projects/new` to review a development project before commi
 ## Project capacity
 
 Sync the GitOps `apps/portal/overlays/main/pool.json` ConfigMap entry before deploying the new backend.
-Administrators can use Infrastructure → Overview → Project allocation → Settings with the existing GitOps writer.
+Infrastructure → Overview → Project quotas shows a read-only budget. Manage the platform reserve in GitOps using the same pool.json file.
 The reserve starts at zero. The creation form caps requests at allocatable on Ready, uncordoned nodes minus the
-reserve and existing project request quotas. Node reservations are already reflected in Allocatable. Remaining on eligible nodes tracks scheduled
-workloads separately. Infrastructure → Namespaces → Project quotas lists development and production quotas.
+reserve and existing project request quotas. Node reservations are already reflected in Allocatable. Infrastructure → Nodes shows remaining capacity per node based on scheduled
+workload requests. Infrastructure → Namespaces → Project quotas lists development and production quotas.
 
 See the [GitLab migration guide](../docs/development/GitLab-전환.md) for GitLab CI, Runner images, GitOps credentials and optional automatic promotion on either provider.

@@ -1,6 +1,7 @@
 import { attention, progressing, type Release } from "./api"
+import { groupByEnvironment, type EnvironmentGroup } from "@/lib/environment-groups"
 
-export type Group = { dev?: Release; prod?: Release }
+export type Group = EnvironmentGroup<Release>
 function priority(row?: Release) {
   return !row ? 3 : attention(row) ? 0 : progressing(row) ? 1 : 2
 }
@@ -11,14 +12,8 @@ export function primary({ dev, prod }: Group) {
 }
 
 export function groupServices(rows: Release[], all: Release[], pins: Set<string>, sort = "") {
-  function grouped(releases: Release[]) {
-    const groups = new Map<string, Group>()
-    for (const row of releases) {
-      const key = row.project + "/" + row.service
-      groups.set(key, { ...groups.get(key), [row.environment]: row })
-    }
-    return groups
-  }
+  const grouped = (releases: Release[]) =>
+    groupByEnvironment(releases, (row) => row.project + "/" + row.service)
   const groups = grouped(rows)
   const complete = grouped(all)
   const newest = (g: Group) =>

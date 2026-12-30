@@ -25,7 +25,11 @@ test("project quota and owner service registration are accessible from the proje
   responses["/projects/alpha/production"] = { configured: false }
   responses["/projects/alpha/workspaces"] = inventory
   await page.goto("/projects/alpha")
-  await expect(page.getByText("1.5 cores available")).toBeVisible()
+  await expect(page.getByText("20 GiB / 100 GiB")).toBeVisible()
+  await page.getByRole("link",{name:"Development",exact:true}).click()
+  await page.getByText(/Quota details/).click()
+  await expect(page.getByRole("cell",{name:"1.5 cores",exact:true})).toBeVisible()
+  await page.getByRole("link",{name:/^storage$/i}).click()
   await expect(page.getByText("80 GiB available")).toBeVisible()
   await page.goto("/deployments")
   await page.getByRole("link", { name: "Register service" }).click()
@@ -210,7 +214,7 @@ test("portal search opens an authorized service and hides admin destinations", a
   await page.keyboard.press("Enter")
   await expect(page).toHaveURL(/deployments\?release=alpha-api-dev/)
   const detail = page.getByRole("region", { name: "Deployment details" })
-  await detail.getByRole("button", { name: "Image & history" }).click()
+  await detail.getByRole("tab", { name: "Releases" }).click()
   await expect(detail.getByText("Latest · Revision changed")).toBeVisible()
   await expect(detail.getByText("Memory · 1 GiB → 2 GiB")).toBeVisible()
   await expect(detail.getByRole("listitem").getByText("rev-one")).toBeVisible()
@@ -290,7 +294,7 @@ test("running GitOps sync stays in the progressing filter", async ({ page }) => 
   responses["/deployments"] = [{ ...deployment, operation: "Running" }]
   await page.goto("/deployments?status=Progressing")
   await expect(page.getByText("Syncing", { exact: true })).toBeVisible()
-  await expect(page.getByText("1/1 ready", { exact: true })).toBeVisible()
+  await expect(page.getByText("1/1 ready", { exact: true })).toHaveCount(0)
 })
 
 test("history correlates a commit and opens rollback review without submitting", async ({ page }) => {
@@ -326,7 +330,7 @@ test("history correlates a commit and opens rollback review without submitting",
     ],
   }
   await page.goto("/deployments?release=alpha-api-dev")
-  await page.getByRole("tab", { name: "History" }).click()
+  await page.getByRole("tab", { name: "Releases" }).click()
   const entry = page.getByRole("listitem").filter({ hasText: "rev-1" })
   await expect(entry).toContainText("aaaaaaaaaaaa → bbbbbbbbbbbb")
   await entry.getByRole("button", { name: /Review rollback/ }).click()

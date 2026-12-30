@@ -113,6 +113,12 @@ def test_project_filter(monkeypatch):
         reader.reset_mock()
         assert http.get("/deployments").json() == []
         reader.assert_called_once_with(settings, {"project-a"})
+        reader.return_value = [dict(project="project-a", service="api", images=["private"], history=[{}])]
+        (summary,) = http.get("/deployments?summary=true").json()
+        assert summary["service"] == "api"
+        assert "images" not in summary and "history" not in summary
+        reader.assert_called_with(settings, {"project-a"})
+        assert http.get("/deployments?summary=true&project=project-b").status_code == 403
         user.admin = True
         assert http.get("/deployments").status_code == 200
         reader.assert_called_with(settings, {"project-a", "project-b"})

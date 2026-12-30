@@ -7,6 +7,7 @@ export type InfrastructureNode = Allocation & {
   namespace_requests?: Record<string, ComputeResources>
   name: string
   ready: boolean | null
+  allocatable_pods?: number | null
   cordoned: boolean | null
   allocatable: ComputeResources
   capacity?: ComputeResources
@@ -20,6 +21,8 @@ export type NamespaceMetrics = Allocation & {
   namespace: string
   usage: ComputeResources
   service?: string | null
+  service_status?: string | null
+  active_pods?: number | null
   pods?: ServicePod[] | null
 }
 export type ServiceHistory = { namespaces: Record<string, (ComputeResources & { timestamp: number })[]> }
