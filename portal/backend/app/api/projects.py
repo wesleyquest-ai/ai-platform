@@ -81,8 +81,15 @@ def router(ctx: Context) -> APIRouter:
                 return deployment_page(rows, page, env, q, status, sort, pin, release, scope)
             if summary:
                 fields = (
-                    "project", "service", "application", "environment", "health", "sync",
-                    "operation", "ready", "desired",
+                    "project",
+                    "service",
+                    "application",
+                    "environment",
+                    "health",
+                    "sync",
+                    "operation",
+                    "ready",
+                    "desired",
                 )
                 return [{key: row.get(key) for key in fields} for row in rows]
             return rows
