@@ -15,7 +15,7 @@ import { activityKey } from "@/components/operations/api"
 import { sessionQuery } from "@/features/auth/api"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
-import { useDashboardQuery, runningRefreshMs, dashboardRefreshMs } from "@/lib/dashboard-query"
+import { useDashboardQuery, runningRefreshMs } from "@/lib/dashboard-query"
 import { Play, RotateCw } from "lucide-react"
 import { ApiError, apiQuery, postApi, isTemporaryFailure } from "@/lib/api"
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
@@ -24,15 +24,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 
 import { State, active, elapsed, type Run } from "./pipeline-state"
-type History = {
-  stamp?: string | null
-  schedule?: string
-  next_run?: string
-  broken?: boolean
-  paused: boolean
-  runs: Run[]
-  more: boolean
-}
+import { type History, runPolicy, historyInterval } from "./run-policy"
 function waitingForAirflow(error: Error | null) {
   return error instanceof ApiError && error.status === 424
 }
@@ -62,6 +54,7 @@ export function Runs({
   const runPage = pageNumber(params.get("runPage"))
   const offset = (runPage - 1) * 15
   function goPage(n: number) {
+    setConfirm(false)
     show(tab, { run: null, runPage: n === 1 ? null : String(n) })
   }
   const history = useDashboardQuery({
@@ -70,7 +63,7 @@ export function Runs({
     retryDelay: runningRefreshMs,
     refetchInterval: (query) => {
       if (waitingForAirflow(query.state.error)) return false
-      return query.state.data?.runs.some((run) => active(run.state)) ? runningRefreshMs : dashboardRefreshMs
+      return historyInterval(query.state.data, runPage)
     },
   })
   const specific = useDashboardQuery({
@@ -133,8 +126,12 @@ export function Runs({
   const run = requested
     ? (data.runs.find((item) => item.id === requested) ?? (specific.error ? undefined : specific.data))
     : data.runs[0]
-  const failed = data.runs.find((item) => item.state === "failed")
+  const failed =
+    data.latest_failed ?? (runPage === 1 ? data.runs.find((item) => item.state === "failed") : undefined)
+  const policy = runPolicy(data, runPage, launch.isPending, pendingCheck)
+  const schedule = tab === "Overview" || tab === "Settings"
   function openRun(id: string) {
+    setConfirm(false)
     show("Tasks", { run: id })
   }
   const index = data.runs.findIndex((r) => r.id === run?.id)
@@ -147,7 +144,15 @@ export function Runs({
       ? Math.round(run.duration - previous.duration)
       : null
   return (
-    <Tabs value={tab} activationMode="manual" onValueChange={(value) => show(value)} className="min-w-0">
+    <Tabs
+      value={tab}
+      activationMode="manual"
+      onValueChange={(value) => {
+        setConfirm(false)
+        show(value)
+      }}
+      className="min-w-0"
+    >
       <div className="flex min-w-0 items-center gap-1">
         <div className="min-w-0 flex-1">
           <ViewTabs label="Pipeline views" value={tab}>
@@ -157,6 +162,27 @@ export function Runs({
               </TabsTrigger>
             ))}
           </ViewTabs>
+        </div>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="ghost"
+            title="Refresh runs"
+            aria-label="Refresh runs"
+            onClick={() => void history.refetch()}
+          >
+            <RotateCw />
+          </Button>
+          {canRun && (
+            <Button
+              size="sm"
+              disabled={policy.launchBlocked}
+              onClick={() => (prod ? setConfirm(true) : launch.mutate(crypto.randomUUID()))}
+            >
+              <Play />
+              {launch.isPending ? "Submitting…" : "Run"}
+            </Button>
+          )}
         </div>
         <WorkloadActions
           activity={
@@ -171,56 +197,33 @@ export function Runs({
         />
       </div>
       <Card className="min-w-0 gap-0 overflow-hidden py-0">
-        <header className="flex flex-wrap items-center gap-2 border-b px-4 py-3">
-          <div className="mr-auto flex min-w-0 flex-wrap items-center gap-2">
-            <h2 className="text-sm font-semibold">{tab === "Runs" ? "Run history" : "Schedule"}</h2>
-            {failed && run?.id !== failed.id && (
-              <Button variant="outline" size="sm" onClick={() => openRun(failed.id)}>
-                Latest failed run
-              </Button>
-            )}
-            {data.broken ? (
-              <Badge variant="destructive">Import error or stale DAG</Badge>
-            ) : (
-              data.paused && <Badge variant="secondary">Paused</Badge>
-            )}
-            {data.schedule && (
-              <span className="break-all text-xs text-muted-foreground">{data.schedule}</span>
-            )}
-            {data.next_run && !data.paused && (
-              <time dateTime={data.next_run} className="text-xs text-muted-foreground">
-                Next · {new Date(data.next_run).toLocaleString()}
-              </time>
-            )}
-          </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              aria-label="Refresh runs"
-              onClick={() => void history.refetch()}
-            >
-              <RotateCw />
-            </Button>
-            {canRun && (
-              <Button
-                size="sm"
-                disabled={
-                  !!data.broken ||
-                  pendingCheck ||
-                  launch.isPending ||
-                  data.paused ||
-                  data.runs.some((r) => active(r.state)) ||
-                  offset > 0
-                }
-                onClick={() => (prod ? setConfirm(true) : launch.mutate(crypto.randomUUID()))}
-              >
-                <Play />
-                {launch.isPending ? "Submitting…" : "Run"}
-              </Button>
-            )}
-          </div>
-        </header>
+        {(schedule || tab === "Runs" || data.broken || data.paused) && (
+          <header className="flex flex-wrap items-center gap-2 border-b px-4 py-3">
+            <div className="mr-auto flex min-w-0 flex-wrap items-center gap-2">
+              {(schedule || tab === "Runs") && (
+                <h2 className="text-sm font-semibold">{tab === "Runs" ? "Run history" : "Schedule"}</h2>
+              )}
+              {failed && run?.id !== failed.id && (
+                <Button variant="outline" size="sm" onClick={() => openRun(failed.id)}>
+                  Latest failed run
+                </Button>
+              )}
+              {data.broken ? (
+                <Badge variant="destructive">Import error or stale DAG</Badge>
+              ) : (
+                data.paused && <Badge variant="secondary">Paused</Badge>
+              )}
+              {schedule && data.schedule && (
+                <span className="break-all text-xs text-muted-foreground">{data.schedule}</span>
+              )}
+              {schedule && data.next_run && !data.paused && (
+                <time dateTime={data.next_run} className="text-xs text-muted-foreground">
+                  Next · {new Date(data.next_run).toLocaleString()}
+                </time>
+              )}
+            </div>
+          </header>
+        )}
         {confirm && canRun && prod && (
           <div
             role="group"
@@ -230,9 +233,7 @@ export function Runs({
             <span className="break-all">Run {dag} in production?</span>
             <Button
               size="sm"
-              disabled={
-                launch.isPending || data.paused || data.runs.some((r) => active(r.state)) || offset > 0
-              }
+              disabled={policy.launchBlocked}
               onClick={() => {
                 setConfirm(false)
                 launch.mutate(crypto.randomUUID())
@@ -262,6 +263,7 @@ export function Runs({
               className="ml-2"
               variant="outline"
               size="sm"
+              disabled={policy.retryBlocked}
               onClick={() => launch.mutate(launch.variables)}
             >
               Retry same request
@@ -274,7 +276,12 @@ export function Runs({
           </p>
         )}
         {(requested || offset > 0) && (
-          <div className="px-4 py-2">
+          <div className="flex flex-wrap items-center gap-2 px-4 py-2">
+            {policy.historical && canRun && (
+              <span className="text-xs text-muted-foreground">
+                Return to the latest runs to start a run or change settings.
+              </span>
+            )}
             <Button variant="outline" size="sm" onClick={() => goPage(1)}>
               Latest runs
             </Button>
@@ -288,8 +295,8 @@ export function Runs({
               dag={dag}
               versioned={!!data.stamp}
               paused={data.paused}
-              active={data.runs.some((r) => active(r.state))}
-              disabled={!!data.broken || pendingCheck || launch.isPending || offset > 0}
+              active={policy.running}
+              disabled={policy.controlsBlocked}
               canRun={canRun}
               refresh={() => history.refetch()}
             />
@@ -311,7 +318,7 @@ export function Runs({
               requested ? (
                 <QueryFeedback query={specific} />
               ) : (
-                <EmptyState message="No runs yet." />
+                <EmptyState message={policy.historical ? "No runs on this page." : "No runs yet."} />
               )
             ) : tab === "Overview" ? (
               <div className="flex min-w-0 flex-wrap items-center gap-3 p-4 text-sm">

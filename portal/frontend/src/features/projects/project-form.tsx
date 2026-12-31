@@ -3,53 +3,27 @@ import { activityKey } from "@/components/operations/api"
 import { useDraftGuard } from "@/components/common/unsaved-changes"
 import { useDevelopmentQuota } from "./use-development-quota"
 import { ProjectReview } from "./project-review"
-import { dashboardRefreshMs } from "@/lib/dashboard-query"
 import { projectsQuery, projectQuery } from "./api"
 import { productionQuery } from "./production"
 import { NodeCapacity } from "../infrastructure/node-capacity"
 import { DeleteProject } from "./deletions"
 import { cpuLabel, memoryLabel } from "@/lib/format-compute"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState, type FormEvent } from "react"
 import { ErrorState, LoadingState } from "@/components/common/feedback"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { combined, defaults, optionsQuery, type Definition, type Options } from "./management-api"
+import { combined, defaults, optionsQuery, type Options } from "./management-api"
 import { ProjectState } from "./project-state"
-import { infrastructureQuery } from "../infrastructure/api"
-import { budget, poolQuery } from "../infrastructure/pool"
 import { CapacityPreview } from "./capacity-preview"
 
 import { Link } from "react-router"
-import { apiQuery, postApi } from "@/lib/api"
 import { ResourceEditor } from "./resource-editor"
 import { fields, type Field, parseQuota, toInputs } from "./quota-input"
 
-type Change = {
-  confirmation?: string
-  action: string
-  id: string
-  previous?: Definition
-  project?: Definition
-}
-
-function validateId(id: string, options: Options) {
-  if (!id) return "Enter a project ID."
-  if (/\s/.test(id)) return "Spaces are not allowed in project IDs."
-  if (!/^project-[a-z0-9](?:[a-z0-9-]{0,40}[a-z0-9])?$/.test(id))
-    return "Start with project- and use lowercase English letters, digits and internal hyphens. Maximum 50 characters."
-  if (options.projects[id]) return "This project ID is already in use."
-  if (options.deleted?.includes(id)) return "Reserved project IDs cannot be reused."
-}
-
-async function submit(change: Change): Promise<{ operation_id?: string; commit: string; url: string }> {
-  const response = await postApi("/admin/projects", change, (status) =>
-    status >= 500
-      ? `Portal server error (HTTP ${status}). Check Activity and GitOps before retrying.`
-      : `Project request failed (HTTP ${status}).`,
-  )
-  return response.json()
-}
+import { buildChange, validateId, submit, type Change } from "./project-change"
+import { validateCapacity, validStorage } from "./project-validation"
+import { useProjectCapacity } from "./use-project-capacity"
 
 export function ProjectForm({
   options,
@@ -87,7 +61,7 @@ export function ProjectForm({
     errors: inputErrors,
     valid,
   } = useDevelopmentQuota(initial)
-  const errors = { ...inputErrors }
+
   const production = enableProduction
     ? {
         ...prod.quota,
@@ -100,70 +74,25 @@ export function ProjectForm({
   const total = combined(development, production)
   const client = useQueryClient()
   const [review, setReview] = useState<Change | null>(null)
-  const needsCapacity = mode === "create" || mode === "resources" || prodOnly
-  const cluster = useQuery({
-    ...infrastructureQuery(),
-    enabled: needsCapacity,
-    refetchInterval: dashboardRefreshMs,
-  })
-  const snapshot = !cluster.isError && cluster.data && "nodes" in cluster.data ? cluster.data : null
-  const reserve = useQuery({ ...poolQuery, enabled: needsCapacity, refetchInterval: dashboardRefreshMs })
-  const rows = budget(
-    snapshot,
-    reserve.isError ? undefined : reserve.data,
-    Object.values({ ...options.holds, ...options.projects }).filter((p) => p.id !== selected),
+  const { cluster, reserve, rows, snapshot, minima, allocated, needsCapacity } = useProjectCapacity(
+    editor,
+    options,
   )
+  const { errors, prodErrors, maximum, recovering, reducing, mixedIncrease } = validateCapacity({
+    mode,
+    rows,
+    original,
+    total,
+    initial,
+    development,
+    production: enableProduction ? prod.quota : undefined,
+    advanced,
+    minimum: minima.data,
+    usedQuota: allocated.data,
+    inputErrors,
+    prodInputErrors: prod.errors,
+  })
   const unavailable = !rows
-  const recovering = !!previous && rows?.some((r) => r.available < original[r.request])
-  const increase = (Object.keys(fields) as Field[]).some((key) => total[key] > original[key])
-  const maximum = (r: NonNullable<typeof rows>[number]) =>
-    Math.max(0, r.available, previous ? original[r.request] : 0)
-  if (needsCapacity && rows) {
-    for (const row of rows) {
-      if (total[row.request] > maximum(row))
-        (enableProduction ? prod.errors : errors)[row.request] ??=
-          `Combined requests exceed the pool. Maximum ${row.format(maximum(row))}.`
-    }
-  }
-  const minima = useQuery({
-    ...apiQuery<
-      Omit<Definition["development"], "pods"> & { defaultClaims: number; defaultStorageGi: number }
-    >("/admin/projects/quota-defaults"),
-    enabled: needsCapacity && options.enabled,
-    staleTime: 60000,
-    retry: false,
-  })
-  const allocated = useQuery({
-    ...apiQuery<Definition["development"]>(`/admin/projects/${selected}/allocated`),
-    enabled: mode === "resources" && options.enabled,
-    refetchInterval: dashboardRefreshMs,
-    retry: false,
-  })
-  const reducing =
-    mode === "resources" && Object.keys(fields).some((k) => development[k as Field] < initial[k as Field])
-  if (needsCapacity) {
-    for (const key of Object.keys(fields) as Field[]) {
-      const floor = key === "pods" ? 1 : minima.data?.[key]
-      const used = allocated.data?.[key]
-      const display = (value: number) => String(value / fields[key].scale)
-      if (enableProduction && floor != null && prod.quota[key] < floor)
-        prod.errors[key] ??= "Below the default container minimum of " + display(floor)
-      if (!prodOnly && floor != null && development[key] < floor)
-        errors[key] ??= `Minimum for one default container is ${display(floor)}.`
-      if (mode === "resources" && development[key] < initial[key] && used != null && development[key] < used)
-        errors[key] ??= `Already allocated: ${display(used)}. Release resources before reducing this quota.`
-    }
-  }
-  if (!advanced) {
-    for (const [req, limit] of [
-      ["cpuRequestMillis", "cpuLimitMillis"],
-      ["memoryRequestMiB", "memoryLimitMiB"],
-    ] as const) {
-      if (errors[limit] && !errors[req])
-        errors[req] = errors[limit] + " Raise the request or set a separate limit."
-    }
-  }
-  const mixedIncrease = recovering && increase && rows?.some((r) => total[r.request] > r.available)
   const storage =
     storageInput ??
     String(
@@ -172,15 +101,9 @@ export function ProjectForm({
   const claims = previous?.storageQuota?.claims ?? minima.data?.defaultClaims
   const storageRequired = mode === "create" || !!previous?.storageQuota
   const invalidStorage =
-    needsCapacity &&
-    (storageRequired || storage !== "") &&
-    (!claims || !Number.isInteger(Number(storage)) || Number(storage) < 1 || Number(storage) > 2147483647)
+    needsCapacity && (storageRequired || storage !== "") && (!claims || !validStorage(storage))
   const invalidProduction =
-    enableProduction &&
-    (Object.keys(prod.errors).length > 0 ||
-      !Number.isInteger(Number(prodStorage)) ||
-      Number(prodStorage) < 1 ||
-      Number(prodStorage) > 2147483647)
+    enableProduction && (Object.keys(prodErrors).length > 0 || !validStorage(prodStorage))
   const blocked =
     invalidProduction ||
     invalidStorage ||
@@ -218,19 +141,9 @@ export function ProjectForm({
       mutation.mutate(review)
       return
     }
-    const description =
-      mode === "resources" || prodOnly ? previous?.description : String(form.get("description") ?? "").trim()
     const storageQuota =
       needsCapacity && storage && claims ? { requestsGi: Number(storage), claims } : previous?.storageQuota
-    const project = {
-      id,
-      storageQuota,
-      production,
-      ...(description ? { description } : {}),
-      name: (mode === "resources" || prodOnly) && previous ? previous.name : String(form.get("name")).trim(),
-      development,
-    }
-    const change = { action, id, previous, project }
+    const change = buildChange(editor, id, form, previous, { storageQuota, production, development })
     if (mode === "create") setReview(change)
     else mutation.mutate(change)
   }
@@ -469,15 +382,13 @@ export function ProjectForm({
                         inputMode="decimal"
                         required
                         value={prodInputs[key]}
-                        aria-invalid={!!prod.errors[key]}
+                        aria-invalid={!!prodErrors[key]}
                         onChange={(e) => {
                           setProdInputs({ ...prodInputs, [key]: e.target.value })
                           mutation.reset()
                         }}
                       />
-                      {prod.errors[key] && (
-                        <span className="text-xs text-destructive">{prod.errors[key]}</span>
-                      )}
+                      {prodErrors[key] && <span className="text-xs text-destructive">{prodErrors[key]}</span>}
                     </label>
                   ))}
                   <label className="space-y-1">

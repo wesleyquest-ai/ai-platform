@@ -1,6 +1,6 @@
 import { Activity } from "../activity/activity"
 import { EnvironmentSummary } from "./environment-summary"
-import { Resources } from "./resources"
+import { ResourceNavigation, Resources } from "./resources"
 import { ProjectMenu, ProjectTabs } from "./project-navigation"
 import { useProjectEnvironment } from "./environment"
 import { hasWorkspaceRole, canManageServices, canOpenSection } from "@/config/navigation"
@@ -157,22 +157,25 @@ export function LiveProjectDetail({ data, updated }: { data: KubernetesProjectDe
           {prod && production.data?.configured === false && <ProductionSetup id={data.id} admin={!!admin} />}
           <Deployments project={data.id} canRegister={!!manager} production={!!production.data?.configured} />
         </TabsContent>
-        <TabsContent value="resources" className="grid min-w-0 gap-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <Choice
-              label="Environment"
-              options={environments}
-              value={prod ? "prod" : "dev"}
-              onChange={(env) => {
-                remember(data.id, env)
-                const next = new URLSearchParams(params)
-                next.set("env", env)
-                setParams(next)
-              }}
-            />
-            <span className="text-sm text-muted-foreground">
-              {prod ? production.data?.configured && production.data.namespace : data.namespace}
-            </span>
+        <TabsContent value="resources" className="grid min-w-0 grid-cols-1 gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <ResourceNavigation production={prod} />
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <Choice
+                label="Environment"
+                options={environments}
+                value={prod ? "prod" : "dev"}
+                onChange={(env) => {
+                  remember(data.id, env)
+                  const next = new URLSearchParams(params)
+                  next.set("env", env)
+                  setParams(next)
+                }}
+              />
+              <span className="text-sm text-muted-foreground">
+                {prod ? production.data?.configured && production.data.namespace : data.namespace}
+              </span>
+            </div>
           </div>
           {prod && <QueryFeedback query={production} />}
           {!prod ? (

@@ -181,11 +181,29 @@ class Pipeline:
             },
         )
         rows = page["dag_runs"]
-        return {
-            **self.schedule(),
-            "more": len(rows) > 15,
-            "runs": [summary(row) for row in rows[:15] if current(row, created)],
-        }
+        runs = [summary(row) for row in rows[:15] if current(row, created)]
+        failed = next((r for r in runs if r["state"] == "failed"), None)
+        if offset or (len(rows) > 15 and not failed):
+            failed = self.latest_failure(created)
+        return {**self.schedule(), "more": len(rows) > 15, "runs": runs, "latest_failed": failed}
+
+    def latest_failure(self, created):
+        # A failed shortcut lookup must not prevent reading the selected page.
+        try:
+            latest = self.request(
+                "/dagRuns",
+                params={
+                    "order_by": "-run_after",
+                    "limit": 1,
+                    "state": "failed",
+                    "run_after_gte": created.isoformat(),
+                },
+            )
+            for item in latest["dag_runs"][:1]:
+                if item["state"] == "failed" and current(item, created):
+                    return summary(item)
+        except (HTTPException, httpx.HTTPError, ValueError, TypeError, KeyError):
+            return None
 
     def start(self, request_id):
         if self.paused():

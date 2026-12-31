@@ -351,8 +351,7 @@ async def release(ctx, user, project, env, name, change=None, *, verify=None, au
                 raise gitops.conflict()
             if env == "prod" and change.confirmation != app:
                 raise HTTPException(400, "Confirm the production application name.")
-            if verify:
-                await verify(head)
+            extra = await verify(head) if verify else None
             if env == "prod":
                 await asyncio.to_thread(
                     production_capacity, s, f"{project}-prod", name, desired_resources(text)
@@ -394,7 +393,7 @@ async def release(ctx, user, project, env, name, change=None, *, verify=None, au
                         ) from exc
                 receipt = await writer.write(
                     head,
-                    {path: text.replace(current, change.target)},
+                    {path: text.replace(current, change.target), **(extra or {})},
                     f"{change.action} {app}",
                     f"Portal actor: {user.id}\nFrom: {current_image}\nTo: {target}",
                 )

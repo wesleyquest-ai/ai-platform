@@ -167,9 +167,13 @@ def install(app, public, ctx):
                 expires = monotonic() + 3
         if index is None:
             raise HTTPException(503)
-        if name not in index:
+        if name in index:
+            return index[name]
+        env = "dev" if name.endswith(".dev") else "prod"
+        application = f"project-{name.removesuffix('.dev')}-{env}"
+        if application not in index or d.service_host(application) != name:
             raise HTTPException(404)
-        return index[name]
+        return index[application]
 
     async def permitted(grant, name, route):
         if not grant or grant["name"] != name or grant["uid"] != route["uid"]:

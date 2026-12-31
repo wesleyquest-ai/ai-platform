@@ -16,33 +16,12 @@ export function Resources({
   production?: boolean
 }) {
   const [params] = useSearchParams()
-  const value = params.get("section")
-  const section = value && sections.includes(value) ? value : "usage"
-  const nav = useActiveScroll<HTMLElement>(section)
+  const section = selectedSection(params)
   const entries = data.quotas
     .flatMap((q) => q.entries.map((entry) => ({ ...entry, quota: q.name })))
     .filter((e) => ["requests.storage", "persistentvolumeclaims"].includes(e.resource))
   return (
     <>
-      <nav ref={nav} aria-label="Resource sections" className="relative flex gap-1 overflow-x-auto pb-1">
-        {sections.map((key) => (
-          <Link
-            key={key}
-            aria-current={key === section ? "page" : undefined}
-            className="focus-ring rounded-md px-3 py-2 text-sm capitalize hover:bg-muted aria-[current=page]:bg-accent aria-[current=page]:font-semibold"
-            to={
-              "?" +
-              new URLSearchParams({
-                ...Object.fromEntries(params),
-                env: production ? "prod" : "dev",
-                section: key,
-              })
-            }
-          >
-            {key}
-          </Link>
-        ))}
-      </nav>
       {section === "usage" && <ProjectUsage data={data} production={production} />}
       {section === "storage" && (
         <Card className="min-w-0 gap-3 p-5 shadow-none">
@@ -90,5 +69,36 @@ export function Resources({
         </Card>
       )}
     </>
+  )
+}
+
+function selectedSection(params: URLSearchParams) {
+  const value = params.get("section")
+  return value && sections.includes(value) ? value : "usage"
+}
+export function ResourceNavigation({ production }: { production: boolean }) {
+  const [params] = useSearchParams()
+  const section = selectedSection(params)
+  const nav = useActiveScroll<HTMLElement>(section)
+  return (
+    <nav ref={nav} aria-label="Resource sections" className="relative flex min-w-0 max-w-full gap-1 overflow-x-auto">
+      {sections.map((key) => (
+        <Link
+          key={key}
+          aria-current={key === section ? "page" : undefined}
+          className="focus-ring rounded-md px-3 py-2 text-sm capitalize hover:bg-muted aria-[current=page]:bg-accent aria-[current=page]:font-semibold"
+          to={
+            "?" +
+            new URLSearchParams({
+              ...Object.fromEntries(params),
+              env: production ? "prod" : "dev",
+              section: key,
+            })
+          }
+        >
+          {key}
+        </Link>
+      ))}
+    </nav>
   )
 }

@@ -7,7 +7,9 @@ import {
   invalid,
   RuntimeReview,
 } from "@/components/common/runtime-fields"
-import { postApi } from "@/lib/api"
+import { useQuery } from "@tanstack/react-query"
+import { buildConfig } from "./service-ci"
+import { apiQuery, postApi } from "@/lib/api"
 import { ServiceExposure, modeName } from "./service-exposure"
 import { ServiceResourceFields } from "./service-resource-fields"
 import { bounds, toApi } from "@/lib/resource-units"
@@ -44,7 +46,26 @@ function Registration({ known, project, production, env, close }: Props & { clos
   const [readiness, setReadiness] = useState("/")
   const [rows, setRows] = useState(() => runtimeRows())
   const [source, setSource] = useState("")
-  const [image, setImage] = useState<ImageChoice>({ digest: "" })
+  const [git, setGit] = useState(false)
+  const [branch, setBranch] = useState("main")
+  const [context, setContext] = useState(".")
+  const [file, setFile] = useState("Dockerfile")
+  const config = git && buildConfig(source, context, file, branch, repository)
+  const built = useQuery({
+    ...apiQuery<ImageChoice>(
+      "/projects/" + project + "/services/dev/development-image?repository=" + encodeURIComponent(repository),
+      ["service-build", project, repository, source, branch, context, file],
+    ),
+    enabled: false,
+    retry: false,
+    gcTime: 0,
+  })
+  const [selected, setImage] = useState<ImageChoice>({ digest: "" })
+  const image = git
+    ? config && config.image === repository && built.isSuccess && !built.isFetching
+      ? built.data
+      : { digest: "" }
+    : selected
   const [settings, setSettings] = useState({
     port: "8000",
     cpu: "100",
@@ -106,6 +127,12 @@ function Registration({ known, project, production, env, close }: Props & { clos
                 ? "Once the service appears, open Deploy and review the first deployment."
                 : "Development deploys automatically."}
             </p>
+            {git && (
+              <p>
+                Once healthy, enable automatic deployment for the dev tag in the service settings to follow
+                future builds.
+              </p>
+            )}
             <Button
               onClick={() => {
                 setParams({ env: target })
@@ -207,6 +234,7 @@ function Registration({ known, project, production, env, close }: Props & { clos
                     guard.edit()
                     setRows([])
                     setSelection({ repo: "", browse: false })
+                    setGit(false)
                     setTarget(v)
                     setExposure("internal")
                     setSettings({ ...settings, replicas: v === "prod" ? "2" : "1" })
@@ -215,6 +243,64 @@ function Registration({ known, project, production, env, close }: Props & { clos
                 />
               </label>
             </div>
+            {!prod && (
+              <>
+                <div className="flex gap-2">
+                  {["Container Image", "Git Repository"].map((label, i) => (
+                    <Button
+                      key={label}
+                      type="button"
+                      aria-pressed={git === !!i}
+                      variant={git === !!i ? "default" : "outline"}
+                      onClick={() => {
+                        guard.edit()
+                        setGit(!!i)
+                        setImage({ digest: "" })
+                      }}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+                {git && (
+                  <div className="grid gap-3 rounded-lg border p-3">
+                    <label>
+                      GitHub or GitLab repository
+                      <Input
+                        required
+                        type="url"
+                        value={source}
+                        placeholder="https://github.com/team/app"
+                        onChange={(e) => setSource(e.target.value.trim())}
+                      />
+                    </label>
+                    <div className="grid gap-2 sm:grid-cols-3">
+                      <label>
+                        Branch
+                        <Input required value={branch} onChange={(e) => setBranch(e.target.value)} />
+                      </label>
+                      <label>
+                        Build context
+                        <Input required value={context} onChange={(e) => setContext(e.target.value)} />
+                      </label>
+                      <label>
+                        Dockerfile in context
+                        <Input required value={file} onChange={(e) => setFile(e.target.value)} />
+                      </label>
+                    </div>
+                    <p>
+                      Use a protected branch. CI builds and runs tests/check.sh when present. The first
+                      deployment requires a published dev tag.
+                    </p>
+                    {config && (
+                      <p>
+                        Image repository · <code>{config.image}</code>
+                      </p>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
             <RepositoryPicker
               catalog={catalog}
               known={known}
@@ -225,7 +311,43 @@ function Registration({ known, project, production, env, close }: Props & { clos
                 setImage({ digest: "" })
               }}
             />
-            {repository && (
+            {git &&
+              (!config || config.image !== repository ? (
+                <p role="status">
+                  Check the source, relative paths and project registry. Use GHCR for GitHub or the GitLab
+                  project registry.
+                </p>
+              ) : (
+                <div className="grid gap-2 rounded-lg border p-3">
+                  <p>
+                    Commit{" "}
+                    <a
+                      className="underline"
+                      download={config.filename}
+                      href={"data:text/plain;charset=utf-8," + encodeURIComponent(config.yaml)}
+                    >
+                      {config.location}
+                    </a>{" "}
+                    to {branch}.
+                    {config.logs.endsWith("/pipelines") &&
+                      " Include it from .gitlab-ci.yml on a trusted Docker runner."}
+                  </p>
+                  <a className="underline" target="_blank" rel="noreferrer" href={config.logs}>
+                    View build logs
+                  </a>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={built.isFetching}
+                    onClick={() => void built.refetch()}
+                  >
+                    Check published dev image
+                  </Button>
+                  {built.error && <p role="alert">{built.error.message}</p>}
+                  {image.digest && <code className="break-all">{image.digest}</code>}
+                </div>
+              ))}
+            {!git && repository && (
               <ImagePicker
                 key={target + ":" + repository + ":" + selection.browse}
                 project={project}
@@ -279,16 +401,18 @@ function Registration({ known, project, production, env, close }: Props & { clos
               <summary className="cursor-pointer font-medium">
                 Git repository, variables &amp; secrets
               </summary>
-              <label className="block">
-                Git repository · optional
-                <Input
-                  type="url"
-                  pattern="https://.+"
-                  value={source}
-                  onChange={(e) => setSource(e.target.value)}
-                  placeholder="https://git.example.org/team/app"
-                />
-              </label>
+              {!git && (
+                <label className="block">
+                  Git repository · optional
+                  <Input
+                    type="url"
+                    pattern="https://.+"
+                    value={source}
+                    onChange={(e) => setSource(e.target.value)}
+                    placeholder="https://git.example.org/team/app"
+                  />
+                </label>
+              )}
               <RuntimeFields
                 rows={rows}
                 change={(value) => {
@@ -301,13 +425,15 @@ function Registration({ known, project, production, env, close }: Props & { clos
               Requests equal limits. Use an image that runs as UID 10001 with a read-only root filesystem.
             </p>
             <div className="sticky bottom-0 flex flex-wrap items-center gap-3 border-t bg-background py-3">
-              {!catalog.query.isPending && (!repository || !/^sha256:[0-9a-f]{64}$/.test(image.digest)) && (
-                <span role="status" className="text-xs text-muted-foreground">
-                  {repository
-                    ? "Choose an image version or enter its digest."
-                    : "Select an image repository."}
-                </span>
-              )}
+              {!git &&
+                !catalog.query.isPending &&
+                (!repository || !/^sha256:[0-9a-f]{64}$/.test(image.digest)) && (
+                  <span role="status" className="text-xs text-muted-foreground">
+                    {repository
+                      ? "Choose an image version or enter its digest."
+                      : "Select an image repository."}
+                  </span>
+                )}
               <Button
                 type="submit"
                 disabled={

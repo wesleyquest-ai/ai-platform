@@ -18,6 +18,15 @@ from app.integrations import gitops
 from app.services import service_operations
 
 
+def test_versions():
+    assert promotions.suggestions(None) == {"first": "v1.0.0"}
+    assert promotions.suggestions("v2.9.99") == {"patch": "v2.9.100", "minor": "v2.10.0", "major": "v3.0.0"}
+    assert promotions.numbers("v2.10.0") > promotions.numbers("v2.9.99")
+    for invalid in ("v1.0.00", "latest", "v2.0", "v2.0.1-dev", None):
+        with pytest.raises(HTTPException):
+            promotions.numbers(invalid)
+
+
 def test_live_headroom(monkeypatch):
     hard = {
         "pods": "5",
@@ -175,7 +184,9 @@ def test_first_promotion_and_digest_only_update(monkeypatch):
             assert not commits
             result = await submit(request)
             path = promotions.paths(PROJECT, "demo", "prod")[0]
-            assert len(commits[0]) == 2 and path in commits[0]
+            record = "releases/project-lab/demo.json"
+            assert '"version": "v1.0.0"' in commits[0][record]
+            assert len(commits[0]) == 3 and path in commits[0]
             services.registry.verify.assert_awaited_with(
                 ctx.settings, PROJECT + "-prod", SPEC.repository, None, SPEC.digest
             )
@@ -208,13 +219,19 @@ def test_first_promotion_and_digest_only_update(monkeypatch):
             update = request.model_copy(
                 update=dict(head=head, digest=new, production_uid="prod-uid", resources=None)
             )
+            assert info["versions"] == {"patch": "v1.0.1", "minor": "v1.1.0", "major": "v2.0.0"}
+            with pytest.raises(HTTPException, match="higher"):
+                await submit(update.model_copy(update={"version": "v1.0.0"}))
+            with pytest.raises(HTTPException, match="both model"):
+                await submit(update.model_copy(update={"model_name": "forecast"}))
             check.side_effect = HTTPException(409, "Insufficient quota for pods.")
             with pytest.raises(HTTPException):
                 await submit(update)
             assert len(commits) == 1
             check.side_effect = None
             await submit(update)
-            assert commits[1] == {path: previous.replace(SPEC.digest, new)}
+            assert commits[1][path] == previous.replace(SPEC.digest, new)
+            assert '"version": "v1.0.1"' in commits[1][record]
             sync.assert_awaited_with(ctx.settings, "project-lab-demo-prod", "project-lab-prod-apps", head)
             history = await releases.release(ctx, user, PROJECT, "prod", "demo")
             assert history["history"][0]["previous_image"].endswith(SPEC.digest)

@@ -15,7 +15,7 @@ import { SummaryCards } from "@/components/common/summary-cards"
 
 import { Card, CardDescription, CardTitle } from "@/components/ui/card"
 import { StatusBadge } from "@/components/common/status-badge"
-import { percentage } from "@/lib/format-compute"
+import { percentage, usagePercent } from "@/lib/format-compute"
 import type { InfrastructureSnapshot, NamespaceMetrics } from "./api"
 import { platformServices, servicePriority } from "./platform"
 import { metrics } from "./utilization"
@@ -24,7 +24,7 @@ function Meter({ row, metric }: { row: NamespaceMetrics; metric: (typeof metrics
   const { key, title, format } = metric
   const used = row.usage[key]
   const requested = row.requests?.[key]
-  const ratio = used != null && requested != null && requested > 0 ? (used / requested) * 100 : null
+  const ratio = usagePercent(used, requested)
   return (
     <span className="grid min-w-0 gap-2">
       <span className="flex flex-wrap items-baseline justify-between gap-1">
@@ -115,7 +115,10 @@ export function Services({ data }: { data: InfrastructureSnapshot }) {
                 Namespace details
               </Link>
               {service.row.service === "airflow" && (
-                <Link className="text-primary hover:underline" to={"/infrastructure/connections?env=" + service.env + "#airflow"}>
+                <Link
+                  className="text-primary hover:underline"
+                  to={"/infrastructure/connections?env=" + service.env + "#airflow"}
+                >
                   View connections
                 </Link>
               )}

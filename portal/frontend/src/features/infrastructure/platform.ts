@@ -31,7 +31,7 @@ function isCheckNamespace(namespace: string) {
   return /-(dev|prod)-check$/.test(namespace)
 }
 
-export function serviceGroups<T extends Pick<NamespaceMetrics, "service" | "namespace">>(rows: T[]) {
+function serviceGroups<T extends Pick<NamespaceMetrics, "service" | "namespace">>(rows: T[]) {
   const groups = new Map<string, T[]>()
   for (const row of rows) {
     const label = row.service || row.namespace

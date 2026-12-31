@@ -178,13 +178,26 @@ export function Namespaces({ groups, total }: { total: ComputeResources; groups:
     )
   return (
     <div className="grid min-w-0 gap-4">
+      <nav aria-label="Namespace view" className="flex gap-1">
+        {["Usage", "Project quotas"].map((name, i) => (
+          <button
+            key={name}
+            type="button"
+            aria-current={quotas === !!i ? "page" : undefined}
+            onClick={() => setView(i ? "quotas" : "")}
+            className="focus-ring rounded-md px-3 py-2 text-sm hover:bg-muted aria-[current=page]:bg-accent aria-[current=page]:font-semibold"
+          >
+            {name}
+          </button>
+        ))}
+      </nav>
       {!quotas && groups.length > 0 && (
         <Distribution groups={groups} total={total} selected={group} onSelect={setGroup} />
       )}
       <Card className="min-w-0 gap-4 overflow-hidden py-5 shadow-none">
         <div className="space-y-1 px-5">
           <CardTitle>
-            <h2>{quotas ? "Project quotas" : "Namespace usage"}</h2>
+            <h2>{quotas ? "Environment budgets" : "Namespace usage"}</h2>
           </CardTitle>
           <CardDescription>
             {quotas
@@ -194,15 +207,6 @@ export function Namespaces({ groups, total }: { total: ComputeResources; groups:
         </div>
         <PageToolbar className="px-5">
           <SearchField label="Search namespaces" value={search} onChange={setSearch} />
-          <Choice
-            label="Namespace view"
-            value={quotas ? "quotas" : ""}
-            onChange={setView}
-            options={[
-              ["", "Usage"],
-              ["quotas", "Project quotas"],
-            ]}
-          />
           {!quotas && (
             <Choice
               label="Namespace activity"

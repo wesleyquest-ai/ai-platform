@@ -19,7 +19,7 @@ from ..schemas import (
     Projects,
     ProjectUsage,
 )
-from ..services.directories import deployment_page, project_page
+from ..services.directories import deployment_page, project_page, state
 from .dependencies import Context
 from .service_access import traffic
 
@@ -72,11 +72,15 @@ def router(ctx: Context) -> APIRouter:
                     raise HTTPException(400, "Select a project for deployment details.")
                 rows = await asyncio.to_thread(deployments.read, settings, allowed, application)
                 for row in rows:
+                    row["state"] = state(row)
                     uid = row.pop("_uid", None)
                     if row.get("external_url"):
                         row["traffic"] = await traffic(ctx.auth.redis, uid)
                 return rows
-            rows = await asyncio.to_thread(deployments.read, settings, allowed)
+            kwargs = {"summary": True} if summary and not page else {}
+            rows = await asyncio.to_thread(deployments.read, settings, allowed, **kwargs)
+            for row in rows:
+                row["state"] = state(row)
             if page:
                 return deployment_page(rows, page, env, q, status, sort, pin, release, scope)
             if summary:
@@ -90,6 +94,7 @@ def router(ctx: Context) -> APIRouter:
                     "operation",
                     "ready",
                     "desired",
+                    "state",
                 )
                 return [{key: row.get(key) for key in fields} for row in rows]
             return rows

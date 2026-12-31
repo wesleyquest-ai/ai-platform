@@ -32,16 +32,18 @@ import { Button } from "@/components/ui/button"
 
 function AirflowLinks({ env }: { env: string }) {
   const user = useQuery(sessionQuery).data?.user
-  const catalog = useQuery({ ...catalogQuery(user), enabled: !!user?.admin, staleTime: 30000 })
+  const catalog = useQuery({ ...catalogQuery(user), enabled: !!user?.admin })
   const app = catalog.data?.items.find((item) => item.id === "airflow")
   if (!user?.admin || !app) return null
-  return launchLinks(app).filter((link) => !env || env === link.env).map(({ label, url }) => (
-    <Button key={label} size="sm" variant="outline" asChild>
-      <a href={url} target="_blank" rel="noopener noreferrer" aria-label={"Open " + label}>
-        {label} <ExternalLink />
-      </a>
-    </Button>
-  ))
+  return launchLinks(app)
+    .filter((link) => !env || env === link.env)
+    .map(({ label, url }) => (
+      <Button key={label} size="sm" variant="outline" asChild>
+        <a href={url} target="_blank" rel="noopener noreferrer" aria-label={"Open " + label}>
+          {label} <ExternalLink />
+        </a>
+      </Button>
+    ))
 }
 
 export default function PipelineDirectory({ project }: { project?: string }) {
@@ -169,7 +171,16 @@ export default function PipelineDirectory({ project }: { project?: string }) {
   return (
     <>
       {!project && (
-        <PageHeading title="Pipelines" demo={false} action={<><AirflowLinks env={env} /><Refresh updated={directory.dataUpdatedAt} /></>} />
+        <PageHeading
+          title="Pipelines"
+          demo={false}
+          action={
+            <>
+              <AirflowLinks env={env} />
+              <Refresh updated={directory.dataUpdatedAt} />
+            </>
+          }
+        />
       )}
       <div className="grid min-w-0 gap-4">
         <StatusFilters options={options} value={status} onChange={(v) => change("status", v)} />

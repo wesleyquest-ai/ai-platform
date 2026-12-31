@@ -2,16 +2,29 @@ import { dashboardRefreshMs, runningRefreshMs } from "@/lib/dashboard-query"
 import { apiQuery } from "@/lib/api"
 
 export type Release = {
-  exposure?:string; external_url?:string
-  managed?:boolean; production_configured?:boolean
-  project: string; service: string; application: string; environment: string; namespace: string
-  health: string; sync: string; revision: string | null; operation: string | null
-  ready: number | null; desired: number | null; images: string[]; conditions: string[]
-  history: {revision: string | null; deployed: string | null}[]
+  state?: "attention" | "Progressing" | "Healthy"
+  exposure?: string
+  external_url?: string
+  managed?: boolean
+  production_configured?: boolean
+  project: string
+  service: string
+  application: string
+  environment: string
+  namespace: string
+  health: string
+  sync: string
+  revision: string | null
+  operation: string | null
+  ready: number | null
+  desired: number | null
+  images: string[]
+  conditions: string[]
+  history: { revision: string | null; deployed: string | null }[]
 }
 
 export type DeploymentDetailData = Release & {
-  traffic?: {requests:number;errors:number;end:number}|null
+  traffic?: { requests: number; errors: number; end: number } | null
   access?: { url: string; port: number; workspace: boolean } | null
   source_repository?: string
   started?: string
@@ -34,24 +47,46 @@ export function deploymentDetailsQuery<T extends Release>(params: URLSearchParam
 }
 
 export const deploymentQuery = (project?: string) =>
-  apiQuery<Release[]>("/deployments" + (project ? "?project=" + encodeURIComponent(project) : ""),
-    [...deploymentKey, "list", project ?? null])
+  apiQuery<Release[]>("/deployments" + (project ? "?project=" + encodeURIComponent(project) : ""), [
+    ...deploymentKey,
+    "list",
+    project ?? null,
+  ])
 
-export type ReleaseSummary = Pick<Release, "project"|"service"|"application"|"environment"|"health"|"sync"|"operation"|"ready"|"desired">
-export const deploymentSummaryQuery = apiQuery<ReleaseSummary[]>("/deployments?summary=true", [...deploymentKey,"summary"])
+export type ReleaseSummary = Pick<
+  Release,
+  | "state"
+  | "project"
+  | "service"
+  | "application"
+  | "environment"
+  | "health"
+  | "sync"
+  | "operation"
+  | "ready"
+  | "desired"
+>
+export const deploymentSummaryQuery = apiQuery<ReleaseSummary[]>("/deployments?summary=true", [
+  ...deploymentKey,
+  "summary",
+])
 
-export const failed = (r:ReleaseSummary) => ["Failed","Error"].includes(r.operation ?? "")
-export const attention = (r: ReleaseSummary) => r.sync !== "Synced" || failed(r) ||
-  (r.health==="Healthy" && r.ready!=null && r.desired!=null && r.ready<r.desired) ||
-  !["Healthy","Progressing"].includes(r.health)
+export const failed = (r: ReleaseSummary) => ["Failed", "Error"].includes(r.operation ?? "")
+// During a rolling upgrade, older API responses do not include state.
+export const attention = (r: ReleaseSummary) =>
+  r.state
+    ? r.state === "attention"
+    : r.sync !== "Synced" ||
+      failed(r) ||
+      (r.health === "Healthy" && r.ready != null && r.desired != null && r.ready < r.desired) ||
+      !["Healthy", "Progressing"].includes(r.health)
 
-export const progressing = (r:ReleaseSummary) => r.operation==="Running" || r.health==="Progressing"
+export const progressing = (r: ReleaseSummary) => r.operation === "Running" || r.health === "Progressing"
 
 export function refreshInterval(query: { state: { data?: ReleaseSummary[] } }) {
-  return query.state.data?.some(progressing)
-    ? runningRefreshMs : dashboardRefreshMs
+  return query.state.data?.some(progressing) ? runningRefreshMs : dashboardRefreshMs
 }
 
 export function releaseState(row: Release) {
-  return attention(row) ? "attention" : progressing(row) ? "Progressing" : row.health
+  return row.state ?? (attention(row) ? "attention" : progressing(row) ? "Progressing" : row.health)
 }

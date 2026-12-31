@@ -142,17 +142,7 @@ export function Overview() {
     />
   )
 
-  const shortcuts = (
-    <div className="flex flex-wrap items-center gap-2 empty:hidden">
-      {showSummary && user && projects.data && (
-        <Shortcuts
-          projects={projects.data}
-          pipeline={recentPipeline}
-          deployments={deployments.isError ? undefined : deployments.data}
-        />
-      )}
-    </div>
-  )
+  const releases = deployments.isError ? undefined : deployments.data
   return (
     <>
       <PageHeading
@@ -167,20 +157,22 @@ export function Overview() {
           workspaceIssues={workspaceIssues}
           projects={items ?? []}
           problemCount={attention}
-          deployments={deployments.data}
+          deployments={releases}
           readings={personal ? data?.projects : undefined}
         />
       )}
-      {personal && shortcuts}
+      {admin && <ClusterSummary usage={usage} />}
+      {showSummary && deployments.isError && <QueryFeedback query={deployments} />}
+      {showSummary && user && projects.data && (
+        <Shortcuts projects={projects.data} pipeline={recentPipeline} deployments={releases} />
+      )}
       {personal && workspace}
       {personal && !eligible.length && managed.length > 0 && (
         <div>
           <ProjectAction projects={managed} action="service" />
         </div>
       )}
-      {admin && <ClusterSummary usage={usage} />}
 
-      {admin && shortcuts}
       <div
         className={
           showSummary
@@ -205,11 +197,7 @@ export function Overview() {
           ) : personal && projects.data ? (
             <>
               <QueryFeedback query={projects} />
-              <MyProjects
-                deployments={deployments.data}
-                projects={projects.data}
-                resources={data?.projects}
-              />
+              <MyProjects deployments={releases} projects={projects.data} resources={data?.projects} />
             </>
           ) : (
             <OverviewProjects attention={attention} query={projects} usage={data?.projects} />

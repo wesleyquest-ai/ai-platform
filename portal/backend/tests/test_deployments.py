@@ -45,6 +45,9 @@ def test_scope_and_history():
     assert row["sync"] == "OutOfSync" and row["health"] == "Healthy"
     assert len(row["history"]) == 10 and row["history"][0]["revision"] == "11"
     assert "hidden" not in str(row)
+    compact = deployments.service(app, allowed, None, summary=True)
+    assert compact["sync"] == "OutOfSync"
+    assert not {"images", "resources", "history", "conditions"} & compact.keys()
     assert not deployments.service(app, {"project-b"}, None)
     assert not deployments.service(app, allowed, "https://example.org/other")
     for path, value in [
@@ -113,11 +116,23 @@ def test_project_filter(monkeypatch):
         reader.reset_mock()
         assert http.get("/deployments").json() == []
         reader.assert_called_once_with(settings, {"project-a"})
-        reader.return_value = [dict(project="project-a", service="api", images=["private"], history=[{}])]
+        reader.return_value = [
+            dict(
+                project="project-a",
+                service="api",
+                sync="Synced",
+                health="Healthy",
+                ready=1,
+                desired=2,
+                images=["private"],
+                history=[{}],
+            )
+        ]
         (summary,) = http.get("/deployments?summary=true").json()
         assert summary["service"] == "api"
         assert "images" not in summary and "history" not in summary
-        reader.assert_called_with(settings, {"project-a"})
+        assert summary["state"] == "attention"
+        reader.assert_called_with(settings, {"project-a"}, summary=True)
         assert http.get("/deployments?summary=true&project=project-b").status_code == 403
         user.admin = True
         assert http.get("/deployments").status_code == 200

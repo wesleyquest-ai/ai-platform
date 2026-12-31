@@ -67,6 +67,19 @@ export function DeploymentChanges({
                   {op.status !== "Running" && " · " + elapsed(op.started_at, op.updated_at)}
                 </span>
               </div>
+              {op.target.version && (
+                <div className="space-y-1 break-words">
+                  <strong>{op.target.version}</strong>
+                  {op.target.model_name && (
+                    <p>
+                      Model · {op.target.model_name} · {op.target.model_version}
+                    </p>
+                  )}
+                  {op.target.release_notes && (
+                    <p className="whitespace-pre-wrap">{op.target.release_notes}</p>
+                  )}
+                </div>
+              )}
               <SettingChanges target={op.target} />
               {op.failure && <p className="text-destructive">{op.failure}</p>}
               {op.status === "Failed" && (

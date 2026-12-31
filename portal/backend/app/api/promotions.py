@@ -1,7 +1,9 @@
 """Promote a verified development digest without rebuilding or copying production settings."""
 
 import asyncio
+import json
 import re
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 from fastapi import APIRouter, HTTPException, Request
@@ -21,7 +23,31 @@ class Production(services.Resources):
     readiness_path: services.ReadinessPath = "/"
 
 
+VERSION = r"^v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$"
+
+
+def numbers(version):
+    if not isinstance(version, str) or len(version) > 64 or not re.fullmatch(VERSION, version):
+        raise HTTPException(409, "Check the production version in GitOps.")
+    return tuple(map(int, version[1:].split(".")))
+
+
+def suggestions(previous):
+    if previous is None:
+        return {"first": "v1.0.0"}
+    major, minor, patch = numbers(previous)
+    return {
+        "patch": f"v{major}.{minor}.{patch + 1}",
+        "minor": f"v{major}.{minor + 1}.0",
+        "major": f"v{major + 1}.0.0",
+    }
+
+
 class Promotion(BaseModel):
+    version: str | None = Field(None, pattern=VERSION, max_length=64)
+    release_notes: str = Field("", max_length=1000)
+    model_name: str = Field("", max_length=128)
+    model_version: str = Field("", max_length=128)
     runtime: service_runtime.Runtime | None = None
     model_config = ConfigDict(extra="forbid")
     head: str = Field(pattern=f"^{releases.SHA}$")
@@ -67,6 +93,7 @@ async def plan(ctx, user, project, name, request=None):
     if not re.fullmatch(r"[a-z](?:[a-z0-9-]*[a-z0-9])?", name) or len(f"{project}-{name}-prod") > 63:
         raise HTTPException(422, "Invalid production service name.")
     s = ctx.settings
+    record = f"releases/{project}/{name}.json"
     dev = paths(project, name, "dev")
     prod = paths(project, name, "prod")
     async with releases.upstream():
@@ -76,8 +103,16 @@ async def plan(ctx, user, project, name, request=None):
             s.gitops_web_url if s.gitops_provider == "gitlab" else None,
         ) as writer:
             head, files = await writer.read(
-                dev + prod[:2] + [f"{services.MANAGED}/{project}-dev-apps.yaml"]
+                dev + prod[:2] + [record, f"{services.MANAGED}/{project}-dev-apps.yaml"]
             )
+        previous = None
+        if files.get(record) is not None:
+            try:
+                previous = json.loads(files[record])["version"]
+                numbers(previous)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise HTTPException(409, "Check the release record in GitOps.") from exc
+        versions = suggestions(previous)
         source = original(files, project, "dev", name, dev[0], s.gitops_web_url)
         _, uid, _, _, row = await asyncio.to_thread(releases.snapshot, s, project, "dev", name)
         if not row["managed"] or row["busy"] or row["sync"] != "Synced" or row["health"] != "Healthy":
@@ -103,6 +138,8 @@ async def plan(ctx, user, project, name, request=None):
         app = f"{project}-{name}-prod"
         if not request:
             return dict(
+                versions=versions,
+                previous_version=previous,
                 head=head,
                 uid=uid,
                 production_uid=prod_uid,
@@ -129,12 +166,35 @@ async def plan(ctx, user, project, name, request=None):
         ):
             raise gitops.conflict()
 
+        if existing and existing.digest == source.digest:
+            raise HTTPException(409, "Image already registered. Use Deploy to resume an initial rollout.")
+        version = request.version or next(iter(versions.values()))
+        if previous and numbers(version) <= numbers(previous):
+            raise HTTPException(409, "Choose a version higher than the last production release.")
+        if bool(request.model_name.strip()) != bool(request.model_version.strip()):
+            raise HTTPException(422, "Provide both model name and model version.")
+        metadata = dict(
+            version=version,
+            release_notes=request.release_notes.strip(),
+            model_name=request.model_name.strip(),
+            model_version=request.model_version.strip(),
+        )
+        entry = dict(
+            **metadata,
+            repository=source.repository,
+            digest=source.digest,
+            source=str(source.source) if source.source else None,
+            actor=user.id,
+            requested_at=datetime.now(UTC).isoformat(),
+        )
+
         async def verify(current):
             if current != head:
                 raise gitops.conflict()
             await asyncio.to_thread(verified, s, project, source, uid)
+            return {record: json.dumps(entry, ensure_ascii=False, indent=2) + "\n"}
 
-        target = dict(repository=source.repository, digest=source.digest)
+        target = dict(repository=source.repository, digest=source.digest, **metadata)
         if existing:
             if request.resources or request.runtime:
                 raise HTTPException(409, "Use Settings to change production resources.")

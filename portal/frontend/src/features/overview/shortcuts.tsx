@@ -1,5 +1,6 @@
-import { ContinueWorking } from "./continue-working"
-import type { PipelineItem } from "../pipelines/pipeline-api"
+import { pipelineLink, type PipelineItem } from "../pipelines/pipeline-api"
+import { EnvironmentBadge } from "@/components/common/environment-badge"
+import type { ReactNode } from "react"
 import { usePins } from "@/hooks/use-preference"
 import { useQuery } from "@tanstack/react-query"
 import { sessionQuery } from "../auth/api"
@@ -34,7 +35,6 @@ export function Shortcuts({
   const apps = useDashboardQuery({
     ...catalogQuery(user),
     enabled: !!user && pins.size > 0,
-    staleTime: 30000,
   })
   const favorites = (apps.data?.items ?? []).flatMap((app) => {
     if (!pins.has(app.id)) return []
@@ -44,60 +44,66 @@ export function Shortcuts({
   })
   const rows = !data ? [] : projects.items.filter((p) => data[p.id]?.favorite).sort(projectOrder(data))
 
-  const total = rows.length + favorites.length + services.length
-
-  const max = expanded ? total : 4
+  const service = deployments?.find((r) => r.application === recent)
+  const links: { href: string; name: string; icon?: ReactNode; env?: string }[] = []
+  if (pipeline)
+    links.push({
+      href: pipelineLink(pipeline),
+      name: "Pipeline · " + pipeline.project + " / " + pipeline.dag,
+      env: pipeline.environment,
+    })
+  if (service)
+    links.push({
+      href:
+        "/deployments?" +
+        new URLSearchParams({
+          project: service.project,
+          env: service.environment,
+          release: service.application,
+        }),
+      name: "Deployment · " + service.project + " / " + service.service,
+      env: service.environment,
+    })
+  const title = links.length ? "Continue working" : "Favorites"
+  for (const app of favorites) links.push({ ...app, icon: <ServiceIcon id={app.id} /> })
+  for (const r of services)
+    links.push({
+      href: "/deployments?" + new URLSearchParams({ env: r.environment, release: r.application }),
+      name: r.project + " / " + r.service + " · " + r.environment.toUpperCase(),
+    })
+  for (const p of rows)
+    links.push({
+      href: "/projects/" + encodeURIComponent(p.id),
+      name: p.name,
+      icon: <Star size={15} className="shrink-0 fill-favorite text-favorite" aria-label="Favorite" />,
+    })
+  if (!links.length) return null
   return (
-    <>
-      <ContinueWorking pipeline={pipeline} service={deployments?.find((r) => r.application === recent)} />
-      {total > 0 && (
-        <section aria-label="Favorites" className="flex min-w-0 flex-wrap items-center gap-2">
-          <h2 className="sr-only">Favorites</h2>
-          {favorites.slice(0, max).map((app) => (
-            <Link
-              className="focus-ring flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm hover:bg-muted"
-              key={app.id + app.href}
-              to={app.href}
-              target={app.href.startsWith("https://") ? "_blank" : undefined}
-              rel="noopener noreferrer"
-            >
-              <ServiceIcon id={app.id} />
-              {app.name}
-            </Link>
-          ))}
-          {services.slice(0, Math.max(0, max - favorites.length)).map((r) => (
-            <Link
-              key={r.application}
-              className="focus-ring flex max-w-full items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm hover:bg-muted"
-              to={"/deployments?" + new URLSearchParams({ env: r.environment, release: r.application })}
-            >
-              <span className="truncate">
-                {r.project} / {r.service} · {r.environment.toUpperCase()}
-              </span>
-            </Link>
-          ))}
-          {rows.slice(0, Math.max(0, max - favorites.length - services.length)).map((p) => (
-            <Link
-              key={p.id}
-              to={"/projects/" + encodeURIComponent(p.id)}
-              className="focus-ring flex max-w-full items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm hover:bg-muted"
-            >
-              <Star size={15} className="shrink-0 fill-favorite text-favorite" aria-label="Favorite" />
-              <span className="truncate">{p.name}</span>
-            </Link>
-          ))}
-          {total > 4 && (
-            <button
-              type="button"
-              className="focus-ring text-sm text-primary hover:underline"
-              aria-expanded={expanded}
-              onClick={() => setExpanded(!expanded)}
-            >
-              {expanded ? "Show less" : "+" + (total - 4) + " more"}
-            </button>
-          )}
-        </section>
+    <section aria-label={title} className="flex min-w-0 flex-wrap items-center gap-2">
+      <h2 className="text-sm font-medium">{title}</h2>
+      {links.slice(0, expanded ? undefined : 4).map(({ href, icon, name, env }) => (
+        <Link
+          key={href}
+          to={href}
+          target={href.startsWith("https://") ? "_blank" : undefined}
+          rel="noopener noreferrer"
+          className="focus-ring flex min-w-0 max-w-full items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm hover:bg-muted"
+        >
+          {icon}
+          <span className="truncate">{name}</span>
+          {env && <EnvironmentBadge environment={env} />}
+        </Link>
+      ))}
+      {links.length > 4 && (
+        <button
+          type="button"
+          className="focus-ring text-sm text-primary hover:underline"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? "Show less" : "+" + (links.length - 4) + " more"}
+        </button>
       )}
-    </>
+    </section>
   )
 }

@@ -2,7 +2,7 @@ import { ResourceBar, resourceColor, usageTone } from "@/components/common/resou
 import { UsageRing } from "@/components/charts/usage-ring"
 import type { ComputeResources } from "./api"
 import { Cpu, MemoryStick } from "lucide-react"
-import { cpuLabel, memoryLabel, percentage } from "@/lib/format-compute"
+import { cpuLabel, memoryLabel, percentage, usagePercent } from "@/lib/format-compute"
 
 export const metrics = [
   { key: "cpu_cores", title: "CPU", icon: Cpu, format: cpuLabel },
@@ -23,7 +23,7 @@ export function UsageShare({
   const { key, title, format } = metric
   const value = usage[key]
   const base = total[key]
-  const share = value !== null && base !== null && base > 0 ? (value / base) * 100 : null
+  const share = usagePercent(value, base)
   return (
     <span className="grid min-w-0 gap-2 text-sm tabular-nums">
       <span className="flex flex-wrap items-baseline justify-between gap-1">
@@ -56,7 +56,7 @@ export function Utilization({
   const { key, title, icon: Icon, format } = metric
   const used = usage[key]
   const total = limit[key]
-  const percent = used !== null && total !== null && total > 0 ? (used / total) * 100 : null
+  const percent = usagePercent(used, total)
   if (compact)
     return (
       <div className="space-y-2 text-sm tabular-nums">

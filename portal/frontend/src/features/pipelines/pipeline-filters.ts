@@ -2,7 +2,7 @@ import { active } from "./pipeline-state"
 import { envs, type PipelineItem } from "./pipeline-api"
 import { groupByEnvironment, type EnvironmentGroup } from "@/lib/environment-groups"
 
-export type Group = Pick<PipelineItem, "project" | "dag"> & EnvironmentGroup<PipelineItem>
+type Group = Pick<PipelineItem, "project" | "dag"> & EnvironmentGroup<PipelineItem>
 const labels = {
   "": "All pipelines",
   Failed: "Failed",

@@ -25,13 +25,20 @@ function Remaining({ entry }: { entry?: Entry }) {
   return <>{amount(entry.resource, remaining)}</>
 }
 
-export function QuotaTable({ quota }: { quota: Quota }) {
+const quotaRows = [...metrics, { key: "nvidia.com/gpu", label: "GPU" }]
+function computeRows(quota: Quota) {
   const entries = new Map(quota.entries.map((e) => [e.resource, e]))
-  const rows = [...metrics, { key: "nvidia.com/gpu", label: "GPU" }].flatMap(({ key, label }) => {
+  return quotaRows.flatMap(({ key, label }) => {
     const request = entries.get("requests." + key) ?? entries.get(key)
     const limit = entries.get("limits." + key)
     return request || limit ? [{ key, label, request, limit }] : []
   })
+}
+export function hasComputeQuota(quota: Quota) {
+  return computeRows(quota).length > 0
+}
+export function QuotaTable({ quota }: { quota: Quota }) {
+  const rows = computeRows(quota)
   if (!rows.length) return null
   return (
     <Table aria-label={"Resource quotas for " + quota.name}>
@@ -40,7 +47,7 @@ export function QuotaTable({ quota }: { quota: Quota }) {
       )}
       <TableHeader>
         <TableRow>
-          {["Resource", "Requests", "Limits", "Remaining requests"].map((title) => (
+          {["Resource", "Requests or count", "Limits", "Remaining"].map((title) => (
             <TableHead key={title} scope="col" className="px-5">
               {title}
             </TableHead>
@@ -53,12 +60,20 @@ export function QuotaTable({ quota }: { quota: Quota }) {
             <TableCell className="px-5">
               <ResourceLabel resource={key}>{label}</ResourceLabel>
             </TableCell>
-            <TableCell className="px-5 py-3">
-              <QuotaValue entry={request} />
-            </TableCell>
-            <TableCell className="px-5 py-3">
-              <QuotaValue entry={limit} />
-            </TableCell>
+            {key === "pods" ? (
+              <TableCell colSpan={2} className="px-5 py-3">
+                <QuotaValue entry={request} />
+              </TableCell>
+            ) : (
+              <>
+                <TableCell className="px-5 py-3">
+                  <QuotaValue entry={request} />
+                </TableCell>
+                <TableCell className="px-5 py-3">
+                  <QuotaValue entry={limit} />
+                </TableCell>
+              </>
+            )}
             <TableCell className="px-5 tabular-nums">
               <Remaining entry={request} />
             </TableCell>

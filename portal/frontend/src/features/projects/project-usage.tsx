@@ -1,5 +1,5 @@
 import { QuotaMeter } from "@/components/common/resource-meter"
-import { EmptyState, QueryFeedback } from "@/components/common/feedback"
+import { QueryFeedback } from "@/components/common/feedback"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { Info } from "lucide-react"
 import { Card } from "@/components/ui/card"
@@ -10,7 +10,7 @@ import { UsageHistory } from "@/components/charts/usage-history"
 
 import { quotaEntry, metrics, type Metric } from "./quota-metrics"
 
-import { QuotaTable } from "./quota-table"
+import { hasComputeQuota, QuotaTable } from "./quota-table"
 const explanations = {
   no_data: "No samples yet",
   unavailable: "Prometheus query failed",
@@ -48,8 +48,7 @@ export function ProjectUsage({
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold">Current usage</h2>
+      <div className="flex justify-end empty:hidden">
         {usage?.evaluated_at && (
           <time className="text-xs text-muted-foreground" dateTime={usage.evaluated_at}>
             Measured {new Date(usage.evaluated_at).toLocaleString()}
@@ -97,15 +96,17 @@ export function ProjectUsage({
       </section>
       {hasPods && query.error && <QueryFeedback query={query} />}
       <UsageHistory id={id} production={production} />
-      <details className="min-w-0 overflow-hidden rounded-xl border bg-card py-2">
-        <summary className="focus-ring cursor-pointer px-5 py-3 text-sm font-medium">
-          Quota details · Requests and limits
-        </summary>
-        {!quotas.length && <EmptyState message="No resource quotas are configured." />}
-        {quotas.map((q) => (
-          <QuotaTable key={q.name} quota={q} />
-        ))}
-      </details>
+      {quotas.some(hasComputeQuota) && (
+        <details className="min-w-0 overflow-hidden rounded-xl border bg-card py-2">
+          <summary className="focus-ring cursor-pointer px-5 py-3 text-sm font-medium">
+            Quota details · Requests and limits
+          </summary>
+
+          {quotas.map((q) => (
+            <QuotaTable key={q.name} quota={q} />
+          ))}
+        </details>
+      )}
     </>
   )
 }

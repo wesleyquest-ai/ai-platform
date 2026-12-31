@@ -9,7 +9,7 @@ export type Connection = {
   status: string
   count: number
 }
-export type Application = {
+type Application = {
   id: string
   name: string
   category: string
@@ -38,5 +38,6 @@ export function catalogQuery(user: PortalUser | null | undefined, manage = false
   const path = manage
     ? "/integrations" + (project ? "?project=" + encodeURIComponent(project) : "?health=true")
     : "/applications"
-  return apiQuery<{ items: Application[] }>(path, [path, user?.id, user?.admin, user?.roles])
+  const query = apiQuery<{ items: Application[] }>(path, [path, user?.id, user?.admin, user?.roles])
+  return manage ? query : { ...query, staleTime: 300_000, refetchInterval: 300_000 }
 }

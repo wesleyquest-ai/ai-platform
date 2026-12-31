@@ -347,3 +347,52 @@ test("service pins open the selected environment from overview", async ({ page }
   await page.getByRole("link", { name: "alpha / api · DEV" }).click()
   await expect(page).toHaveURL(/release=alpha-api-dev/)
 })
+
+test("Git repository registration reviews the published development digest", async ({page}) => {
+  const { responses } = await mockPortal(page)
+  responses["/auth/session"] = { ...session, user: { ...session.user, roles: { alpha: "owner" } } }
+  responses["/projects/alpha"] = alpha
+  const base = "/projects/alpha/services/dev"
+  const repo = "ghcr.io/team/demo"
+  const digest = "sha256:" + "a".repeat(64)
+  responses[base + "/repositories"] = {scope:repo, items:[repo],available:true,next:null}
+  responses[base + "/development-image"] = {tag:"dev",digest}
+  await page.goto("/projects/alpha/deployments?create=service")
+  await page.getByRole("button",{name:"Git Repository"}).click()
+  await page.getByLabel("Service name").fill("demo")
+  await page.getByLabel("GitHub or GitLab repository").fill("https://github.com/team/demo")
+  await expect(page.getByRole("link",{name:"View build logs"})).toHaveAttribute("href","https://github.com/team/demo/actions")
+  await page.getByRole("button",{name:"Check published dev image"}).click()
+  await page.getByRole("button",{name:"Review registration"}).click()
+  await expect(page.getByText(repo + " · dev")).toBeVisible()
+  await expect(page.getByText(digest,{exact:true})).toBeVisible()
+})
+
+test("promotion confirms the release version against the reviewed digest", async ({ page }) => {
+  const { responses } = await mockPortal(page)
+  responses["/auth/session"] = { ...session, user: { ...session.user, roles: { alpha: "owner" } } }
+  responses["/deployments"] = [{ ...deployment, managed: true, production_configured: true }]
+  const path = "/projects/alpha/promotions/api"
+  const digest = "sha256:" + "b".repeat(64)
+  responses[path] = {
+    application: "alpha-api-prod", production_uid: "prod", uid: "dev", head: "a".repeat(40),
+    port: 8000, repository: "ghcr.io/team/demo", current: "sha256:" + "a".repeat(64), digest,
+    previous_version: "v1.0.0", versions: { patch: "v1.0.1", minor: "v1.1.0", major: "v2.0.0" },
+    resources: { exposure: "internal", cpu: 100, memory: 128, replicas: 2, readiness_path: "/" },
+  }
+  await page.goto("/deployments")
+  await page.getByRole("button", { name: "Promote", exact: true }).click()
+  const confirm = page.getByLabel(/Deploy this image/)
+  await confirm.check()
+  await page.getByLabel(/Release version/).selectOption("minor")
+  await expect(confirm).not.toBeChecked()
+  await page.getByLabel("Model name", { exact: false }).fill("forecast")
+  await page.getByLabel("Model version").fill("42")
+  await page.getByLabel("Release notes").fill("Reviewed")
+  await confirm.check()
+  const request = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith(path))
+  await page.getByRole("button", { name: "Promote to production" }).click()
+  expect((await request).postDataJSON()).toMatchObject({
+    version: "v1.1.0", model_name: "forecast", model_version: "42", release_notes: "Reviewed", digest,
+  })
+})

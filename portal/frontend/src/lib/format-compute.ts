@@ -28,3 +28,9 @@ export function maximumMemory(mib: number) {
   const gib = mib / 1024
   return displayAmount(gib < 0.001 ? gib : Math.floor(gib * 1000) / 1000) + " GiB"
 }
+
+export function usagePercent(value: number | null | undefined, base: number | null | undefined) {
+  return value == null || base == null || base <= 0 || !Number.isFinite(value) || !Number.isFinite(base)
+    ? null
+    : (value / base) * 100
+}

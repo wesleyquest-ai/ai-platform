@@ -14,6 +14,17 @@ PREFIX = "platform.ai-platform.io/"
 ACCESS = PREFIX + "http-access"
 
 
+def service_host(application):
+    stem, _, env = application.rpartition("-")
+    short = stem.removeprefix("project-")
+    # A legacy hostname must never become an alias for another application.
+    if env == "dev":
+        return short + ".dev"
+    if env != "prod" or re.fullmatch(r"project-.*-(dev|prod)", short):
+        return application
+    return short
+
+
 def exposure(deployment):
     labels = deployment.spec.template.metadata.labels or {}
     return labels.get(ACCESS, "internal")
@@ -88,7 +99,7 @@ def platform_sync(settings):
     return results
 
 
-def service(app, allowed, repository):
+def service(app, allowed, repository, *, summary=False):
     meta = app["metadata"]
     labels = meta.get("labels") or {}
     key = labels.get(PREFIX + "project")
@@ -116,17 +127,24 @@ def service(app, allowed, repository):
     status = app.get("status") or {}
     sync = status.get("sync") or {}
     operation = status.get("operationState") or {}
-    return {
+    identity = {
         "project": key,
         "environment": env,
         "service": name,
         "namespace": ns,
         "application": meta["name"],
-        "managed": (meta.get("annotations") or {}).get(PREFIX + "registered-by") == "portal",
-        "source_repository": (meta.get("annotations") or {}).get(PREFIX + "source"),
         "sync": sync.get("status", "Unknown"),
         "health": (status.get("health") or {}).get("status", "Unknown"),
         "operation": operation.get("phase"),
+        "ready": None,
+        "desired": None,
+    }
+    if summary:
+        return identity
+    return {
+        **identity,
+        "managed": (meta.get("annotations") or {}).get(PREFIX + "registered-by") == "portal",
+        "source_repository": (meta.get("annotations") or {}).get(PREFIX + "source"),
         "started": operation.get("startedAt"),
         "finished": operation.get("finishedAt"),
         "resources": [
@@ -143,8 +161,6 @@ def service(app, allowed, repository):
             for h in reversed((status.get("history") or [])[-10:])
         ],
         "images": (status.get("summary") or {}).get("images") or [],
-        "ready": None,
-        "desired": None,
     }
 
 
@@ -240,7 +256,7 @@ def access(api, settings, row, deployment):
     return None
 
 
-def read(settings, allowed, application=None):
+def read(settings, allowed, application=None, *, summary=False):
     if not allowed:
         return []
     production = (
@@ -252,7 +268,7 @@ def read(settings, allowed, application=None):
         rows = [
             {**row, "_uid": app["metadata"].get("uid")} if application else row
             for app in applications(api)
-            if (row := service(app, allowed, settings.gitops_web_url))
+            if (row := service(app, allowed, settings.gitops_web_url, summary=summary))
             and (application is None or row["application"] == application)
             and (row["environment"] == "dev" or row["project"] in production)
         ]
@@ -267,14 +283,16 @@ def read(settings, allowed, application=None):
                     row
                     and (deployment.metadata.labels or {}).get("app.kubernetes.io/name") == row["service"]
                 ):
+                    row["ready"] = deployment.status.ready_replicas or 0
+                    row["desired"] = deployment.spec.replicas
+                    if summary:
+                        continue
                     if row["managed"]:
                         mode = exposure(deployment)
                         row["exposure"] = mode
                         domain = getattr(settings, "apps_domain", None)
                         if domain and mode in ("authenticated", "public"):
-                            row["external_url"] = f"https://{row['application']}.{domain}/"
-                    row["ready"] = deployment.status.ready_replicas or 0
-                    row["desired"] = deployment.spec.replicas
+                            row["external_url"] = f"https://{service_host(row['application'])}.{domain}/"
                     if application:
                         row["rollout"] = rollout(api, apps, ns, deployment)
                         try:

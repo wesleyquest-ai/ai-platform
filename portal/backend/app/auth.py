@@ -354,7 +354,7 @@ class Authentication:
             target = portal_return_path(request.query_params.get("returnTo", "/"))
             request.scope["session"] = {"return_to": target}
             service = request.query_params.get("service", "")
-            if re.fullmatch(r"project-[a-z0-9-]{1,55}", service):
+            if re.fullmatch(r"[a-z][a-z0-9-]{0,61}[a-z0-9](?:\.dev)?", service):
                 request.scope["session"]["service"] = service
             try:
                 metadata = await self.client.load_server_metadata()

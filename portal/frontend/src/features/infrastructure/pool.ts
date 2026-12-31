@@ -3,11 +3,11 @@ import { apiQuery } from "@/lib/api"
 import type { Definition } from "../projects/management-api"
 import type { InfrastructureNode, InfrastructureSnapshot } from "./api"
 
-export type Reserve = { cpuMillis: number; memoryMiB: number }
+type Reserve = { cpuMillis: number; memoryMiB: number }
 export const poolQuery = apiQuery<Reserve>("/admin/resource-pool")
 
 const formatCpu = (n: number) => cpuLabel(n / 1000)
-export const resources = [
+const resources = [
   {
     label: "CPU",
     field: "cpuMillis",

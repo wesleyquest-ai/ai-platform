@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button"
 import { ServiceAccess } from "./service-access"
 import { ResourceHeader } from "@/components/common/page-toolbar"
 import { ViewTabs } from "@/components/common/view-tabs"
@@ -106,13 +107,17 @@ export function DeploymentDetail({ release }: { release: Release }) {
                       {name === "History" ? "Releases" : name === "Resources" ? "Pods" : name}
                     </TabsTrigger>
                   ))}
-                  {permitted && (
-                    <TabsTrigger value="Deploy" className="h-8 flex-none px-1 text-xs">
-                      <span className="rounded-md bg-primary px-3 py-2 text-primary-foreground">Deploy</span>
-                    </TabsTrigger>
-                  )}
                 </ViewTabs>
               </div>
+              {permitted && (
+                <Button
+                  size="sm"
+                  aria-pressed={active === "Deploy"}
+                  onClick={() => show(active === "Deploy" ? "Overview" : "Deploy")}
+                >
+                  {active === "Deploy" ? "Back to overview" : "Deploy"}
+                </Button>
+              )}
               <WorkloadActions
                 activity={
                   "/activity?" +
@@ -147,7 +152,15 @@ export function DeploymentDetail({ release }: { release: Release }) {
                 viewEvents={() => show("Events")}
                 viewMetrics={() => show("Metrics")}
               />
-              {live ? (
+              {live &&
+              row.desired != null &&
+              row.ready === row.desired &&
+              live.updated === row.desired &&
+              live.available === row.desired ? (
+                <p className="rounded-lg border px-4 py-3 font-medium tabular-nums">
+                  {row.ready}/{row.desired} ready
+                </p>
+              ) : live ? (
                 <div className="grid grid-cols-3 gap-2 rounded-lg border p-3">
                   {[
                     ["Ready", row.ready],
@@ -229,11 +242,11 @@ export function DeploymentDetail({ release }: { release: Release }) {
                 <ServiceSettings row={row} edit={guard.edit} finish={guard.finish} />
               </TabsContent>
             )}
-            {permitted && (
-              <TabsContent value="Deploy" className={content}>
+            {permitted && active === "Deploy" && (
+              <section aria-label="Deploy" className={content}>
                 <Promote row={row} />
                 <ReleaseControls row={row} show={show} />
-              </TabsContent>
+              </section>
             )}
             <TabsContent value="History" className={content}>
               <div className="rounded-lg border p-3">

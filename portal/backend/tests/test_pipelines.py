@@ -412,3 +412,20 @@ def test_airflow_launches_without_projects_are_admin_only():
         (app,) = catalog(ctx, SimpleNamespace(admin=True), manage=manage)["items"]
         assert app["launch_urls"] == {"dev": urls["airflow-dev"], "prod": urls["airflow-prod"]}
         assert app["status"] == "Configured" and not app["connections"]
+
+
+def test_latest_failure_independent_of_history_page():
+    client = airflow.Pipeline(None, DAG)
+    failure = dict(ROW, state="failed", dag_run_id="latest")
+    client.request = Mock(
+        side_effect=[
+            {"dag_runs": [dict(failure, dag_run_id="old")]},
+            {"dag_runs": [failure]},
+            {"is_paused": False},
+        ]
+    )
+    result = client.history(datetime(2026, 1, 1, tzinfo=UTC), 15)
+    assert result["latest_failed"]["id"] == "latest"
+    assert result["runs"][0]["id"] == "old"
+    assert client.request.call_args_list[1].kwargs["params"]["state"] == "failed"
+    assert "conf" not in result["latest_failed"]

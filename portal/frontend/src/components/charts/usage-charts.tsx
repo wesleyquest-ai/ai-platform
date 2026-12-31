@@ -48,12 +48,18 @@ export function UsageCharts({
   storage?: boolean
 }) {
   const uid = useId()
+  const sharedCoverage = !storage && points.every((p) => (p.cpu == null) === (p.memory == null))
   const clock = new Intl.DateTimeFormat(
     "en-GB",
     range === "7d" ? { month: "short", day: "numeric" } : { hour: "2-digit", minute: "2-digit" },
   )
   return (
     <div className={storage ? "min-w-0" : "grid min-w-0 gap-5 @3xl/main:grid-cols-2"}>
+      {sharedCoverage && (
+        <div className="col-span-full -mb-4">
+          <Coverage points={points} field="cpu" weekly={range === "7d"} />
+        </div>
+      )}
       {(storage ? ([{ key: "storage", title: "NFS storage", format: storageLabel }] as const) : series).map(
         ({ key, title, format }) => (
           <section key={key} aria-label={title + " history"} className="min-w-0 border-t pt-4">
@@ -68,7 +74,7 @@ export function UsageCharts({
                 {key === "cpu" ? "5 min average" : key === "storage" ? range : "Working set"}
               </span>
             </h3>
-            <Coverage points={points} field={key} weekly={range === "7d"} />
+            {!sharedCoverage && <Coverage points={points} field={key} weekly={range === "7d"} />}
             {!points.some((p) => p[key] != null) ? (
               <EmptyState message="No measurements for this period. Check workload activity and metrics collection." />
             ) : (

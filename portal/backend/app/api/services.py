@@ -284,7 +284,7 @@ async def register(ctx, user, project, env, spec, *, verify=None):
                 raise HTTPException(409, "Existing development scope is managed separately.")
             await registry.verify(s, ns, spec.repository, spec.tag, spec.digest)
             if verify:
-                await verify(head)
+                updates.update(await verify(head) or {})
             await asyncio.to_thread(service_runtime.store, s, ns, entries, additions)
             receipt = await writer.write(head, updates, f"register {app}", f"Portal actor: {user.id}")
             return {"application": app, "revision": receipt["commit"]}
@@ -303,6 +303,17 @@ def router(ctx: Context):
             raise HTTPException(403, "Project owner required.")
         async with releases.upstream():
             return await registry.repositories(ctx.settings, f"{project}-{env}", after)
+
+    @api.get("/development-image")
+    async def development_image(
+        project: ProjectId, env: Environment, user: Viewer, repository: str = Query(max_length=255)
+    ):
+        releases.authorize(ctx, user, project, env)
+        if env != "dev" or not (user.admin or user.roles.get(project) == "owner"):
+            raise HTTPException(403, "Development project owner required.")
+        async with releases.upstream():
+            async with registry.connection(ctx.settings, f"{project}-dev", repository) as client:
+                return {"tag": "dev", "digest": await registry.digest(client, "dev")}
 
     @api.get("/versions")
     async def versions(

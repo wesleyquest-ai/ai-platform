@@ -82,6 +82,19 @@ def gateway(monkeypatch):
     return client, auth, forward, routes
 
 
+def test_short_hosts(gateway):
+    client, _, _, routes = gateway
+    routes["project-lab-demo-prod"] = dict(routes[APP], mode="public", uid="prod")
+    short = f"https://lab-demo.dev.{DOMAIN}"
+    login = client.get(short, headers={"accept": "text/html"})
+    assert login.status_code == 303
+    assert login.headers["location"].endswith("/service-login/lab-demo.dev")
+    assert short in client.get(login.headers["location"]).text
+    assert client.get(f"https://lab-demo.{DOMAIN}").text == "ok"
+    assert client.get(f"https://lab-demo.extra.{DOMAIN}").status_code == 404
+    assert access.d.service_host("project-project-lab-demo-dev-prod") == "project-project-lab-demo-dev-prod"
+
+
 def test_authorized_host_and_revocation(gateway):
     client, auth, forward, routes = gateway
     assert client.get(URL).status_code == 401

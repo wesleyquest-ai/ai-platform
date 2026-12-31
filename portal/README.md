@@ -111,8 +111,15 @@ From `frontend/`:
 ```bash
 npm run typecheck
 npm run lint
+npm run test:unit
+npm run check:unused
+npm run check:duplicates
 npm run build
+npx playwright install --only-shell chromium
+npm run test:e2e
 ```
+
+The build checks for circular imports in application code. The duplicate check scans `src` for matching blocks of at least 16 lines and 120 tokens.
 
 From `backend/`:
 

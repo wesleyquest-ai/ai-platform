@@ -128,6 +128,12 @@ test("global directory keeps a production-only DAG on production and confirms be
   await page.getByRole("button", { name: "serve prod details" }).click()
   await page.getByRole("button", { name: "Run", exact: true }).click()
   expect(count).toBe(0)
+  r[path] = { runs: [], paused: false, broken: true, more: false }
+  await page.getByRole("button", { name: "Refresh runs" }).click()
+  await expect(page.getByRole("button", { name: "Confirm production run" })).toBeDisabled()
+  expect(count).toBe(0)
+  r[path] = { runs: [], paused: false, more: false }
+  await page.getByRole("button", { name: "Refresh runs" }).click()
   await page.getByRole("button", { name: "Confirm production run" }).click()
   await expect.poll(() => count).toBe(1)
   expect(calls[base]).toBeUndefined()

@@ -1,7 +1,7 @@
 import { SubmissionWarning } from "@/components/operations/change-guidance"
 import { useDraftGuard } from "@/components/common/unsaved-changes"
 import { canManageServices } from "@/config/navigation"
-import { ReviewForm, type Plan, type Resources } from "./promotion-review"
+import { ReviewForm, type Plan, type Resources, type Version } from "./promotion-review"
 import { runtimeRows, payload } from "@/components/common/runtime-fields"
 import { useState } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
@@ -20,19 +20,20 @@ export function Promote({ row }: { row: Release }) {
     !row.managed ||
     !row.production_configured ||
     row.environment !== "dev" ||
-    !canManageServices(user,row.project)
+    !canManageServices(user, row.project)
   )
     return null
-  const reason = row.sync!=="Synced" ? "Wait for sync" : row.health!=="Healthy" ? "Service must be healthy" :
-    !row.ready || row.ready!==row.desired ? "Waiting for ready pods" : ""
+  const reason =
+    row.sync !== "Synced"
+      ? "Wait for sync"
+      : row.health !== "Healthy"
+        ? "Service must be healthy"
+        : !row.ready || row.ready !== row.desired
+          ? "Waiting for ready pods"
+          : ""
   return (
     <>
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={!!reason}
-        onClick={() => setOpen(true)}
-      >
+      <Button size="sm" variant="outline" disabled={!!reason} onClick={() => setOpen(true)}>
         Promote
       </Button>
       {reason && <p className="mt-1 text-xs text-muted-foreground">{reason}</p>}
@@ -52,20 +53,33 @@ function Review({ row, close }: { row: Release; close: () => void }) {
     refetchOnWindowFocus: false,
   })
   const progress = useServiceProgress()
-  const [rows,setRows]=useState(()=>runtimeRows())
+  const [rows, setRows] = useState(() => runtimeRows())
   const save = useMutation({
     retry: false,
-    mutationFn: async ({ data, resources }: { data: Plan; resources: Resources }) => {
+    mutationFn: async ({
+      data,
+      resources,
+      release,
+    }: {
+      data: Plan
+      resources: Resources
+      release?: Version
+    }) => {
       const { head, uid, digest, production_uid, application } = data
-      const response = await postApi(path, {
-        head,
-        uid,
-        digest,
-        production_uid,
-        confirmation: application,
-        runtime: production_uid ? undefined : payload(rows),
-        resources: production_uid ? null : resources,
-      }, "Check GitOps before retrying.")
+      const response = await postApi(
+        path,
+        {
+          ...release,
+          head,
+          uid,
+          digest,
+          production_uid,
+          confirmation: application,
+          runtime: production_uid ? undefined : payload(rows),
+          resources: production_uid ? null : resources,
+        },
+        "Check GitOps before retrying.",
+      )
       return response.json() as Promise<{ operation_id: string }>
     },
     onSuccess: (result) => {
@@ -98,13 +112,18 @@ function Review({ row, close }: { row: Release; close: () => void }) {
         ) : (
           plan.data && (
             <ReviewForm
-              rows={rows} setRows={value=>{guard.edit();setRows(value)}} edit={guard.edit}
+              rows={rows}
+              setRows={(value) => {
+                guard.edit()
+                setRows(value)
+              }}
+              edit={guard.edit}
               key={plan.data.head}
               data={plan.data}
               pending={save.isPending}
-              submit={(resources) => save.mutate({ data: plan.data, resources })}
+              submit={(resources, release) => save.mutate({ data: plan.data, resources, release })}
               error={save.error}
-              close={()=>guard.request(close)}
+              close={() => guard.request(close)}
             />
           )
         )}

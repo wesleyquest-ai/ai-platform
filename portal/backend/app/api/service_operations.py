@@ -78,6 +78,10 @@ def router(ctx: Context):
     ):
         rows = await read(user, project, environment=environment, service=service)
         fields = (
+            "version",
+            "release_notes",
+            "model_name",
+            "model_version",
             "repository",
             "previous",
             "digest",
