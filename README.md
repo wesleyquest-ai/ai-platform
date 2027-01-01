@@ -1,30 +1,65 @@
 # AI Platform
 
-**[설치·운영 매뉴얼](docs/매뉴얼/README.md)**
+프로젝트 구성원이 개발 환경을 만들고 파이프라인을 실행하며 서비스를 운영 환경까지 배포하는 Kubernetes 기반 플랫폼입니다. 관리자는 포털에서 프로젝트별 권한, 자원 한도와 서비스 상태를 관리합니다.
 
-| 하려는 일 | 시작하기 |
+**[사용자 가이드](docs/user-guide/README.md) · [설치](docs/installation/README.md) · [운영](docs/operations/README.md) · [개발](docs/development/README.md) · [전체 문서](docs/README.md)**
+
+## 주요 기능
+
+- 프로젝트별 개발·운영 환경과 접근 권한 관리
+- 개인 워크스페이스, 프로젝트 공유 스토리지, 개발 서버 미리보기
+- Airflow 파이프라인 실행과 작업 로그 조회
+- 서비스 등록, 이미지 선택, 운영 승격과 배포 상태 확인
+- 인프라 사용량, 변경 이력과 감사 로그 조회
+
+## 시스템 아키텍처
+
+```mermaid
+flowchart LR
+  U[사용자] --> UI[포털]
+  UI --> API[FastAPI]
+  API --> ID[Keycloak]
+  API --> DB[(PostgreSQL)]
+  API --> R[(Redis)]
+  API --> G[GitOps 저장소]
+  G --> A[Argo CD]
+  A --> K[Kubernetes]
+  API --> K
+  API --> P[Prometheus]
+  API --> F[Airflow]
+```
+
+[설계문서](docs/설계문서.md)에서 데이터의 저장 위치와 서비스별 책임을 확인할 수 있습니다.
+
+## 기술 스택
+
+| 영역 | 구성 |
 |---|---|
-| 새 서버에 처음 설치 | [서버에 SSH로 접속해 설치](docs/매뉴얼/로컬-설치.md) |
-| 설치된 서버 확인 | [상태 확인과 오류 해결](docs/매뉴얼/설치-검증.md) |
-| 별도 관리 장비에서 설치 | [원격 설치](docs/매뉴얼/원격-설치.md) |
-| 기존 단일 서버 초기화 | [백업과 재구축](docs/매뉴얼/재구축.md) |
+| 설치와 배포 | Ansible, K3s, Helm, Kustomize, Argo CD |
+| 포털 | React, TypeScript, FastAPI |
+| 인증과 데이터 | Keycloak, PostgreSQL, CloudNativePG, Redis |
+| 관측과 실행 | Prometheus, Grafana, Apache Airflow |
 
-이 저장소의 최상위 폴더에서 `./platform-installer --help`로 명령을 확인합니다. 기본값은 현재 서버에서 실행하는 Local입니다.
+## 빠른 시작
 
-## 새 FastAPI 서비스 시작
+이미 포털이 있다면 [첫 로그인](docs/user-guide/포털.md)부터 시작합니다.
+신규 설치는 저장소 루트에서 `./platform-installer --help`로 명령을 확인한 후 [설치 경로](docs/installation/README.md)를 선택합니다.
 
-GitHub에 빈 앱 저장소를 만든 뒤 아래 명령으로 별도 로컬 저장소를 준비합니다. 이미 빈 저장소를 클론했다면 그 디렉터리를 지정합니다.
+새 FastAPI 서비스는 비어 있는 별도 경로에 생성합니다.
 
 ```bash
 ./scripts/new-service ../my-api
 cd ../my-api
 ```
 
-[로컬 실행부터 첫 배포까지](templates/fastapi/README.md) · GitHub Actions와 GHCR을 사용하는 Linux amd64 서비스용입니다. GitOps 저장소에는 앱 소스가 들어가지 않습니다.
+이후 [로컬 실행과 첫 배포](templates/fastapi/README.md)를 따릅니다.
 
 ## 저장소 구성
 
-- `ai-platform`에는 [Foundation](foundation/README.md)과 [Portal](portal/README.md) 소스 및 테스트가 있습니다. DataOps, MLOps, LLMOps는 [공용 서비스 설계와 Airflow 로컬 검증](docs/architecture/공용-서비스.md) 단계입니다.
-- `gitops`는 Argo CD가 읽는 별도 배포 저장소입니다. ai-platform 아래에 두더라도 변경 사항은 각 저장소에서 따로 관리합니다.
-
-[문서 전체 보기](docs/README.md) · [플랫폼 설계](docs/설계문서.md) · [이름 규칙](docs/architecture/네이밍-규칙.md) · [Ansible 상세 가이드](docs/operations/K3s-상세-구축.md)
+| 경로 | 담당 범위 |
+|---|---|
+| [foundation](foundation/README.md) | 노드 준비와 설치 도구 |
+| [portal](portal/README.md) | 프론트엔드, 백엔드와 로컬 실행 |
+| [scripts](scripts/) · [templates](templates/) | 서비스 생성, CI와 이미지 배포 지원 |
+| [tests](tests/) | 서비스와 워크스페이스 검증 |
+| [gitops](https://github.com/wesleyquest-ai/gitops) | 별도 저장소에서 클러스터 설정과 배포 대상 관리 |

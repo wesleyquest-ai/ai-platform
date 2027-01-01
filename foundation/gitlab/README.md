@@ -1,6 +1,6 @@
 # GitLab과 Container Registry
 
-별도 서버가 없는 초기 환경에서 GitLab과 내장 Container Registry를 K3s 호스트의 Docker Compose 서비스로 실행합니다. GitLab에는 `ai-platform`과 `gitops`의 Git 저장소를 두고, Registry에는 빌드한 이미지를 저장합니다. Compose 서비스와 `${GITLAB_HOME}`의 데이터는 K3s를 재구축하는 동안에도 호스트에서 관리합니다. 호스트나 디스크 자체에 장애가 나면 K3s와 GitLab이 함께 영향을 받을 수 있습니다.
+별도 서버가 없는 초기 환경에서 GitLab과 내장 Container Registry를 K3s 호스트의 Docker Compose 서비스로 실행합니다. GitLab에는 `ai-platform`과 `gitops`의 Git 저장소를 두고, Registry에는 빌드한 이미지를 저장합니다. Compose 서비스와 `${GITLAB_HOME}`의 데이터는 K3s와 별도로 호스트에서 관리합니다. 호스트나 디스크 자체에 장애가 나면 K3s와 GitLab이 함께 영향을 받을 수 있습니다.
 
 ## 준비
 
@@ -20,7 +20,7 @@ GitLab과 내장 Registry는 같은 Compose 컨테이너의 자원 한도를 공
 
 GitLab을 실행하는 노드의 K3s에서도 GitLab 상한과 OS 등 호스트 서비스에 필요한 자원을 고려해 kubelet의 `systemReserved`를 정합니다. 이 값은 Kubernetes 스케줄러가 Pod에 할당할 수 있는 `Allocatable`을 줄입니다. 프로젝트별 `ResourceQuota`는 각 Namespace의 Pod 사용 한도에 적용됩니다. [Kubernetes 노드 자원 예약](https://kubernetes.io/docs/tasks/administer-cluster/reserve-compute-resources/)
 
-예를 들어 GitLab에 CPU `2.0`과 메모리 `8g`를 배정하고, 호스트 서비스에 CPU `500m`과 메모리 `1Gi`가 필요하다고 측정했다면 아래와 같이 계산할 수 있습니다. 기존 예약과 퇴거 임계값도 고려해 실제 값을 정합니다. 아래 값은 [기존 노드 자원 예약](../README.md#기존-노드-자원-예약)의 해당 호스트에 입력합니다. 별도 kubelet 파일에 중복 지정하지 않습니다. [K3s kubelet 설정](https://docs.k3s.io/installation/configuration#kubelet-configuration-files)
+예를 들어 GitLab에 CPU `2.0`과 메모리 `8g`를 배정하고, 호스트 서비스에 CPU `500m`과 메모리 `1Gi`가 필요하다고 측정했다면 아래와 같이 계산할 수 있습니다. 기존 예약과 퇴거 임계값도 고려해 실제 값을 정합니다. 아래 값은 [기존 노드 자원 예약](../../docs/operations/노드-관리.md#예약값-검토-및-적용)의 해당 호스트에 입력합니다. 별도 kubelet 파일에 중복 지정하지 않습니다. [K3s kubelet 설정](https://docs.k3s.io/installation/configuration#kubelet-configuration-files)
 
 ```yaml
 k3s_system_reserved:
@@ -48,7 +48,7 @@ docker compose exec -T gitlab gitlab-ctl status
 - CI는 GitLab Registry에 이미지를 푸시합니다. K3s에서 비공개 이미지를 쓰는 Namespace에는 `read_registry` 권한의 인증정보로 이미지 Pull Secret을 구성합니다. 사설 CA는 이미지를 가져오는 각 K3s 노드의 Registry 설정에서도 신뢰하도록 설정합니다. [GitLab 배포 토큰](https://docs.gitlab.com/user/project/deploy_tokens/) · [K3s 사설 Registry 설정](https://docs.k3s.io/installation/private-registry)
 - Registry를 전환할 때는 필요한 이미지와 차트를 새 주소에서 가져올 수 있는지 확인한 뒤, 대상 Application의 이미지 또는 차트 참조를 바꿉니다.
 
-GitLab 데이터 백업과 함께 `${GITLAB_HOME}/config`의 설정·암호화 키 및 `${GITLAB_HOME}/tls`의 인증서·키를 보호된 별도 위치에 보관합니다. [GitLab 백업 가이드](https://docs.gitlab.com/administration/backup_restore/backup_gitlab/)
+GitLab 설정, 암호화 키와 TLS 개인 키는 접근 권한을 제한하고 저장소에 커밋하지 않습니다.
 
 ## 별도 GitLab 서버와 Runner 연결
 
@@ -118,7 +118,7 @@ docker run -d --restart unless-stopped --name ai-platform-gitlab-runner \
 docker exec ai-platform-gitlab-runner gitlab-runner verify
 ```
 
-기존 컨테이너는 작업이 없을 때 `docker restart ai-platform-gitlab-runner`로 재시작한다. 서버 이전 시 DNS 또는 관리자 컨테이너의 add-host와 config.toml의 extra_hosts를 함께 갱신한다. [CI 변수와 전환 순서](../../docs/development/GitLab-전환.md)를 확인한다.
+기존 컨테이너는 작업이 없을 때 `docker restart ai-platform-gitlab-runner`로 재시작한다. 서버 이전 시 DNS 또는 관리자 컨테이너의 add-host와 config.toml의 extra_hosts를 함께 갱신한다. [CI 변수와 전환 순서](../../docs/development/CI-CD.md)를 확인한다.
 
 ## 선택 사항 · GitLab 배포 경로 검증
 

@@ -1,8 +1,8 @@
 # Foundation
 
-처음 설치할 때는 [첫 서버에서 설치하기](../docs/매뉴얼/로컬-설치.md)를 따르세요. 이 문서에는 개별 Ansible 명령과 운영 절차가 있습니다.
+처음 설치할 때는 [첫 서버에서 설치하기](../docs/installation/로컬-설치.md)를 따르세요. 이 문서에는 개별 Ansible 명령과 운영 절차가 있습니다.
 
-[원격 설치](../docs/매뉴얼/원격-설치.md) · [이미지 빌드](installer/README.md) · [Ansible 상세 가이드](../docs/operations/K3s-상세-구축.md)
+[원격 설치](../docs/installation/원격-설치.md) · [이미지 빌드](installer/README.md) · [Ansible 상세 가이드](../docs/installation/사전준비.md)
 
 플랫폼의 기본 구성은 **K3s 클러스터 하나에 제어면 서버 한 대와 추가 워커**를 두는 방식입니다. 처음에는 서버 한 대에서 제어면과 워크로드를 실행하고, 장비가 준비되는 대로 같은 클러스터에 워커를 등록합니다. 같은 인벤토리로 신규·기존 노드 점검, 온라인 첫 서버 설치, 워커 등록, 자원 측정과 예약을 관리합니다.
 
@@ -49,7 +49,7 @@ cp -n inventories/main/hosts.example.yaml inventories/main/hosts.local.yaml
 
 ### 기존 단일 서버에서 직접 실행하는 예시
 
-`sudo k3s kubectl get nodes`에서 노드명이 `main-node-01`인 경우 아래처럼 시작합니다. 기존 노드의 이름이 다르면 예시의 키와 이후 `--limit` 값을 실제 이름으로 바꿉니다. `local`은 Ansible을 실행하는 장비 자체를 가리키므로 서버 터미널에서 실행합니다. 기존 클러스터는 점검 후 [자원 측정](#노드별-자원-측정)으로 이동합니다.
+`sudo k3s kubectl get nodes`에서 노드명이 `main-node-01`인 경우 아래처럼 시작합니다. 기존 노드의 이름이 다르면 예시의 키와 이후 `--limit` 값을 실제 이름으로 바꿉니다. `local`은 Ansible을 실행하는 장비 자체를 가리키므로 서버 터미널에서 실행합니다. 기존 클러스터는 점검 후 [자원 측정](../docs/operations/노드-관리.md#노드별-자원-측정)으로 이동합니다.
 
 ```yaml
 all:
@@ -107,72 +107,11 @@ uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
 
 현재 Ansible 설치 플레이북은 인터넷에서 설치 스크립트를 받습니다. 오프라인 환경에서는 위의 반입 절차를 사용하며, Ansible까지 오프라인에서 실행할 경우 관리 장비의 Python·Ansible 실행 환경도 미리 준비합니다.
 
-## 기존 노드 자원 예약
+## 변경 사항 검증
 
-[노드 인벤토리 예시](inventories/main/hosts.example.yaml)를 복사하고 각 노드에서 측정한 피크 사용량과 여유분을 기준으로 값을 정합니다. 예시 값은 권장치가 아닙니다.
+저장소 루트에서 `bash foundation/tests/check.sh`를 실행합니다. GitHub Actions와 GitLab CI도 같은 명령으로 Installer, 포트 검사, 리소스 계산 테스트와 플레이북 구문을 확인합니다. 서버에 접속하거나 설치하지 않습니다.
 
-- `k3s_system_reserved`에 OS와 호스트에서 실행하는 GitLab 등 서비스의 예산을 합산합니다. 해당 서비스의 실행 한도도 별도로 설정합니다.
-- `k3s_kube_reserved`에는 kubelet과 컨테이너 런타임 등 Kubernetes 데몬의 예산을 지정합니다. CPU는 코어 또는 m 단위, 메모리는 정수 Mi 또는 Gi 단위로 작성합니다. 예약하지 않는 항목은 "0"으로 지정합니다.
-- [K3s v1.32 이상](https://docs.k3s.io/installation/configuration#kubelet-configuration-files), systemd, 기본 kubelet 설정 디렉터리가 필요합니다. 기존 수동 예약이나 kubelet 인자는 먼저 확인하고 중복 설정을 피합니다. 관리 파일이 없는데 이미 예약된 경우 적용을 중단합니다.
-- 첫 서버 또는 `k3s_query_server`가 관리자 권한으로 Node와 kubelet configz를 조회합니다.
-
-### 노드별 자원 측정
-
-실제 노드에 SSH로 연결하거나 해당 호스트에서 직접 실행합니다. 컨테이너 내부에서는 호스트의 cgroup이 보이지 않을 수 있습니다. 공통 인벤토리의 접속 정보와 그룹만 사용하며 예약값은 읽지 않습니다.
-
-```bash
-uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
-  -i inventories/main/hosts.local.yaml ansible/playbooks/measure-resources.yaml -K
-```
-
-[resource_measurement Role 기본값](ansible/roles/resource_measurement/defaults/main.yaml)은 노드당 600초, 간격 5초, 여유율 30%입니다. 환경별로 바꾸려면 `hosts.local.yaml`의 기존 `all.vars`에 필요한 항목만 추가합니다. 아래 예시는 3분 동안 36개 구간을 측정합니다.
-
-```yaml
-all:
-  vars:
-    resource_measurement_duration: 180
-    resource_measurement_interval: 5
-    resource_measurement_headroom_percent: 30
-```
-
-같은 변수는 실행 옵션 `-e`, 개별 호스트, 노드 그룹, `all.vars`, Role 기본값 순으로 우선합니다. `--check`를 붙이면 실제 측정 없이 노드별 적용값을 확인할 수 있습니다. 기존 `measurement_duration`, `measurement_interval`, `measurement_headroom_percent`는 해당 새 변수가 지정되지 않은 경우에만 사용합니다. 인벤토리에 새 이름을 쓰면 실행 옵션에도 새 이름을 사용합니다.
-
-서버와 워커를 Ansible의 병렬 실행 수 범위에서 동시에 측정합니다. 노드 수만큼 측정 시간이 길어지면 `--forks`를 조정합니다. 한 노드에서 실행을 시험하려면 `--limit main-node-01 -e resource_measurement_duration=30 -e resource_measurement_interval=5`를 추가합니다. 간격은 5초 이상, 측정 시간은 간격의 배수이며 최대 86400초입니다.
-
-| 항목 | 측정 기준 |
-|---|---|
-| host | /proc/stat의 idle·iowait 제외 사용 코어 수, MemTotal − MemAvailable |
-| docker | [docker stats](https://docs.docker.com/reference/cli/docker/container/stats/) 순간값의 컨테이너 합계. CLI가 없으면 미측정 |
-| pods | kubepods.slice 또는 kubepods 하위 전체 |
-| k3s | system.slice 아래 해당 k3s.service 또는 k3s-agent.service의 하위 프로세스 |
-| system_estimate | 구간별로 호스트에서 pods와 k3s를 뺀 값과 Docker 사용량 중 큰 값 |
-| swap_gib | 호스트의 사용 중인 스왑 용량 |
-
-CPU 단위는 코어, 메모리는 GiB입니다. 각 항목에 평균, P95(오름차순에서 95% 순위 올림), 최대를 표시합니다. [cgroup](https://docs.kernel.org/admin-guide/cgroup-v2.html) v1·v2의 누적 CPU 시간 변화량과 비활성 파일 캐시를 제외한 메모리를 사용합니다. 호스트와 Docker의 캐시 집계 방식, CPU 측정 구간이 다르므로 시스템 사용량은 근삿값입니다. Docker는 호스트 사용량에 포함되며 두 값을 더하지 않습니다.
-
-`estimates`는 system_estimate와 k3s 각각의 최대값에 기본 30%를 더하고 CPU는 100m, 메모리는 256Mi 단위로 올린 검토용 후보입니다. 여유율은 이 프로젝트에서 정한 초기값으로 `-e resource_measurement_headroom_percent=40`처럼 0~100 범위에서 조정합니다. cgroup 표본이 누락되거나 설치된 Docker CLI의 조회가 실패하거나 합계가 노드 용량 이상이면 후보를 생략합니다. `null`은 미측정 또는 계산 보류를 의미합니다.
-
-노드마다 대표적인 작업 시간에 실행하고 결과를 Prometheus 장기 추세, 호스트 서비스 상한, 배치 실행 시점과 대조합니다. 측정 결과는 콘솔에 출력하며 인벤토리나 K3s 설정을 자동으로 수정하지 않습니다.
-
-### 예약값 검토 및 적용
-
-검토한 값을 각 호스트의 `k3s_system_reserved`와 `k3s_kube_reserved`에 입력합니다. 복사한 예시 수치가 남아 있지 않은지 확인합니다.
-
-먼저 변경 없이 점검합니다. 결과의 CPU는 mCPU, 메모리는 바이트입니다. 현재 Allocatable에 기존 예약을 더하고 새 예약을 빼서 퇴거 여유분을 유지합니다. 예상치가 기존 Pod 요청 합계보다 작거나 0 이하면 중단합니다.
-
-```bash
-uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
-  -i inventories/main/hosts.local.yaml ansible/playbooks/configure-nodes.yaml \
-  --check --diff -K
-```
-
-점검 후 유지보수 시간에만 `--check --diff`를 제거합니다. 처음에는 `--limit main-node-01`처럼 인벤토리 호스트 한 대로 제한합니다. 자동 cordon이나 drain은 수행하지 않습니다. 점검 이후 새 Pod가 배치될 수 있고 단일 서버 재시작 중에는 API가 중단될 수 있습니다.
-
-노드별로 점검하고 `/var/lib/rancher/k3s/agent/etc/kubelet.conf.d/10-resource-reservation.conf`가 바뀌면 기존 파일을 백업하고 k3s 또는 k3s-agent를 재시작합니다. Ready, 유효 예약값과 실제 Allocatable을 확인한 뒤 다음 노드로 진행합니다. 재시작이나 검증 실패 시 해당 노드의 파일 복원과 재시작을 시도하고 중단합니다. 앞서 완료된 노드는 유지됩니다. 실패 시 서비스 상태와 `sudo k3s kubectl describe node <노드명>`을 확인합니다.
-
-[노드 자원 예약](https://kubernetes.io/docs/tasks/administer-cluster/reserve-compute-resources/)은 Pod 배치 예산을 조정합니다. 호스트 프로세스에 전용 CPU를 지정하거나 프로젝트별 ResourceQuota를 자동으로 변경하지 않습니다.
-
-### 선택한 노드의 스토리지 준비
+## 선택한 노드의 스토리지 준비
 
 [인벤토리 예시](inventories/main/hosts.example.yaml)의 노드에 필요한 옵션만 지정합니다. 기본값은 모두 비활성입니다. 스토리지 준비는 K3s 설치 및 노드 등록과 독립적입니다. 먼저 디스크를 조사하고 실제 제어면에서 아래 명령으로 변경을 확인합니다. 원격 제어 시 SSH 인벤토리를 사용합니다.
 
@@ -187,7 +126,3 @@ uvx --python 3.12 --from 'ansible-core>=2.20,<2.21' ansible-playbook \
 대상과 계획을 검토한 뒤 같은 명령에서 `--check`만 제거합니다. Ubuntu에서 `storage_nfs_client`는 nfs-common, `storage_iscsi_client`는 open-iscsi 설치와 iscsid 시작을 요청합니다. 체크 모드에서는 서비스 시작을 생략합니다. 옵션을 꺼도 기존 패키지나 데이터는 제거하지 않습니다.
 
 `storage_local_volume`은 이미 마운트한 전용 로컬 파일시스템에만 사용합니다. `findmnt -o TARGET,UUID,OPTIONS`로 실제 마운트 경로와 UUID를 확인합니다. 정확한 마운트, UUID, 쓰기 가능 여부, 최소 여유 GiB를 확인한 다음 하위 `k3s-storage` 디렉터리만 준비합니다. 파티션, 포맷, fstab, K3s 설정은 변경하지 않습니다. 노드별 경로를 프로비저너에 등록하는 작업은 별도이며 재부팅 후 마운트를 먼저 검증해야 합니다.
-
-## 변경 사항 검증
-
-저장소 루트에서 `bash foundation/tests/check.sh`를 실행합니다. GitHub Actions와 GitLab CI도 같은 명령으로 Installer, 포트 검사, 리소스 계산 테스트와 플레이북 구문을 확인합니다. 서버에 접속하거나 설치하지 않습니다.

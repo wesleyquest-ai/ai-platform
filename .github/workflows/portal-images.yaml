@@ -6,6 +6,7 @@ on:
     paths:
       - portal/frontend/**
       - portal/backend/**
+      - "!portal/**/*.md"
   workflow_dispatch:
     inputs:
       component:
@@ -62,7 +63,7 @@ jobs:
                   ).split(b"\0")
                   components = [
                       name for name in components
-                      if any(path.startswith(f"portal/{name}/".encode()) for path in changes)
+                      if any(path.startswith(f"portal/{name}/".encode()) and not path.endswith(b".md") for path in changes)
                   ]
 
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:

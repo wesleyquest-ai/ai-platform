@@ -91,3 +91,9 @@ foundation:
     - bash foundation/tests/check.sh
   rules:
     - changes: ['foundation/**/*', 'platform-installer', '.gitlab-ci.yml']
+
+documentation:
+  stage: test
+  image: $GITOPS_TOOLS_IMAGE
+  script:
+    - python3 scripts/check-docs.py
