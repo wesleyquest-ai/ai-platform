@@ -199,7 +199,9 @@ test("mobile back navigation reveals restored user filters", async ({ page }) =>
   await page.getByRole("button", { name: /Filters · 1/ }).click()
   await page.getByRole("button", { name: "Clear filters" }).click()
   await expect(page).toHaveURL(/\/users$/)
+  await expect(page.getByRole("button", { name: "Filters", exact: true })).toBeVisible()
   await page.goBack()
+  await expect(page).toHaveURL(/\/users\?role=viewer$/)
   await expect(page.getByRole("combobox", { name: "Filter role" })).toContainText(/viewer/i)
 })
 
