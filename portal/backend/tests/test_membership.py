@@ -183,3 +183,25 @@ def test_membership_api_across_replicas(tmp_path):
         assert other.get(session).json()["user"]["projects"] == []
         assert admin.get(url).status_code == 404
         assert other.get(prefs).json() == {}
+
+
+@pytest.mark.anyio
+@pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="requires dedicated test PostgreSQL")
+async def test_migration_ledger_is_verified_before_commit(tmp_path, monkeypatch):
+    from psycopg import AsyncConnection
+    from psycopg.rows import dict_row
+
+    first = tmp_path / "001_example.sql"
+    first.write_text("CREATE TEMP TABLE example (id int)")
+    second = tmp_path / "002_bad.sql"
+    second.write_text("DELETE FROM portal_migrations")
+    async with await AsyncConnection.connect(os.environ["TEST_DATABASE_URL"], row_factory=dict_row) as conn:
+        await conn.execute("CREATE TEMP TABLE portal_migrations (version text PRIMARY KEY)")
+        monkeypatch.setattr(db, "migrations", lambda: [first])
+        await db.apply_migrations(conn)
+        await db.apply_migrations(conn)
+        monkeypatch.setattr(db, "migrations", lambda: [first, second])
+        with pytest.raises(RuntimeError, match="001_example.sql"):
+            async with conn.transaction():
+                await db.apply_migrations(conn)
+        assert await db.applied_versions(conn) == {first.name}

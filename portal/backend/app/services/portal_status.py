@@ -9,7 +9,7 @@ import httpx
 import yaml
 
 from ..cluster_config import PORTAL_MANIFEST
-from ..db import migrations
+from ..db import applied_versions, migrations
 from ..integrations import gitops
 from ..integrations.prometheus import query_vector
 
@@ -57,8 +57,7 @@ class PortalStatus:
         if not db:
             return None
         async with db.pool.connection() as conn:
-            rows = await conn.execute("SELECT version FROM portal_migrations")
-            applied = {r["version"] for r in await rows.fetchall()}
+            applied = await applied_versions(conn)
         required = [path.name for path in migrations()]
         return {"latest": required[-1].split("_")[0], "missing": len(set(required) - applied)}
 

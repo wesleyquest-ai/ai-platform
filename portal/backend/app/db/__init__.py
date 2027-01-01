@@ -42,6 +42,27 @@ def migrations():
     return sorted(Path(__file__).parent.glob("[0-9]*.sql"))
 
 
+async def applied_versions(conn: AsyncConnection) -> set[str]:
+    rows = await conn.execute("SELECT version FROM portal_migrations")
+    return {row["version"] for row in await rows.fetchall()}
+
+
+async def apply_migrations(conn: AsyncConnection):
+    # Serialize startup across replicas in the caller's transaction.
+    await conn.execute("SELECT pg_advisory_xact_lock(61059001)")
+    await conn.execute("CREATE TABLE IF NOT EXISTS portal_migrations (version text PRIMARY KEY)")
+    paths = migrations()
+    applied = await applied_versions(conn)
+    pending = [path for path in paths if path.name not in applied]
+    for path in pending:
+        await conn.execute(path.read_text())
+        await conn.execute("INSERT INTO portal_migrations VALUES (%s)", (path.name,))
+    if pending:
+        missing = {path.name for path in paths} - await applied_versions(conn)
+        if missing:
+            raise RuntimeError(f"Missing portal migrations: {sorted(missing)}")
+
+
 class Memberships:
     def __init__(self, url: str, issuer: str):
         self.issuer = issuer
@@ -57,16 +78,7 @@ class Memberships:
     async def open(self):
         await self.pool.open(wait=True, timeout=15)
         async with self.pool.connection() as conn:
-            # Both backend replicas can start concurrently.
-            await conn.execute("SELECT pg_advisory_xact_lock(61059001)")
-            await conn.execute("CREATE TABLE IF NOT EXISTS portal_migrations (version text PRIMARY KEY)")
-            for path in migrations():
-                row = await conn.execute(
-                    "INSERT INTO portal_migrations VALUES (%s) ON CONFLICT DO NOTHING RETURNING version",
-                    (path.name,),
-                )
-                if await row.fetchone():
-                    await conn.execute(path.read_text())
+            await apply_migrations(conn)
 
     async def login(self, subject: str, username: str):
         async with self.pool.connection() as conn:
