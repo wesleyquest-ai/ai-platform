@@ -101,6 +101,7 @@ test("DEV and PROD for the same DAG share a row but keep history, graph and priv
   await expect(panel.getByText("prodrun")).toHaveCount(0)
   await page.getByRole("button", { name: "Back to Pipelines" }).click()
   await page.setViewportSize({ width: 360, height: 740 })
+  await page.getByRole("button", { name: "Filters", exact: true }).click()
   await page.getByRole("combobox", { name: "Environment" }).click()
   await page.getByRole("option", { name: "Production" }).click()
   await expect(page.getByRole("button", { name: "train dev details" })).toHaveCount(0)

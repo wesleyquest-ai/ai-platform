@@ -15,7 +15,6 @@ import { Favorite, usePreferences, useVisit, roleFor } from "./preferences"
 import { RecentOperations } from "../activity/recent-operations"
 import { SquareTerminal } from "lucide-react"
 import { ProjectSettings } from "./project-manager"
-import { ProjectRegistry } from "../registries/registries"
 import { Members } from "./members"
 import { sessionQuery } from "../auth/api"
 import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router"
@@ -102,9 +101,6 @@ export function LiveProjectDetail({ data, updated }: { data: KubernetesProjectDe
         </TabsContent>
         {manager && (
           <TabsContent value="settings" className="grid min-w-0 gap-3">
-            {admin && params.get("section") !== "connections" && (
-              <ProjectRegistry key={data.id} project={data.id} />
-            )}
             {(!params.has("section") || params.get("section") === "edit") && (
               <Card className="min-w-0 gap-4 p-5 shadow-none">
                 <CardTitle>Project information</CardTitle>

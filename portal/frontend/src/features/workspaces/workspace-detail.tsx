@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/datetime"
 import type { ReactNode } from "react"
 import { RelativeTime } from "@/components/common/refresh"
 import { CopyButton } from "@/components/operations/copy-button"
@@ -66,7 +67,7 @@ function WorkspaceDetail({ project, workspace: w }: Entry) {
           </div>
           {started && (
             <p>
-              Pod started · {new Date(started).toLocaleString()} · <RelativeTime time={Date.parse(started)} />
+              Pod started · {formatDateTime(started)} · <RelativeTime time={Date.parse(started)} />
             </p>
           )}
         </div>

@@ -1,3 +1,4 @@
+import { readPreference, savePreference } from "@/lib/storage"
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { ArrowLeft, GripVertical, Maximize2, Minimize2, X } from "lucide-react"
@@ -15,10 +16,8 @@ type Props = {
 }
 
 function readWidth(key:string, fallback:number) {
-  try {
-    const value = Number(localStorage.getItem(key))
-    if (value >= 20 && value <= 70) return value
-  } catch { /* Storage may be unavailable. */ }
+  const value = Number(readPreference(key))
+  if (value >= 20 && value <= 70) return value
   return fallback
 }
 
@@ -43,16 +42,26 @@ export function SplitView({name,selected,close,children,detail,initial=40}: Prop
   function resize(value:number, save=true) {
     const next = clamp(value)
     setWidth(next)
-    if (user && save) try { localStorage.setItem(key,String(next)) } catch { /* Optional preference */ }
+    if (user && save) savePreference(key,String(next))
   }
 
   useLayoutEffect(()=>{
     const element = root.current!
-    const measure = ()=>setSize(element.clientWidth)
+    const measure = () => {
+      setSize(element.clientWidth)
+      const top = element.getBoundingClientRect().top + window.scrollY
+      element.style.setProperty("--panel-top", top + "px")
+    }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(element)
-    return ()=>observer.disconnect()
+    // The toolbar can wrap after filters or web fonts load.
+    if (element.parentElement) observer.observe(element.parentElement)
+    window.addEventListener("resize", measure)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener("resize", measure)
+    }
   },[])
   useLayoutEffect(()=>{
     if (!open) return
@@ -80,7 +89,7 @@ export function SplitView({name,selected,close,children,detail,initial=40}: Prop
     setExpanded(false)
     close()
   }
-  return <div ref={root} className={cn("min-w-0 scroll-mt-16", "grid h-[clamp(27rem,calc(100dvh-18rem),65rem)] min-h-0 grid-rows-[minmax(0,1fr)]",
+  return <div ref={root} className={cn("min-w-0 scroll-mt-16", "grid h-[clamp(20rem,calc(100dvh-var(--panel-top,18rem)-1.5rem),65rem)] min-h-0 grid-rows-[minmax(0,1fr)]",
     open && single && "h-[calc(100dvh-5rem)]")}
     style={open && !single ? {gridTemplateColumns:ratio+"% 16px minmax(0,1fr)"} : undefined}>
     <div id={id} ref={list} hidden={open && single}

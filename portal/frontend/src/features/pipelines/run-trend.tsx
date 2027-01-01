@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/datetime"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { elapsed, type Run } from "./pipeline-state"
 
@@ -18,7 +19,7 @@ export function RunTrend({ runs }: { runs: Run[] }) {
       <div className="flex h-8 items-end gap-1" aria-label="Oldest to newest">
         {completed.map((r) => {
           const label = [
-            new Date(r.time).toLocaleString(),
+            formatDateTime(r.time),
             r.state,
             elapsed(r.duration) || "Duration unavailable",
           ].join(" · ")

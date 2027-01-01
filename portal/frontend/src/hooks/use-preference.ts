@@ -1,3 +1,4 @@
+import { readPreference, savePreference } from "@/lib/storage"
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { sessionQuery } from "@/features/auth/api"
@@ -6,24 +7,11 @@ export function usePreference(name: string, initial = "") {
   const id = useQuery(sessionQuery).data?.user?.id
   const key = "portal-" + name + ":" + id
   const [settings, setSettings] = useState<Record<string, string>>({})
-  function read() {
-    try {
-      const value = localStorage.getItem(key)
-      return value ?? initial
-    } catch {
-      return initial
-    }
-  }
   function set(value: string) {
     setSettings((prev) => ({ ...prev, [key]: value }))
-    if (id)
-      try {
-        localStorage.setItem(key, value)
-      } catch {
-        /* Optional preference */
-      }
+    if (id) savePreference(key, value)
   }
-  return [settings[key] ?? read(), set] as const
+  return [settings[key] ?? readPreference(key) ?? initial, set] as const
 }
 
 export function useVisibility(name: string, initial = true) {

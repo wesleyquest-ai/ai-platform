@@ -1,15 +1,14 @@
 import { test, expect } from "@playwright/test"
-import { mockPortal, session } from "./portal-fixture"
+import { alpha, mockPortal, session } from "./portal-fixture"
 
-test("directory separates roles, reviews group edits and opens an exact actor audit", async ({ page }) => {
+test("users shows project roles and opens an exact actor audit", async ({ page }) => {
   const { responses: r } = await mockPortal(page)
   r["/auth/session"] = { ...session, user: { ...session.user, admin: true } }
-  r["/admin/directory"] = {
+  r["/admin/users"] = {
     users: [
       { id: "id-1", username: "Alex", last_login_at: "2026-03-01T12:00:00Z", roles: { alpha: "developer" } },
     ],
     more: false,
-    groups: [{ name: "research", project: "alpha", subjects: ["id-1"], role: "viewer", revision: "version" }],
   }
   r["/admin/audit"] = {
     items: [
@@ -26,36 +25,13 @@ test("directory separates roles, reviews group edits and opens an exact actor au
       },
     ],
   }
-  r["/admin/groups/research/access"] = {
-    revision: "version",
-    members: [{ subject: "id-1", username: "Alex", remaining: "viewer" }],
-  }
-  r["/admin/directory/access"] = {
-    username: "Alex",
-    projects: [
-      {
-        project: "alpha",
-        role: "developer",
-        direct: "developer",
-        groups: [{ name: "research", role: "viewer" }],
-      },
-    ],
-  }
-  await page.goto("/directory")
-  await expect(page.locator('main time[datetime="2026-03-01T12:00:00Z"]')).toBeVisible()
+  await page.goto("/users")
+  await expect(page.locator('main time[datetime="2026-03-01T12:00:00.000Z"]')).toBeVisible()
   await page.getByRole("button", { name: "Alex", exact: true }).click()
-  await expect(page.getByText("Group · research · viewer")).toBeVisible()
+  await expect(page.getByRole("region", { name: "Project roles" })).toContainText("developer")
   await page.reload()
-  await expect(page.getByText("Group · research · viewer")).toBeVisible()
-  await page.getByRole("tab", { name: "Groups", exact: true }).click()
-  await page.getByRole("button", { name: "Edit research" }).click()
-  await expect(page.getByText(/1 retain access/)).toBeVisible()
-  await page.getByRole("checkbox", { name: "Alex" }).uncheck()
-  await page.getByRole("button", { name: "Save group" }).click()
-  await expect(page.getByText(/0 added, 1 removed/)).toBeVisible()
-  await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click()
-  await page.getByRole("button", { name: "Cancel" }).click()
-  await page.getByRole("tab", { name: "Users", exact: true }).click()
+  await expect(page.locator('a[href="/projects/alpha/members?q=Alex"]')).toBeVisible()
+  await page.getByRole("button", { name: "Actions for Alex" }).click()
   await page.locator('a[href="/audit?actor=id-1"]').click()
   await expect(page.getByText("Actor · Alex")).toBeVisible()
   await page.getByRole("combobox", { name: "Time range" }).click()
@@ -137,7 +113,8 @@ test("audit pagination shows the event range and resets when the page size chang
   await expect(nav.getByRole("button", { name: "Next" })).toBeDisabled()
   await nav.getByRole("combobox").click()
   await page.getByRole("option", { name: "50 per page" }).click()
-  await expect(nav).toContainText("Page 1")
+  await expect(nav).toContainText("1–1 events")
+  await expect(nav.getByRole("button", { name: "Next" })).toHaveCount(0)
   await expect(page).toHaveURL(/audit\?days=7&size=50$/)
 })
 
@@ -158,3 +135,58 @@ test("audit hides optional filters and includes the last local calendar day", as
   await page.getByRole("button", { name: "Filters", exact: true }).click()
   await expect(page.getByRole("combobox", { name: "Event type" })).toBeVisible()
 })
+
+test("permission history follows the subject and users can open a filtered membership", async ({ page }) => {
+  const { responses: r, calls } = await mockPortal(page)
+  r["/auth/session"] = { ...session, user: { ...session.user, admin: true } }
+  r["/admin/users"] = {
+    users: [{ id: "alex-id", username: "Alex", roles: { alpha: "viewer" } }],
+    more: false,
+  }
+  r["/admin/audit"] = { items: [], users: { "alex-id": "Alex" } }
+  r["/projects/alpha"] = alpha
+  r["/admin/projects/alpha/members"] = [{ id: "alex-id", username: "Alex", role: "viewer" }]
+  await page.goto("/users?project=alpha")
+  await expect(page.getByRole("cell", { name: "Viewer" })).toBeVisible()
+  await page.getByRole("button", { name: "Actions for Alex" }).click()
+  const history = page.waitForRequest(
+    (req) =>
+      req.url().includes("/admin/audit?") && new URL(req.url()).searchParams.get("subject") === "alex-id",
+  )
+  await page.getByRole("menuitem", { name: "Permission history" }).click()
+  await history
+  await expect(page.getByText("Permission history · Alex")).toBeVisible()
+  await page.goBack()
+  await page.getByRole("button", { name: "Alex", exact: true }).click()
+  await page.getByRole("region", { name: "Project roles" }).getByRole("link").click()
+  await expect(page.getByRole("searchbox", { name: "Search members" })).toHaveValue("Alex")
+  expect(calls["/admin/users/access"] ?? 0).toBe(0)
+  await page.getByRole("button", { name: "Actions for Alex" }).click()
+  await page.getByRole("menuitem", { name: "Remove member" }).click()
+  await expect(page.getByRole("alertdialog")).toContainText("Remove Alex")
+})
+
+for (const admin of [true, false]) {
+  test(
+    (admin ? "admin searches accounts" : "owner adds by exact name") + " in the member dialog",
+    async ({ page }) => {
+      const { responses: r, calls } = await mockPortal(page)
+      r["/auth/session"] = { ...session, user: { ...session.user, admin, roles: { alpha: "owner" } } }
+      r["/projects/alpha"] = alpha
+      r["/admin/users"] = { users: [{ id: "b", username: "Bob", roles: {} }], more: false }
+      r["/admin/projects/alpha/members"] = []
+      await page.goto("/projects/alpha/members")
+      await page.getByRole("button", { name: "Add member" }).click()
+      const dialog = page.getByRole("dialog")
+      await dialog.getByRole("textbox").fill(admin ? "Bo" : "Bob")
+      if (admin) await dialog.getByRole("button", { name: "Bob" }).click()
+      const request = page.waitForRequest(
+        (req) => req.method() === "POST" && req.url().endsWith("/alpha/members"),
+      )
+      await dialog.getByRole("button", { name: "Add member" }).click()
+      expect((await request).postDataJSON()).toEqual({ action: "add", username: "Bob", role: "viewer" })
+      await expect(page.getByText("Added Bob as viewer.")).toBeVisible()
+      if (!admin) expect(calls["/admin/users"] ?? 0).toBe(0)
+    },
+  )
+}

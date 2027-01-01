@@ -1,3 +1,4 @@
+import { useSearchTerm } from "@/hooks/use-search-term"
 import { useEnvironmentFilters } from "../projects/environment"
 import { usePins } from "@/hooks/use-preference"
 import { Pagination } from "@/components/common/pagination"
@@ -48,6 +49,7 @@ export function Deployments({
 
   const environment = environmentFilter(params)
   const search = params.get("q") ?? ""
+  const {term, searching} = useSearchTerm(search)
   const filter = ["attention", "Progressing", "Healthy"].find((v) => params.get("status") === v) ?? ""
   const sort = ["recent", "name"].find((s) => s === params.get("sort")) ?? ""
   const selected = project ?? params.get("project")
@@ -56,7 +58,7 @@ export function Deployments({
   if (!project || params.get("create") !== "service") {
     request.set("page", String(pageNumber(params.get("page"))))
     if (environment) request.set("env", environment)
-    if (search) request.set("q", search)
+    if (term) request.set("q", term)
     if (filter) request.set("status", filter)
     if (sort) request.set("sort", sort)
     if (!project && selected) request.set("scope", selected)
@@ -80,6 +82,7 @@ export function Deployments({
       project ?? null,
       request.toString(),
     ]),
+    enabled: !searching,
     refetchInterval: (q) =>
       refreshInterval({ state: { data: Array.isArray(q.state.data) ? q.state.data : q.state.data?.items } }),
     placeholderData: (previous, old) => (old?.queryKey[2] === (project ?? null) ? previous : undefined),
@@ -216,9 +219,9 @@ export function Deployments({
             clear={clear}
           />
           <div
-            inert={query.isPlaceholderData}
-            aria-busy={query.isPlaceholderData}
-            className="min-w-0 space-y-3"
+            inert={searching || query.isPlaceholderData}
+            aria-busy={searching || query.isPlaceholderData}
+            className="min-w-0 space-y-3 aria-busy:opacity-50"
           >
             {!visible.length ? (
               <EmptyState
@@ -238,7 +241,7 @@ export function Deployments({
               />
             )}
           </div>
-          {page && page.total > 8 && (
+          {!searching && !query.isPlaceholderData && page && page.total > 8 && (
             <div className="flex flex-wrap items-center justify-end gap-2 text-sm">
               <span>{page.total} services total</span>
               <Pagination

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test"
-import { mockPortal, alpha, session } from "./portal-fixture"
+import { mockPortal, alpha } from "./portal-fixture"
 
 const base = "/projects/alpha/workspaces"
 const source = {
@@ -95,26 +95,6 @@ test("storage links stopped owner home and lists shared consumers", async ({ pag
   await expect(page.getByText("api-1", { exact: true })).toBeVisible()
   await page.getByRole("link", { name: "training · Stopped" }).click()
   await expect(page.getByRole("region", { name: "Workspace details" })).toBeVisible()
-})
-
-test("group selections survive server paging", async ({ page }) => {
-  const { responses } = await mockPortal(page)
-  responses["/auth/session"] = { ...session, user: { ...session.user, admin: true } }
-  await page.route("**/admin/directory?*", async (route) => {
-    const first = new URL(route.request().url()).searchParams.get("page") === "1"
-    const id = first ? "first" : "second"
-    await route.fulfill({ json: { groups: [{name:"team",project:"alpha",subjects:[],role:"viewer",revision:"v1"}], more: first, users: [{ id, username: id, roles: {} }] } })
-  })
-  await page.goto("/directory")
-  await page.getByRole("tab", {name:"Groups"}).click()
-  await page.getByRole("button", { name: "Edit team" }).click()
-  const members = page.getByRole("group", { name: /Members/ })
-  await members.getByLabel("first").check()
-  await members.getByRole("button", { name: "Next" }).click()
-  await members.getByLabel("second").check()
-  await members.getByRole("button", { name: "Previous" }).click()
-  await expect(members.getByLabel("first")).toBeChecked()
-  await expect(members).toContainText("Members · 2")
 })
 
 test("running pod reports its start time and rejects edit links", async ({ page }) => {

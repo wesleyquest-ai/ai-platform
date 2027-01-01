@@ -38,6 +38,7 @@ function EnvironmentCell({ row, select }: { row: Release; select: Select }) {
         className="focus-ring flex min-h-9 min-w-0 flex-1 flex-col items-start gap-1 rounded text-left hover:underline"
       >
         <ReleaseStatus row={row} />
+        <span className="max-w-full truncate font-mono text-xs text-muted-foreground" title={row.images.join("\n")}>{version}{row.images.length>1 && " +"+(row.images.length-1)}</span>
         {row.history[0]?.deployed && <RelativeTime time={Date.parse(row.history[0].deployed)} />}
       </button>
       {row.external_url && (
@@ -120,7 +121,7 @@ export function ServiceTable({
             <TableRow
               key={key}
               className={
-                "@max-3xl/main:grid @max-3xl/main:grid-cols-[minmax(0,1fr)_auto] @max-3xl/main:p-3 [&_td]:p-0 @3xl/main:[&_td]:p-4 " +
+                "@max-3xl/main:grid @max-3xl/main:grid-cols-[minmax(0,1fr)_auto] @max-3xl/main:p-3 [&_td]:p-0 @3xl/main:[&_td]:px-4 @3xl/main:[&_td]:py-3 " +
                 (attention(row) ? "bg-destructive-subtle/50 shadow-[inset_3px_0_var(--destructive)]" : "")
               }
             >

@@ -1,3 +1,4 @@
+import { useSearchTerm } from "@/hooks/use-search-term"
 import { ProjectTable } from "./project-table"
 import { SummaryCards } from "@/components/common/summary-cards"
 import { operationLabels } from "@/components/operations/labels"
@@ -55,23 +56,26 @@ export function Projects() {
   const server =
     (!params.get("scope") || params.get("scope") === "all") &&
     ["", "name", "namespace", "status"].includes(sort)
+  const {term,searching} = useSearchTerm(params.get("q") ?? "")
   const filters = new URLSearchParams({
     page: String(pageNumber(params.get("page"))),
     size: ["10", "25", "50"].includes(size) ? size : "10",
     sort,
     desc: String(params.get("desc") === "1"),
-    q: params.get("q") ?? "",
+    q: term,
     status: params.get("status") ?? "",
   })
   const url = server ? "/projects?" + filters : "/projects"
   const query = useDashboardQuery({
     ...apiQuery<ProjectDirectory>(url, ["/projects", "directory", session.data?.user?.id, url]),
+    enabled: !server || !searching,
     placeholderData: keepPreviousData,
   })
 
   const projects = query.data
   const counts = projects && !projects.demo ? projects.counts : undefined
   const total = counts ? Object.values(counts).reduce((n, v) => n + v, 0) : projects?.items.length
+  const statuses = ["", "Healthy", "No workloads", "attention"]
   const operator = projects?.demo === false && session.data?.user?.admin
   return (
     <>
@@ -93,6 +97,13 @@ export function Projects() {
 
       {projects && !projects.demo && (
         <SummaryCards
+          selected={statuses.indexOf(params.get("status") ?? "")}
+          links={statuses.map(status=>{
+            const next = new URLSearchParams(params)
+            for (const key of ["page","scope","q","status"]) next.delete(key)
+            if (status) next.set("status",status)
+            return "/projects" + (next.size ? "?" + next : "")
+          })}
           items={[
             ["Total projects", total],
             [
@@ -124,6 +135,7 @@ export function Projects() {
       )}
       {projects && !!total && (
         <ProjectTable
+          busy={(server && searching) || query.isPlaceholderData}
           projects={projects}
           edit={operator ? ({ id, mode }) => navigate(`/projects/${id}/settings?section=${mode}`) : undefined}
         />

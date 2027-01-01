@@ -63,10 +63,10 @@ export function Choice(props: Props) {
   if (props.searchable) return <SearchChoice {...props} />
   return (
     <Select value={"v" + value} onValueChange={(key) => onChange(key.slice(1))} disabled={disabled}>
-      <SelectTrigger aria-label={label} className={"max-w-full bg-card " + (className ?? "")}>
+      <SelectTrigger aria-label={label} className={"min-w-0 max-w-full bg-card *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:truncate " + (className ?? "")}>
         <SelectValue placeholder={label} />
       </SelectTrigger>
-      <SelectContent position="popper" className="max-h-72">
+      <SelectContent position="popper" className="max-h-72 max-w-[calc(100vw-2rem)] [overflow-wrap:anywhere]">
         {options.map(([key, text]) => (
           <SelectItem key={key} value={"v" + key}>
             {text}
@@ -197,6 +197,17 @@ export function SearchField({
   maxLength?: number
 }) {
   const input = useRef<HTMLInputElement>(null)
+  // Router transitions can lag behind keystrokes in a controlled input.
+  const [draft, setDraft] = useState(value)
+  const [previous, setPrevious] = useState(value)
+  if (previous !== value) {
+    setPrevious(value)
+    setDraft(value)
+  }
+  function change(next: string) {
+    setDraft(next)
+    onChange(next)
+  }
   return (
     <div className="relative w-full min-w-0 sm:flex-[1_1_16rem]">
       <Search aria-hidden className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground" />
@@ -206,11 +217,11 @@ export function SearchField({
         className="bg-card px-9 [&::-webkit-search-cancel-button]:hidden"
         placeholder={placeholder ?? label}
         aria-label={label}
-        value={value}
+        value={draft}
         maxLength={maxLength}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => change(e.target.value)}
       />
-      {value && (
+      {draft && (
         <Button
           type="button"
           variant="ghost"
@@ -218,7 +229,7 @@ export function SearchField({
           aria-label={"Clear " + label.toLowerCase()}
           className="absolute right-1 top-1 size-7 text-muted-foreground"
           onClick={() => {
-            onChange("")
+            change("")
             input.current?.focus()
           }}
         >

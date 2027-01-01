@@ -240,9 +240,9 @@ test("infrastructure details follow the selected node and namespace", async ({ p
   await expect(page.getByRole("region", { name: "Namespace details" })).toContainText("alpha-dev")
 })
 
-test("members cannot open the admin directory", async ({ page }) => {
+test("members cannot open the admin users page", async ({ page }) => {
   await mockPortal(page)
-  await page.goto("/directory")
+  await page.goto("/users")
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible()
 })
 
@@ -251,9 +251,9 @@ test("mobile dark administration pages and the legacy allocation link handle mis
 }) => {
   const { responses } = await mockPortal(page)
   responses["/auth/session"] = { ...session, user: { ...session.user, admin: true } }
-  responses["/admin/directory"] = {
+  responses["/admin/users"] = {
     users: [{ id: "a", username: "researcher", roles: { alpha: "viewer" } }],
-    groups: [],
+    more: false,
   }
   responses["/admin/report"] = {
     items: [{ project: "alpha", total: 4, succeeded: 3, failed: 1, deployments: 3, workspaces: 1 }],
@@ -287,14 +287,14 @@ test("mobile dark administration pages and the legacy allocation link handle mis
   await page.setViewportSize({ width: 320, height: 740 })
   for (const [path, label] of [
     ["infrastructure/allocation", "Project quotas"],
-    ["directory", "researcher"],
+    ["users", "researcher"],
     ["audit", "group · create"],
   ]) {
     await page.goto("/" + path)
     await page.evaluate(() => document.documentElement.classList.add("dark"))
     await expect(page.getByText(label, { exact: true })).toBeVisible()
     if (path === "infrastructure/allocation") await expect(page).toHaveURL(/infrastructure$/)
-    if (path === "directory") {
+    if (path === "users") {
       await expect(page.getByRole("button", { name: "New group" })).toHaveCount(0)
       await expect(page.getByRole("tab", { name: "Groups" })).toHaveCount(0)
     }

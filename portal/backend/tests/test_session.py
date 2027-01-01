@@ -175,3 +175,8 @@ def test_real_authorization_request_keeps_return_path_on_server(monkeypatch):
     pending = run(login.logins.get, client.cookies[login.login_cookie])
     assert pending["return_to"] == "/projects"
     assert "_state_portal_" + query["state"][0] in pending
+
+
+def test_users_return_path():
+    assert auth.portal_return_path("/users?role=owner") == "/users?role=owner"
+    assert auth.portal_return_path("/directory") == "/"

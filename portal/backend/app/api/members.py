@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
@@ -23,9 +23,13 @@ def router(ctx: Context) -> APIRouter:
 
     @api.get("/admin/projects/{project_id}/members")
     async def members(
-        project_id: catalog.ProjectId, user: Viewer, first: Annotated[int, Query(ge=0, le=2147483596)] = 0
+        project_id: catalog.ProjectId,
+        user: Viewer,
+        first: Annotated[int, Query(ge=0, le=2147483596)] = 0,
+        q: str = Query("", max_length=255),
+        role: Literal["", "owner", "developer", "viewer"] = "",
     ) -> list[db.Member]:
-        return await require_manager(project_id, user).members(project_id, first)
+        return await require_manager(project_id, user).members(project_id, first, q.strip(), role)
 
     @api.post("/admin/projects/{project_id}/members")
     async def change_member(project_id: catalog.ProjectId, edit: db.Edit, request: Request, user: Viewer):

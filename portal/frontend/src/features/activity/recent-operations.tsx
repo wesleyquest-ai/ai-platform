@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/datetime"
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { Link } from "react-router"
@@ -32,7 +33,7 @@ export function RecentOperations({ project }: { project?: string }) {
               <strong>{operationLabels(o).title}</strong> · {operationLabels(o).target}
               {!project && o.kind!=="registry" && (o.workspace || o.service) && " · " + o.project}
               <div className="text-xs text-muted-foreground">
-                {o.username} · {new Date(o.started_at).toLocaleString()}
+                {o.username} · {formatDateTime(o.started_at)}
               </div>
             </div>
             <StatusBadge status={operationStatus(o)} />

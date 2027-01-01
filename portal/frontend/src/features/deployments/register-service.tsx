@@ -1,16 +1,9 @@
-import { cpuLabel, memoryLabel } from "@/lib/format-compute"
+import { useServiceBuild, BuildFields, BuildStatus } from "./service-build"
+import { RegistrationReview } from "./registration-review"
 import { useDraftGuard } from "@/components/common/unsaved-changes"
-import {
-  RuntimeFields,
-  runtimeRows,
-  payload,
-  invalid,
-  RuntimeReview,
-} from "@/components/common/runtime-fields"
-import { useQuery } from "@tanstack/react-query"
-import { buildConfig } from "./service-ci"
-import { apiQuery, postApi } from "@/lib/api"
-import { ServiceExposure, modeName } from "./service-exposure"
+import { RuntimeFields, runtimeRows, payload, invalid } from "@/components/common/runtime-fields"
+import { postApi } from "@/lib/api"
+import { ServiceExposure } from "./service-exposure"
 import { ServiceResourceFields } from "./service-resource-fields"
 import { bounds, toApi } from "@/lib/resource-units"
 import { Choice, environments } from "@/components/common/filters"
@@ -45,21 +38,8 @@ function Registration({ known, project, production, env, close }: Props & { clos
   const repository = catalog.exact ? catalog.scope : selection.repo
   const [readiness, setReadiness] = useState("/")
   const [rows, setRows] = useState(() => runtimeRows())
-  const [source, setSource] = useState("")
-  const [git, setGit] = useState(false)
-  const [branch, setBranch] = useState("main")
-  const [context, setContext] = useState(".")
-  const [file, setFile] = useState("Dockerfile")
-  const config = git && buildConfig(source, context, file, branch, repository)
-  const built = useQuery({
-    ...apiQuery<ImageChoice>(
-      "/projects/" + project + "/services/dev/development-image?repository=" + encodeURIComponent(repository),
-      ["service-build", project, repository, source, branch, context, file],
-    ),
-    enabled: false,
-    retry: false,
-    gcTime: 0,
-  })
+  const build = useServiceBuild(project, repository)
+  const { git, setGit, source, setSource, config, built } = build
   const [selected, setImage] = useState<ImageChoice>({ digest: "" })
   const image = git
     ? config && config.image === repository && built.isSuccess && !built.isFetching
@@ -143,40 +123,19 @@ function Registration({ known, project, production, env, close }: Props & { clos
           </div>
         ) : review ? (
           <div className="space-y-4">
-            <h3 className="font-semibold">{app}</h3>
-            <p>
-              {repository}
-              {image.tag ? " · " + image.tag : ""}
-            </p>
-            <code className="block">{image.digest}</code>
-            {source && <p>{source}</p>}
-            <p>
-              ClusterIP · TCP {settings.port} · {settings.replicas} pod(s)
-            </p>
-            <p>
-              {cpuLabel(Number(settings.cpu) / 1000)} · {memoryLabel(Number(settings.memory) * 2 ** 20)} per
-              pod
-            </p>
-            {prod && <p>HTTP readiness · {readiness} · Allow one temporary pod for updates.</p>}
-            <RuntimeReview rows={rows} />
-            <p>Service access · {modeName(exposure)}</p>
-            {prod || exposure === "public" ? (
-              <label className="flex items-start gap-2 rounded-md border border-warning p-3">
-                <input
-                  type="checkbox"
-                  checked={confirmed}
-                  onChange={(e) => setConfirmed(e.target.checked)}
-                  className="mt-1"
-                />
-                {exposure === "public" ? "Allow unauthenticated external access" : "Register in production"} ·{" "}
-                {app}.{" "}
-                {prod
-                  ? "The first deployment requires a separate action."
-                  : "Development deploys automatically."}
-              </label>
-            ) : (
-              <p>Development deploys automatically. Use Promote to add production later.</p>
-            )}
+            <RegistrationReview
+              app={app}
+              repository={repository}
+              image={image}
+              source={source}
+              settings={settings}
+              prod={prod}
+              readiness={readiness}
+              rows={rows}
+              exposure={exposure}
+              confirmed={confirmed}
+              setConfirmed={setConfirmed}
+            />
             {save.error && (
               <p className="text-destructive" role="alert">
                 {save.error.message}
@@ -262,43 +221,7 @@ function Registration({ known, project, production, env, close }: Props & { clos
                     </Button>
                   ))}
                 </div>
-                {git && (
-                  <div className="grid gap-3 rounded-lg border p-3">
-                    <label>
-                      GitHub or GitLab repository
-                      <Input
-                        required
-                        type="url"
-                        value={source}
-                        placeholder="https://github.com/team/app"
-                        onChange={(e) => setSource(e.target.value.trim())}
-                      />
-                    </label>
-                    <div className="grid gap-2 sm:grid-cols-3">
-                      <label>
-                        Branch
-                        <Input required value={branch} onChange={(e) => setBranch(e.target.value)} />
-                      </label>
-                      <label>
-                        Build context
-                        <Input required value={context} onChange={(e) => setContext(e.target.value)} />
-                      </label>
-                      <label>
-                        Dockerfile in context
-                        <Input required value={file} onChange={(e) => setFile(e.target.value)} />
-                      </label>
-                    </div>
-                    <p>
-                      Use a protected branch. CI builds and runs tests/check.sh when present. The first
-                      deployment requires a published dev tag.
-                    </p>
-                    {config && (
-                      <p>
-                        Image repository · <code>{config.image}</code>
-                      </p>
-                    )}
-                  </div>
-                )}
+                {git && <BuildFields build={build} />}
               </>
             )}
             <RepositoryPicker
@@ -311,42 +234,7 @@ function Registration({ known, project, production, env, close }: Props & { clos
                 setImage({ digest: "" })
               }}
             />
-            {git &&
-              (!config || config.image !== repository ? (
-                <p role="status">
-                  Check the source, relative paths and project registry. Use GHCR for GitHub or the GitLab
-                  project registry.
-                </p>
-              ) : (
-                <div className="grid gap-2 rounded-lg border p-3">
-                  <p>
-                    Commit{" "}
-                    <a
-                      className="underline"
-                      download={config.filename}
-                      href={"data:text/plain;charset=utf-8," + encodeURIComponent(config.yaml)}
-                    >
-                      {config.location}
-                    </a>{" "}
-                    to {branch}.
-                    {config.logs.endsWith("/pipelines") &&
-                      " Include it from .gitlab-ci.yml on a trusted Docker runner."}
-                  </p>
-                  <a className="underline" target="_blank" rel="noreferrer" href={config.logs}>
-                    View build logs
-                  </a>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={built.isFetching}
-                    onClick={() => void built.refetch()}
-                  >
-                    Check published dev image
-                  </Button>
-                  {built.error && <p role="alert">{built.error.message}</p>}
-                  {image.digest && <code className="break-all">{image.digest}</code>}
-                </div>
-              ))}
+            {git && <BuildStatus build={build} digest={image.digest} />}
             {!git && repository && (
               <ImagePicker
                 key={target + ":" + repository + ":" + selection.browse}

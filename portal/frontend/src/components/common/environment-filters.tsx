@@ -1,3 +1,4 @@
+import { FilterOptions } from "./filter-options"
 import {PageToolbar} from "@/components/common/page-toolbar"
 import { Choice, ClearFilters, ScopeFilters, SearchField } from "./filters"
 
@@ -34,6 +35,7 @@ export function EnvironmentFilters({
         maxLength={200}
         onChange={(v) => change("q", v)}
       />
+      <FilterOptions count={[environment,projects && project,sort].filter(Boolean).length}>
       <ScopeFilters environment={environment} project={project} projects={projects} change={change} />
       <Choice
         label={"Sort " + kind}
@@ -53,6 +55,7 @@ export function EnvironmentFilters({
               ]
         }
       />
+      </FilterOptions>
       {(q || environment || sort || status || (projects && project)) && <ClearFilters clear={clear} />}
     </PageToolbar>
   )

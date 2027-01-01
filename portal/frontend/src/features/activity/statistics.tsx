@@ -1,3 +1,4 @@
+import { useEffect } from "react"
 import { useUrlFilter } from "@/hooks/use-url-filter"
 import { Link } from "react-router"
 import { Choice } from "@/components/common/filters"
@@ -18,7 +19,7 @@ type RecordRow = {
   deployments: number
   workspaces: number
 }
-export function Statistics() {
+export function Statistics({ onUpdated }: { onUpdated: (time: number) => void }) {
   const [period, setDays] = useUrlFilter("period", "30")
   const days = ["7", "30", "90"].includes(period) ? period : "30"
   const query = useDashboardQuery({
@@ -27,7 +28,8 @@ export function Statistics() {
     ),
     refetchInterval: storageRefreshMs,
   })
-  const items = query.data?.items ?? []
+  useEffect(() => onUpdated(query.dataUpdatedAt), [onUpdated, query.dataUpdatedAt])
+  const items = [...(query.data?.items ?? [])].sort((a, b) => b.failed - a.failed || b.total - a.total)
   const sum = (key: "total" | "failed" | "succeeded" | "unconfirmed") =>
     items.reduce((n, item) => n + (item[key] ?? 0), 0)
   const trend = query.data?.trend ?? []
@@ -88,7 +90,7 @@ export function Statistics() {
         )}
         <QueryFeedback query={query} />
         {query.data?.items.length === 0 && <EmptyState message="No operations in this period." />}
-        {query.data?.items.map((i) => (
+        {items.map((i) => (
           <div
             key={i.project}
             className="grid gap-2 border-t pt-3 tabular-nums @4xl/main:grid-cols-[1.5fr_1.6fr_1.25fr_0.65fr_auto] @4xl/main:items-center"
@@ -104,7 +106,24 @@ export function Statistics() {
               {i.unconfirmed ? " · " + i.unconfirmed + " unconfirmed" : ""}
             </span>
             <span className={i.failed ? "font-medium text-destructive" : "text-muted-foreground"}>
-              {i.failed} failed
+              {i.failed ? (
+                <Link
+                  className="underline"
+                  aria-label={"Failed operations for " + (i.project || "Platform")}
+                  to={
+                    "/activity?" +
+                    new URLSearchParams({
+                      ...(i.project ? { project: i.project } : { resource: "registry" }),
+                      hours: String(Number(days) * 24),
+                      status: "Failed",
+                    })
+                  }
+                >
+                  {i.failed} failed
+                </Link>
+              ) : (
+                "0 failed"
+              )}
             </span>
             <Link
               className="underline"

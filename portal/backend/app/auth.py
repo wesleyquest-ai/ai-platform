@@ -190,7 +190,7 @@ def portal_return_path(value: str) -> str:
     path = value.split("#", 1)[0].split("?", 1)[0]
     if not re.fullmatch(
         r"/(?:(?:projects|applications|deployments|pipelines|activity|workspaces|registries|"
-        r"infrastructure|integrations|reports|directory|audit)(?:/[A-Za-z0-9_-]+)*/?)?",
+        r"infrastructure|integrations|reports|users|audit)(?:/[A-Za-z0-9_-]+)*/?)?",
         path,
     ):
         return "/"

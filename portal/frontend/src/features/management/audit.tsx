@@ -1,3 +1,5 @@
+import { useSearchTerm } from "@/hooks/use-search-term"
+import { useListFilters } from "@/hooks/use-list-filters"
 import { AuditEvents } from "./audit-events"
 import { useState } from "react"
 import { Input } from "@/components/ui/input"
@@ -5,31 +7,31 @@ import { PageToolbar } from "@/components/common/page-toolbar"
 import { useMutation } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { type AuditEvent } from "./audit-changes"
-import { EmptyState, QueryFeedback } from "@/components/common/feedback"
+import { EmptyState, QueryFeedback, LoadingState } from "@/components/common/feedback"
 import { Choice, SearchField, ClearFilters, environments } from "@/components/common/filters"
 import { Pagination } from "@/components/common/pagination"
 import { apiQuery, downloadCsv } from "@/lib/api"
 import { dashboardRefreshMs, useDashboardQuery } from "@/lib/dashboard-query"
-import { Heading, panel, useAdminFilters, useSearchTerm } from "./common"
+import { Heading, panel } from "./common"
 
 const categories = ["group", "membership", "project", "workspace", "pipeline", "deployment", "registry"]
 export function Audit() {
-  const { params, q, update, page, reset } = useAdminFilters()
+  const { params, q, term, searching, update, page, reset } = useListFilters()
   const size = ["10", "25", "50"].includes(params.get("size") ?? "") ? Number(params.get("size")) : 25
   const offset = (page - 1) * size
   const days = params.get("days") ?? ""
   const actor = params.get("actor") ?? ""
-  const category = params.get("category") ?? ""
+  const subject = params.get("subject") ?? ""
+  const category = subject ? "membership" : (params.get("category") ?? "")
   const project = params.get("project") ?? ""
-  const env = params.get("env") ?? ""
+  const env = subject ? "" : (params.get("env") ?? "")
   const eventId = params.get("event") ?? ""
   const expanded = params.get("expanded") ?? eventId
-  const filterCount = [category, project, env].filter(Boolean).length
-  const [advanced, setAdvanced] = useState(!!(project || category || env))
+  const filterCount = [!subject && category, project, env].filter(Boolean).length
+  const [advanced, setAdvanced] = useState(filterCount > 0)
   const from = params.get("from") ?? ""
   const until = params.get("until") ?? ""
-  const term = useSearchTerm(q)
-  const projectTerm = useSearchTerm(project)
+  const { term: projectTerm, searching: searchingProject } = useSearchTerm(project)
   const filters = new URLSearchParams({
     q: term,
     page: String(page),
@@ -37,6 +39,7 @@ export function Audit() {
     days,
     category,
     actor,
+    subject,
     project: projectTerm,
     env,
     event: eventId,
@@ -61,11 +64,16 @@ export function Audit() {
     mutationFn: () => downloadCsv("/admin/audit?" + filters + "&export=true"),
     retry: false,
   })
-  const pending = term !== q.trim() || projectTerm !== project.trim()
+  const invalidRange = days === "custom" && !!from && !!until && from > until
+  const pending = searching || searchingProject || invalidRange
   const query = useDashboardQuery({
-    ...apiQuery<{ items: AuditEvent[]; more: boolean; users?: Record<string, string> }>(
-      "/admin/audit?" + filters,
-    ),
+    ...apiQuery<{
+      items: AuditEvent[]
+      more: boolean
+      has_group_history?: boolean
+      users?: Record<string, string>
+    }>("/admin/audit?" + filters),
+    enabled: !pending,
     refetchInterval: page === 1 ? dashboardRefreshMs : false,
   })
   function navigate(target: number) {
@@ -87,7 +95,7 @@ export function Audit() {
   const controls = <Pagination page={page} more={!!query.data?.more && page < 100000} go={navigate} />
   return (
     <>
-      <Heading title="Audit logs" />
+      <Heading title="Audit logs" updated={query.dataUpdatedAt} />
       <PageToolbar>
         <SearchField
           label="Search audit logs"
@@ -123,7 +131,12 @@ export function Audit() {
         {eventId && <span className="text-xs text-muted-foreground">Single event</span>}
         {actor && (
           <span className="max-w-full break-all rounded-lg bg-muted px-3 py-2 text-sm">
-            Actor · {query.data?.items[0]?.username ?? actor}
+            Actor · {query.data?.users?.[actor] ?? query.data?.items[0]?.username ?? actor}
+          </span>
+        )}
+        {subject && (
+          <span className="max-w-full break-all rounded-lg bg-muted px-3 py-2 text-sm">
+            Permission history · {query.data?.users?.[subject] ?? subject}
           </span>
         )}
         {(q || days || category || actor || project || env || eventId) && (
@@ -136,6 +149,7 @@ export function Audit() {
             From
             <Input
               type="date"
+              aria-invalid={invalidRange}
               value={from}
               max={until || undefined}
               onChange={(e) => update("from", e.target.value)}
@@ -145,6 +159,7 @@ export function Audit() {
             Through
             <Input
               type="date"
+              aria-invalid={invalidRange}
               value={until}
               min={from || undefined}
               onChange={(e) => update("until", e.target.value)}
@@ -154,15 +169,19 @@ export function Audit() {
       )}
       {advanced && (
         <PageToolbar>
-          <Choice
-            label="Event type"
-            value={category}
-            options={[
-              ["", "All types"],
-              ...categories.map((v) => [v, v[0].toUpperCase() + v.slice(1)] as const),
-            ]}
-            onChange={(v) => update("category", v)}
-          />
+          {!subject && (
+            <Choice
+              label="Event type"
+              value={category}
+              options={[
+                ["", "All types"],
+                ...categories
+                  .filter((v) => v !== "group" || category === "group" || query.data?.has_group_history)
+                  .map((v) => [v, v[0].toUpperCase() + v.slice(1)] as const),
+              ]}
+              onChange={(v) => update("category", v)}
+            />
+          )}
           <SearchField
             label="Filter project ID"
             placeholder="Exact project ID"
@@ -170,12 +189,14 @@ export function Audit() {
             maxLength={100}
             onChange={(v) => update("project", v)}
           />
-          <Choice
-            label="Environment"
-            value={env}
-            options={[["", "All environments"], ...environments]}
-            onChange={(v) => update("env", v)}
-          />
+          {!subject && (
+            <Choice
+              label="Environment"
+              value={env}
+              options={[["", "All environments"], ...environments]}
+              onChange={(v) => update("env", v)}
+            />
+          )}
         </PageToolbar>
       )}
       {download.error && (
@@ -183,8 +204,16 @@ export function Audit() {
           {download.error.message}
         </p>
       )}
-      <QueryFeedback query={query} />
-      {query.data && (
+      {invalidRange ? (
+        <p role="alert" className="text-sm text-destructive">
+          Through must be on or after From.
+        </p>
+      ) : pending ? (
+        <LoadingState list />
+      ) : (
+        <QueryFeedback query={query} />
+      )}
+      {!pending && query.data && (
         <section className={panel}>
           {!eventId && (
             <nav
@@ -197,18 +226,22 @@ export function Audit() {
                     ? offset + 1 + "–" + (offset + query.data.items.length) + " events"
                     : "0 events"}
                 </span>
-                <Choice
-                  label="Events per page"
-                  value={String(size)}
-                  options={[
-                    ["10", "10 per page"],
-                    ["25", "25 per page"],
-                    ["50", "50 per page"],
-                  ]}
-                  onChange={(v) => update("size", v)}
-                />
+                {(page > 1 || query.data.more || query.data.items.length > 10 || size !== 25) && (
+                  <Choice
+                    label="Events per page"
+                    value={String(size)}
+                    options={[
+                      ["10", "10 per page"],
+                      ["25", "25 per page"],
+                      ["50", "50 per page"],
+                    ]}
+                    onChange={(v) => update("size", v)}
+                  />
+                )}
               </div>
-              <div className="flex items-center gap-3 tabular-nums">{controls}</div>
+              {(page > 1 || query.data.more) && (
+                <div className="flex items-center gap-3 tabular-nums">{controls}</div>
+              )}
             </nav>
           )}
           {!!query.data.items.length && (

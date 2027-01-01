@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/datetime"
 import { QuotaMeter } from "@/components/common/resource-meter"
 import { QueryFeedback } from "@/components/common/feedback"
 import { useDashboardQuery } from "@/lib/dashboard-query"
@@ -51,7 +52,7 @@ export function ProjectUsage({
       <div className="flex justify-end empty:hidden">
         {usage?.evaluated_at && (
           <time className="text-xs text-muted-foreground" dateTime={usage.evaluated_at}>
-            Measured {new Date(usage.evaluated_at).toLocaleString()}
+            Measured {formatDateTime(usage.evaluated_at)}
           </time>
         )}
       </div>

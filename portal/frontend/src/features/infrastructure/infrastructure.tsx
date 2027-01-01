@@ -38,10 +38,10 @@ function Summary({ data }: { data: InfrastructureSnapshot }) {
     <>
       <section
         aria-label="Cluster and platform summary"
-        className="grid min-w-0 gap-4 @xl/main:grid-cols-2 @5xl/main:grid-cols-[2fr_2fr_1fr]"
+        className="grid min-w-0 gap-3 @xl/main:grid-cols-2 @5xl/main:grid-cols-[2fr_2fr_1fr]"
       >
         {metrics.map((metric) => (
-          <Card key={metric.key} className="min-w-0 gap-4 p-5 shadow-none">
+          <Card key={metric.key} className="min-w-0 gap-2 p-3 shadow-none @xl/main:p-4">
             <Link
               to="/infrastructure/nodes"
               className="focus-ring rounded hover:underline"
@@ -52,7 +52,7 @@ function Summary({ data }: { data: InfrastructureSnapshot }) {
             <Utilization metric={metric} usage={requests} limit={allocatable} label="Requested" compact />
           </Card>
         ))}
-        <Card className="grid grid-cols-2 gap-4 p-5 shadow-none @xl/main:col-span-2 @5xl/main:col-span-1 @5xl/main:grid-cols-1">
+        <Card className="grid grid-cols-2 gap-2 p-3 shadow-none @xl/main:p-4 @xl/main:col-span-2 @5xl/main:col-span-1 @5xl/main:grid-cols-1">
           <div>
             <div className="text-sm text-muted-foreground">Running pods</div>
             <strong className="text-xl tabular-nums">
@@ -90,7 +90,7 @@ function InfrastructureViews({ children }: { children: React.ReactNode }) {
       }
       className="min-w-0 gap-4"
     >
-      <ViewTabs label="Infrastructure views" value={tab}>
+      <ViewTabs wrap label="Infrastructure views" value={tab}>
         <TabsTrigger value="overview">Overview</TabsTrigger>
         <TabsTrigger value="nodes">Nodes</TabsTrigger>
         <TabsTrigger value="services">Platform services</TabsTrigger>

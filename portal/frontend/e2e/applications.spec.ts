@@ -245,3 +245,28 @@ test("Airflow does not infer permission denial from missing configuration data",
   await expect(page.locator("#airflow")).toContainText("Unavailable")
   await expect(page.locator("#airflow")).not.toContainText("Check access")
 })
+
+test("shared connections align pod health and launch actions on desktop and fit mobile", async ({ page }) => {
+  const { responses: r } = await mockPortal(page)
+  r["/auth/session"] = { ...session, user: { ...session.user, admin: true } }
+  const services = ["grafana", "argocd", "mlflow", "langfuse", "openmetadata"]
+  r["/integrations"] = {
+    items: [airflow, ...services.map(id => ({
+      id, name: id, category: "Operations", connections: [], status: "Configured", url: "https://" + id + ".example.test",
+    }))],
+  }
+  r["/infrastructure/health"] = {
+    status: "live", nodes: [], services: services.map(service=>({ service, namespace: service, status:"Ready" })),
+  }
+  await page.setViewportSize({width:1440,height:920})
+  await page.goto("/infrastructure/connections")
+  const row = page.locator("#grafana")
+  await expect(row.getByRole("link",{name:/Pods/})).toHaveAttribute("href","/infrastructure/services?service=grafana")
+  await expect(page.locator("#openmetadata")).toBeInViewport()
+  expect((await row.boundingBox())!.height).toBeLessThan(80)
+  await page.setViewportSize({width:360,height:800})
+  await expect(row.getByRole("link",{name:"Open grafana"})).toBeVisible()
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy()
+  await page.getByRole("searchbox",{name:"Search connections"}).fill("grafana")
+  await expect(page.locator("#airflow")).toHaveCount(0)
+})
