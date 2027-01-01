@@ -11,15 +11,15 @@ import { usersQuery } from "./users-query"
 
 export function Users() {
   const { q, term, searching, page, params, go, update, reset } = useListFilters()
-  const project = params.get("project") ?? ""
-  const role = params.get("role") ?? ""
+  const unassigned = params.get("unassigned") === "true" || params.get("role") === "unassigned"
+  const project = unassigned ? "" : params.get("project") ?? ""
+  const role = unassigned ? "" : params.get("role") ?? ""
   const sort = params.get("sort") === "recent" ? "recent" : ""
 
   const expanded = params.get("expanded")
   const expand = (id?: string) => update("expanded", id ?? "")
-  const unassigned = params.get("unassigned") === "true" || role === "unassigned"
   const query = useDashboardQuery({
-    ...usersQuery(term, page, unassigned ? "" : project, unassigned ? "" : role, unassigned, sort),
+    ...usersQuery(term, page, project, role, unassigned, sort),
     enabled: !searching,
   })
   const projects = useDashboardQuery({ ...projectsQuery, staleTime: 30000, refetchInterval: false })
@@ -28,7 +28,7 @@ export function Users() {
       <Heading title="Users" updated={query.dataUpdatedAt} />
       <div className={row}>
         <SearchField label="Search users" value={q} onChange={(v) => update("q", v)} maxLength={100} />
-        <FilterOptions count={[project, role, sort, unassigned && !role].filter(Boolean).length}>
+        <FilterOptions count={[project, role, sort, unassigned].filter(Boolean).length}>
           <Choice
             searchable
             label="Filter project"
@@ -40,7 +40,7 @@ export function Users() {
           <Choice
             label="Filter role"
             disabled={unassigned}
-            value={unassigned ? "" : role}
+            value={role}
             onChange={(v) => update("role", v)}
             options={[["", "All roles"], ...choices(["owner", "developer", "viewer"])]}
           />
@@ -77,7 +77,7 @@ export function Users() {
             </p>
           )}
           <UserList
-            project={unassigned ? "" : project}
+            project={project}
             users={query.data.users}
             more={query.data.more}
             page={page}

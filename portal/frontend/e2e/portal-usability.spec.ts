@@ -245,3 +245,30 @@ test("audit blocks inverted calendar ranges", async ({ page }) => {
   await page.getByLabel("Through").fill("2026-04-06")
   await expect(page.getByText("No matching events.")).toBeVisible()
 })
+
+test("unassigned users show only applied filters on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 })
+  const { responses: r } = await mockPortal(page)
+  r["/auth/session"] = { ...session, user: { ...session.user, admin: true } }
+  r["/admin/users"] = { users: [], more: false }
+  await page.goto("/users?project=alpha&role=owner&unassigned=true")
+  await expect(page.getByRole("button", { name: "Filters · 1" })).toBeVisible()
+  await expect(page.getByRole("button", { name: /Filter project · All projects/ })).toBeDisabled()
+  await expect(page.getByRole("combobox", { name: "Filter role" })).toHaveText("All roles")
+  await page.getByRole("button", { name: "No project access" }).click()
+  await expect(page.getByRole("button", { name: /Filter project · All projects/ })).toBeEnabled()
+})
+
+test("a long project filter opens at the selected option", async ({ page }) => {
+  const { responses: r } = await mockPortal(page)
+  r["/auth/session"] = { ...session, user: { ...session.user, admin: true } }
+  r["/admin/users"] = { users: [], more: false }
+  const items = Array.from({ length: 40 }, (_, i) => ({ ...project, id: "lab-" + i }))
+  r["/projects"] = { demo: false, items, page: 1, total: items.length, counts: { Healthy: items.length } }
+  await page.goto("/users?project=lab-39")
+  await expect(page.getByText("No matching users.")).toBeVisible()
+  await page.getByRole("button", { name: /Filter project · lab-39/ }).click()
+  await expect(page.getByRole("option", { name: "lab-39" })).toBeInViewport()
+  await page.getByRole("combobox", { name: "Find Filter project" }).fill("lab-")
+  await expect(page.getByRole("option", { name: "lab-0", exact: true })).toBeInViewport()
+})

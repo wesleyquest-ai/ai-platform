@@ -137,6 +137,7 @@ function SearchChoice({ searchLabel, currentLabel, label, value, options, onChan
             value={query}
             onChange={(e) => {
               setQuery(e.target.value)
+              document.getElementById(id)?.scrollTo({ top: 0 })
               setIndex(0)
             }}
             onKeyDown={(e) => {
