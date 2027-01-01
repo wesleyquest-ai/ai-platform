@@ -21,14 +21,16 @@ GitLab에서는 [별도 테스트 포털](../../foundation/gitlab/검증.md)을 
 
 ## 2. Runner와 CI 이미지
 
+GitHub와 GitLab에서 포털 프런트엔드는 `npm run check`로 린트, 단위 테스트, 미사용 코드와 중복 검사, 타입 검사와 빌드를 실행한 뒤 Playwright로 화면을 검증한다. 서비스 생성 도구, 태그 스크립트, 템플릿이나 관련 테스트를 변경하면 두 CI 모두 저장소 루트에서 `bash tests/service/check.sh`로 릴리스 태그와 저장소 생성을 검증한다. GitHub에서는 추가로 FastAPI 이미지를 빌드하고 테스트한다.
+
 신뢰할 수 있는 Runner에 Docker 또는 Kubernetes executor를 설정한다. 두 프로젝트에서 태그 없는 작업을 받을 수 있는지 확인한다. 보호된 main의 배포 권한과 외부 기여자의 MR 실행 환경을 분리한다. Rootless BuildKit을 사용하고 Docker 소켓은 공유하지 않는다. [GitLab BuildKit](https://docs.gitlab.com/ci/docker/using_buildkit/)
 
 GitLab 그룹 또는 각 프로젝트의 Settings → CI/CD → Variables에서 아래 변수를 설정한다. CI 이미지에는 검증한 버전이나 digest를 사용한다.
 
 | 변수 | 적용 범위 | 값 |
 |---|---|---|
-| GITOPS_TOOLS_IMAGE | 두 프로젝트 | Git, Bash, Python 3.12, PyYAML, uv, kubectl이 포함된 이미지 |
-| PORTAL_NODE_IMAGE | ai-platform | Node.js 22와 npm을 포함한 Playwright 지원 이미지. 기본 작업은 Chromium과 시스템 패키지를 설치한다. 설치가 제한된 환경은 이미지에 Chromium과 라이브러리를 포함하고 PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH에 실행 파일 경로를 설정한다. |
+| GITOPS_TOOLS_IMAGE | 두 프로젝트 | Git, Bash, tar, Python 3.12, PyYAML, uv, kubectl이 포함된 이미지 |
+| PORTAL_NODE_IMAGE | ai-platform | Node.js 22, npm, Bash를 포함한 Playwright 지원 이미지. 기본 작업은 Chromium과 시스템 패키지를 설치한다. 설치가 제한된 환경은 이미지에 Chromium과 라이브러리를 포함하고 PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH에 실행 파일 경로를 설정한다. |
 | PORTAL_POSTGRES_IMAGE | ai-platform | 테스트용 PostgreSQL 17 이미지 |
 | PORTAL_KANIKO_IMAGE | ai-platform | 선택 사항. 보호된 main 전용 [Kaniko 유지보수 포크](https://github.com/osscontainertools/kaniko)의 debug 이미지 전체 경로와 digest. 설정하면 BuildKit 대신 사용하고 삭제하면 기본값으로 돌아간다. |
 | PORTAL_BUILDKIT_IMAGE | ai-platform | buildctl-daemonless.sh를 제공하는 rootless BuildKit 이미지 |

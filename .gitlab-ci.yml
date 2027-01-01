@@ -17,12 +17,24 @@ frontend:
   script:
     - cd portal/frontend
     - npm ci
-    - npm run lint
-    - npm run build
+    - npm run check
     - if [ -z "${PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH:-}" ]; then npx playwright install --with-deps --only-shell chromium; fi
     - npm run test:e2e
   rules:
     - changes: ['portal/frontend/**/*', '.gitlab-ci.yml', 'scripts/ci/**/*']
+
+service-template:
+  stage: test
+  image: $GITOPS_TOOLS_IMAGE
+  script:
+    - bash tests/service/check.sh
+  rules:
+    - changes:
+        - scripts/new-service
+        - scripts/tag-service.py
+        - templates/fastapi/**/*
+        - tests/service/**/*
+        - .gitlab-ci.yml
 
 backend:
   stage: test

@@ -9,7 +9,7 @@
 | 공통 PostgreSQL 전환 | [설치와 계정 이전](매뉴얼/공통-PostgreSQL.md) · [포털·Airflow 초기화](매뉴얼/포털-Airflow-초기화.md) · [NFS 경로 이전](매뉴얼/NFS-경로-이전.md) |
 | 설치와 운영 | [로컬](매뉴얼/로컬-설치.md) · [원격](매뉴얼/원격-설치.md) · [백업과 재구축](매뉴얼/재구축.md) · [노드 관리](operations/노드-관리.md) · [Ansible 상세 설정](operations/K3s-상세-구축.md) |
 | 플랫폼 설계 | [전체 설계](설계문서.md) · [이름 규칙](architecture/네이밍-규칙.md) · [스토리지](architecture/스토리지.md) · [워크스페이스](architecture/워크스페이스.md) |
-| 포털 | [설계](architecture/포털.md) · [사용자 권한](architecture/포털-사용자-권한.md) · [개발](../portal/README.md) |
+| 포털 | [설계](architecture/포털.md) · [프로젝트와 자원](architecture/포털-프로젝트.md) · [서비스 배포](architecture/포털-서비스-배포.md) · [사용자 권한](architecture/포털-사용자-권한.md) · [개발](../portal/README.md) |
 | 개발과 배포 | [Ansible 실습](development/Ansible-실습.md) · [Foundation](../foundation/README.md) · [설치 이미지](../foundation/installer/README.md) · [GitLab 전환](development/GitLab-전환.md) |
 
 ## 현재 범위
