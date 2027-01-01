@@ -35,7 +35,7 @@ export function RelativeTime({ time, prefix = "" }: { time: number; prefix?: str
   </time>
 }
 
-export function Refresh({ updated, compact }: { updated?: number; compact?:boolean }) {
+export function Refresh({ updated, compact = true }: { updated?: number; compact?:boolean }) {
   const client = useQueryClient()
   const [auto, setAuto] = useContext(AutoRefresh)
   const busy = useIsFetching(dashboardQueries) > 0

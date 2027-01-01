@@ -22,7 +22,7 @@ export type PipelineItem = { health?: Health; project: string; dag: string; envi
 export const pipelineDirectory = apiQuery<{ items: PipelineItem[]; unavailable: string[] }>(
   "/pipelines?env=all",
 )
-type Directory = {
+export type Directory = {
   prod_failed?: number
   counts?: Record<string, number>
   page?: number

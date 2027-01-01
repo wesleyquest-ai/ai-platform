@@ -109,12 +109,7 @@ If using Compose with an OIDC provider, the issuer URL must be reachable from bo
 From `frontend/`:
 
 ```bash
-npm run typecheck
-npm run lint
-npm run test:unit
-npm run check:unused
-npm run check:duplicates
-npm run build
+npm run check
 npx playwright install --only-shell chromium
 npm run test:e2e
 ```

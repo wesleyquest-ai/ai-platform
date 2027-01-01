@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/datetime"
 import { useLayoutEffect, useRef, useState } from "react"
 import { Link } from "react-router"
 const outcomes = [
@@ -24,7 +25,7 @@ export function DailyTrend({ series, end, peak }: { series: Bucket[]; end: strin
   return (
     <>
       <p className="mt-2 text-xs tabular-nums">
-        {new Date(until - day).toLocaleString()} – {new Date(until).toLocaleString()}
+        {new Date(until - day).toLocaleString()} – {formatDateTime(until)}
       </p>
       <div className="my-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
         {outcomes.map(([key, label, color]) => (

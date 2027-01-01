@@ -39,10 +39,21 @@ export function AuditChanges({ event, users }: { event: AuditEvent; users: Recor
     return (
       <dl className="grid gap-2">
         {changed.map((key) => (
-          <div key={key} className="flex flex-wrap items-center gap-2">
-            <dt className="min-w-24 capitalize">{key}</dt>
-            <dd>
-              {valueText(before?.[key])} <ArrowRight aria-hidden className="inline size-4" /> <span className="sr-only">to </span><strong>{valueText(after?.[key])}</strong>
+          <div
+            key={key}
+            className="grid min-w-0 gap-2 border-b py-2 last:border-0 @xl/main:grid-cols-[8rem_minmax(0,1fr)]"
+          >
+            <dt className="font-medium capitalize">{key.replaceAll("_", " ")}</dt>
+            <dd className="grid min-w-0 grid-cols-[1fr_auto_1fr] items-start gap-2 [overflow-wrap:anywhere]">
+              <span className="text-muted-foreground">
+                <span className="sr-only">Before </span>
+                {valueText(before?.[key])}
+              </span>
+              <ArrowRight aria-hidden className="mt-0.5 size-4 text-muted-foreground" />
+              <strong>
+                <span className="sr-only">After </span>
+                {valueText(after?.[key])}
+              </strong>
             </dd>
           </div>
         ))}

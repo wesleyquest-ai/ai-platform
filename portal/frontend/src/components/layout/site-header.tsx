@@ -1,3 +1,4 @@
+import { readPreference, savePreference } from "@/lib/storage"
 import { QuickSearch } from "./quick-search"
 import { ProjectSwitcher } from "@/features/projects/project-switcher"
 import { useMutation } from "@tanstack/react-query"
@@ -37,7 +38,7 @@ export function SiteHeader({ user, recent,activityError }: { activityError:boole
     (item) => item.href === pathname || (item.href !== "/" && pathname.startsWith(`${item.href}/`)),
   )
 
-  const [theme, setTheme] = useState(() => localStorage.getItem("portal-theme") || "system")
+  const [theme, setTheme] = useState(() => readPreference("portal-theme") || "system")
   useEffect(() => {
     const media = matchMedia("(prefers-color-scheme: dark)")
     function sync() {
@@ -50,8 +51,7 @@ export function SiteHeader({ user, recent,activityError }: { activityError:boole
     return () => media.removeEventListener("change", sync)
   }, [theme])
   function choose(value: string) {
-    if (value === "system") localStorage.removeItem("portal-theme")
-    else localStorage.setItem("portal-theme", value)
+    savePreference("portal-theme", value === "system" ? null : value)
     setTheme(value)
   }
   const revision = import.meta.env.VITE_COMMIT_SHA
@@ -60,25 +60,25 @@ export function SiteHeader({ user, recent,activityError }: { activityError:boole
       <SidebarTrigger className="size-8 text-muted-foreground" />
       <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4" />
       <Breadcrumb className="min-w-0 flex-1">
-        <BreadcrumbList className="flex-nowrap">
+        <BreadcrumbList className="w-full flex-nowrap">
           {child && section ? (
             <>
-              <BreadcrumbItem className={projectId ? "hidden sm:inline-flex" : undefined}>
+              <BreadcrumbItem className={projectId ? "hidden lg:inline-flex" : undefined}>
                 <BreadcrumbLink asChild>
                   <Link to={section.href}>{section.label}</Link>
                 </BreadcrumbLink>
               </BreadcrumbItem>
               {projectId && (
                 <>
-                  <BreadcrumbSeparator className="hidden sm:block" />
-                  <BreadcrumbItem className="min-w-0">
+                  <BreadcrumbSeparator className="hidden lg:block" />
+                  <BreadcrumbItem className="min-w-0 max-w-56 overflow-hidden">
                     <ProjectSwitcher id={projectId} section={child} />
                   </BreadcrumbItem>
                 </>
               )}
               <BreadcrumbSeparator className="hidden sm:block" />
               <BreadcrumbItem className="hidden sm:inline-flex">
-                <BreadcrumbPage className="capitalize">{child}</BreadcrumbPage>
+                <BreadcrumbPage className="capitalize">{child === "services" && section.href === "/infrastructure" ? "Platform services" : child}</BreadcrumbPage>
               </BreadcrumbItem>
             </>
           ) : projectId ? (
@@ -89,7 +89,7 @@ export function SiteHeader({ user, recent,activityError }: { activityError:boole
                 </BreadcrumbLink>
               </BreadcrumbItem>
               <BreadcrumbSeparator className="hidden sm:block" />
-              <BreadcrumbItem className="min-w-0">
+              <BreadcrumbItem className="min-w-0 max-w-56 overflow-hidden">
                 {projectId === "new" ? (
                   <BreadcrumbPage>New project</BreadcrumbPage>
                 ) : (
@@ -108,7 +108,7 @@ export function SiteHeader({ user, recent,activityError }: { activityError:boole
       <Button
         variant="ghost"
         size="icon"
-        className="size-8 text-muted-foreground"
+        className={user ? "hidden size-8 text-muted-foreground sm:inline-flex" : "size-8 text-muted-foreground"}
         onClick={() => choose(dark ? "light" : "dark")}
         aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
       >

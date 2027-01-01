@@ -37,7 +37,7 @@ function OverviewProjects({
   const items = query.data?.items
   return (
     <Card className="min-w-0 gap-0 overflow-hidden py-0 shadow-none">
-      <CardHeader className="gap-1.5 border-b px-4 pt-4 [.border-b]:pb-4 sm:px-5">
+      <CardHeader className="flex flex-wrap items-center justify-between gap-2 border-b px-4 pt-3 [.border-b]:pb-3 sm:px-5">
         <CardTitle>
           <h2>{query.data?.demo ? "Project health" : "Projects"}</h2>
         </CardTitle>
@@ -61,7 +61,7 @@ function OverviewProjects({
               <Link
                 to={path}
                 key={title}
-                className="focus-ring flex items-center gap-1.5 rounded py-1 text-xs hover:underline"
+                className={"focus-ring flex items-center gap-1.5 rounded py-1 text-xs hover:underline "+(Icon===TriangleAlert && count ? "bg-warning-subtle px-2" : "")}
               >
                 <span className="flex min-w-0 items-center gap-2 font-medium text-muted-foreground">
                   <Icon aria-hidden className="size-4 shrink-0" />

@@ -62,6 +62,7 @@ def router(ctx: Context, access):
         size: int = Query(50, ge=1, le=50),
         q: str = Query("", max_length=100),
         actor: str = Query("", max_length=512),
+        subject: str = Query("", max_length=512),
         project: str = Query("", max_length=100),
         env: Literal["", "dev", "prod"] = "",
         event: str = Query("", max_length=64),
@@ -103,6 +104,7 @@ def router(ctx: Context, access):
               AND (%(project)s='' OR l.project=%(project)s)
               AND (%(env)s='' OR l.changes->>'environment'=%(env)s)
               AND (%(event)s='' OR l.id=%(event)s)
+              AND (%(subject)s='' OR (l.category='membership' AND l.target=%(subject)s))
               AND (%(actor)s='' OR l.actor=%(actor)s)
               AND (%(days)s=0 OR occurred_at>=now()-make_interval(days=>%(days)s))
               AND (%(start)s::timestamptz IS NULL OR occurred_at >= %(start)s)
@@ -120,6 +122,7 @@ def router(ctx: Context, access):
                     q=q.strip(),
                     category=category,
                     actor=actor,
+                    subject=subject,
                     days=int(days or 0),
                     start=start,
                     end=end,
@@ -141,7 +144,7 @@ def router(ctx: Context, access):
             more = newer or len(items) > size
             if newer:
                 items = list(reversed(items[:size]))
-            names = set()
+            names = {value for value in (subject, actor) if value}
             for item in items[:size]:
                 if item["category"] == "membership":
                     names.add(item["target"])
@@ -155,7 +158,16 @@ def router(ctx: Context, access):
                     (db.issuer, list(names)),
                 )
                 users = {r["subject"]: r["username"] for r in await result.fetchall()}
-            return {"items": items[:size], "more": more, "users": users}
+            groups = await conn.execute(
+                "SELECT EXISTS(SELECT 1 FROM portal_audit WHERE issuer=%s AND category='group') AS present",
+                (db.issuer,),
+            )
+            return {
+                "items": items[:size],
+                "more": more,
+                "users": users,
+                "has_group_history": (await groups.fetchone())["present"],
+            }
 
     @api.get("/admin/report")
     async def report(user: Viewer, days: Literal["7", "30", "90"] = "30"):

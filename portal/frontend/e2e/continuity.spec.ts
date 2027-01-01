@@ -103,6 +103,7 @@ test("mobile deployment comparisons sort by actual deployment time", async ({ pa
   await expect(page.getByText("Up to date")).toBeVisible()
   await expect(page.getByRole("columnheader",{name:"Action"})).toHaveCount(0)
   await page.setViewportSize({ width: 360, height: 780 })
+  await page.getByRole("button", { name: "Filters", exact: true }).click()
   await page.getByRole("combobox", { name: "Sort deployments" }).click()
   await page.getByRole("option", { name: "Most recent" }).click()
   await expect(page.locator("tbody tr").first()).toContainText("worker")

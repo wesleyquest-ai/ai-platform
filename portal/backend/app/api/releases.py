@@ -207,7 +207,7 @@ async def guard(conn, auth, user, project, *, automation=False):
         raise HTTPException(409, BUSY)
     if not user.admin and not automation:
         role = await conn.execute(
-            "SELECT role FROM effective_members WHERE issuer=%s AND subject=%s AND project=%s",
+            "SELECT role FROM project_members WHERE issuer=%s AND subject=%s AND project=%s",
             (auth.issuer, user.id, project),
         )
         if (await role.fetchone() or {}).get("role") != user.roles.get(project):

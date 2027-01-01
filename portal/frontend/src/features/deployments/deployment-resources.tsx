@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/datetime"
 import type { DeploymentDetailData as Detail } from "./api"
 import { PodIssue } from "@/components/common/pod-issue"
 import { CopyButton } from "@/components/operations/copy-button"
@@ -15,7 +16,7 @@ export function DeploymentEvents({ row }: { row: Detail }) {
       {live?.events.map((event, i) => (
         <div key={i} className="border-b pb-2">
           <div className="text-xs text-muted-foreground">
-            {event.time ? new Date(event.time).toLocaleString() : "—"} · {event.object}
+            {event.time ? formatDateTime(event.time) : "—"} · {event.object}
           </div>
           <span className={event.type === "Warning" ? "text-destructive" : "font-medium"}>
             {event.type} · {event.reason}

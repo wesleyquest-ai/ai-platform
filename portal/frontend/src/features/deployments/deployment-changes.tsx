@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/datetime"
 import { LoadingState } from "@/components/common/feedback"
 import { ReleaseHistory } from "./release-history"
 import { Button } from "@/components/ui/button"
@@ -63,7 +64,7 @@ export function DeploymentChanges({
                   <code title={op.revision}>{op.revision.slice(0, 8)}</code>
                 )}
                 <span className="ml-auto text-muted-foreground">
-                  {new Date(op.started_at).toLocaleString()}
+                  {formatDateTime(op.started_at)}
                   {op.status !== "Running" && " · " + elapsed(op.started_at, op.updated_at)}
                 </span>
               </div>
@@ -110,7 +111,7 @@ export function DeploymentChanges({
           <summary className="cursor-pointer">Other rollback targets</summary>
           {older.map((r) => (
             <div key={r.revision} className="flex flex-wrap items-center gap-2 py-1 text-xs">
-              {new Date(r.when).toLocaleString()}
+              {formatDateTime(r.when)}
               <Button size="sm" variant="outline" onClick={r.review}>
                 Review rollback · {r.previous.slice(7, 19)}
               </Button>

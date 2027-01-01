@@ -81,12 +81,12 @@ export function ResourceNavigation({ production }: { production: boolean }) {
   const section = selectedSection(params)
   const nav = useActiveScroll<HTMLElement>(section)
   return (
-    <nav ref={nav} aria-label="Resource sections" className="relative flex min-w-0 max-w-full gap-1 overflow-x-auto">
+    <nav ref={nav} aria-label="Resource sections" className="relative flex min-w-0 max-w-full flex-wrap gap-1">
       {sections.map((key) => (
         <Link
           key={key}
           aria-current={key === section ? "page" : undefined}
-          className="focus-ring rounded-md px-3 py-2 text-sm capitalize hover:bg-muted aria-[current=page]:bg-accent aria-[current=page]:font-semibold"
+          className="focus-ring rounded-md px-2 py-2 text-xs @xl/main:px-3 @xl/main:text-sm capitalize hover:bg-muted aria-[current=page]:bg-accent aria-[current=page]:font-semibold"
           to={
             "?" +
             new URLSearchParams({

@@ -1,90 +1,204 @@
-import { EmptyState, QueryFeedback } from "@/components/common/feedback"
+import { useListFilters } from "@/hooks/use-list-filters"
+import { EmptyState, QueryFeedback, LoadingState } from "@/components/common/feedback"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { ConfirmAction } from "@/components/common/confirm-action"
-import { Choice } from "@/components/common/filters"
+import { Choice, SearchField, ClearFilters } from "@/components/common/filters"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
-import { Card, CardTitle, CardDescription } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
+import { Card } from "@/components/ui/card"
+import { Ellipsis, UserPlus, UserMinus, History } from "lucide-react"
+import { Link } from "react-router"
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from "@/components/ui/dropdown-menu"
+import { Pagination } from "@/components/common/pagination"
+import { AddMember } from "./add-member"
 import { apiQuery, postApi } from "@/lib/api"
 
-type Role = "viewer" | "developer" | "owner"
-type Member = { id: string; username: string; role: Role; inherited?: Role; indirect_only?: boolean }
-type Change = { action: "add" | "remove" | "update"; username: string; member_id?: string; role?: Role; previous?: Role }
-
-function RoleSelect({ role, label, admin, disabled, onChange }: {
-  role: Role; label: string; admin: boolean; disabled: boolean; onChange: (role: Role) => void
-}) {
-  return <Choice label={label} value={role} disabled={disabled} onChange={v=>onChange(v as Role)}
-    options={[["viewer","Viewer"],["developer","Developer"],...((admin || role==="owner")?[["owner","Owner"] as const]:[])]}/>
+import { RoleSelect, type Role } from "./role-select"
+type Member = { id: string; username: string; role: Role }
+type Change = {
+  action: "add" | "remove" | "update"
+  username: string
+  member_id?: string
+  role?: Role
+  previous?: Role
 }
 
 export function Members({ id, admin }: { id: string; admin: boolean }) {
-  const [review,setReview] = useState<Change>()
-  const [first, setFirst] = useState(0)
-  const [username, setUsername] = useState("")
-  const [role, setRole] = useState<Role>("viewer")
+  const [review, setReview] = useState<Change>()
+  const { term, searching, params, update, page, go, reset, q } = useListFilters(255)
+
+  const role = params.get("role") ?? ""
+  const [adding, setAdding] = useState(false)
   const client = useQueryClient()
-  const path = `/admin/projects/${encodeURIComponent(id)}/members`
-  const query = useDashboardQuery({ ...apiQuery<Member[]>(path + "?first=" + first), queryKey: [path, String(first)] })
+  const path = "/admin/projects/" + encodeURIComponent(id) + "/members"
+  const filters = new URLSearchParams({ first: String((page - 1) * 50), q: term, role })
+  const query = useDashboardQuery({...apiQuery<Member[]>(path + "?" + filters, [path, filters.toString()]),enabled: !searching})
   const edit = useMutation({
     retry: false,
-    mutationFn: async (change: Change) => {
-      await postApi(path, change, "Unable to update membership.")
-    },
+    mutationFn: (change: Change) => postApi(path, change, "Unable to update membership."),
     onSuccess: async (_, change) => {
-      void client.invalidateQueries({queryKey:["preferences"]})
-      void client.invalidateQueries({queryKey:["/admin/directory"]})
       if (change.action === "add") {
-        setUsername("")
-        setRole("viewer")
-        setFirst(0)
-      }
-      if (change.action === "remove" && query.data?.length === 1) setFirst(Math.max(0, first - 50))
-      await client.invalidateQueries({queryKey:[path]})
+        setAdding(false)
+        reset({ q: change.username })
+      } else if (page > 1 && query.data?.length === 1 && (change.action === "remove" || role)) go(page - 1)
+      await Promise.all(
+        ["preferences", "/admin/users", path, "/auth/session"].map((key) =>
+          client.invalidateQueries({ queryKey: [key] }),
+        ),
+      )
     },
   })
-  return <Card className="gap-4 p-5 shadow-none">
-    {review && <ConfirmAction title={review.action==="remove"?"Remove member":"Change role"}
-      destructive={review.action==="remove"} cancel={()=>setReview(undefined)} confirm={()=>{setReview(undefined);edit.mutate(review)}}
-      description={review.action==="remove"?`Remove ${review.username} from ${id}?`:`Change ${review.username} from ${review.previous} to ${review.role} in ${id}?`}/>}
-    <CardTitle>Project members</CardTitle>
-    <CardDescription>Viewers can inspect the project. Developers also get the workspace link.
-      Owners can manage developers and viewers. Only platform admins assign owners.</CardDescription>
-    <QueryFeedback query={query} />
-    {query.data && <>
-      <p className="text-sm text-muted-foreground">New users must sign in to the portal once before you add them.</p>
-      <form className="flex flex-wrap gap-2" onSubmit={event => {
-        event.preventDefault()
-        if (!edit.isPending && username.trim()) edit.mutate({action:"add", username:username.trim(), role})
-      }}>
-        <Input className="max-w-sm" aria-label="Portal username" placeholder="Exact username"
-          required maxLength={255} value={username} disabled={edit.isPending} onChange={e => setUsername(e.target.value)} />
-        <RoleSelect label="New member role" role={role} onChange={setRole} admin={admin} disabled={edit.isPending} />
-        <Button disabled={!username.trim() || edit.isPending || (!admin && role === "owner")}>Add member</Button>
-      </form>
-      {edit.isError && <p role="alert" className="text-destructive">{edit.error.message}</p>}
-      {edit.isSuccess && <p role="status">Membership updated.</p>}
-      {!query.data.length && <EmptyState message="No members on this page." />}
-      <ul className="divide-y">{query.data.slice(0,50).map(m => {
-        const disabled = !!m.indirect_only || edit.isPending || (!admin && m.role === "owner")
-        const target = { username:m.username, member_id:m.id, previous:m.role }
-        return <li className="flex flex-wrap items-center gap-2 py-3" key={m.id}>
-          <span className="mr-auto break-all">{m.username}{m.inherited && <small className="block">Group access · {m.inherited}</small>}</span>
-          <RoleSelect role={m.role} label={`Role for ${m.username}`} admin={admin} disabled={disabled}
-            onChange={next => {
-              setReview({...target, action:"update", role:next})
-            }} />
-          <Button disabled={disabled} variant="outline" onClick={() => {
-            setReview({...target, action:"remove"})
-          }}>Remove</Button>
-        </li>
-      })}</ul>
-      {(first > 0 || query.data.length > 50) && <div className="flex gap-2">
-        <Button disabled={!first || edit.isPending} onClick={() => setFirst(first-50)}>Previous</Button>
-        <Button disabled={query.data.length <= 50 || edit.isPending} onClick={() => setFirst(first+50)}>Next</Button>
-      </div>}
-    </>}
-  </Card>
+  const result = edit.isSuccess ? edit.variables : undefined
+  return (
+    <Card className="gap-4 p-5 shadow-none">
+      {review && (
+        <ConfirmAction
+          title={review.action === "remove" ? "Remove member" : "Change role"}
+          destructive={review.action === "remove"}
+          cancel={() => setReview(undefined)}
+          confirm={() => {
+            setReview(undefined)
+            edit.mutate(review)
+          }}
+          description={
+            review.action === "remove"
+              ? `Remove ${review.username} from ${id}?`
+              : `Change ${review.username} from ${review.previous} to ${review.role} in ${id}?`
+          }
+        />
+      )}
+
+      {adding && (
+        <AddMember
+          project={id}
+          admin={admin}
+          pending={edit.isPending}
+          error={edit.error?.message}
+          close={() => {
+            edit.reset()
+            setAdding(false)
+          }}
+          save={(username, role) => edit.mutate({ action: "add", username, role })}
+        />
+      )}
+      <div className="flex flex-wrap gap-2">
+        <SearchField label="Search members" value={q} maxLength={255} onChange={(v) => update("q", v)} />
+        <Choice
+          label="Filter role"
+          value={role}
+          options={[
+            ["", "All roles"],
+            ["owner", "Owner"],
+            ["developer", "Developer"],
+            ["viewer", "Viewer"],
+          ]}
+          onChange={(v) => update("role", v)}
+        />
+        {(q || role) && <ClearFilters clear={() => reset()} />}
+        <Button
+          disabled={edit.isPending}
+          onClick={() => {
+            edit.reset()
+            setAdding(true)
+          }}
+        >
+          <UserPlus />
+          Add member
+        </Button>
+      </div>
+      <details className="text-sm text-muted-foreground">
+        <summary className="cursor-pointer">About project roles</summary>
+        <p className="pt-2">
+          Viewers can inspect the project. Developers can also use workspaces. Owners manage developers and
+          viewers. Only platform admins can assign owners.
+        </p>
+      </details>
+      {searching ? <LoadingState list /> : <QueryFeedback query={query} />}
+      {edit.isError && !adding && (
+        <p role="alert" className="text-destructive">
+          {edit.error.message}
+        </p>
+      )}
+      {result && (
+        <p role="status" className="break-all text-sm">
+          {result.action === "remove"
+            ? `Removed ${result.username} from ${id}.`
+            : result.action === "add"
+              ? `Added ${result.username} as ${result.role}.`
+              : `Changed ${result.username} from ${result.previous} to ${result.role}.`}
+        </p>
+      )}
+      {!searching && query.data && (
+        <>
+          {!query.data.length && (
+            <EmptyState message={q || role ? "No matching members." : "No members on this page."} />
+          )}
+          <ul className="divide-y">
+            {query.data.slice(0, 50).map((m) => {
+              const locked = !admin && m.role === "owner"
+              const target = { username: m.username, member_id: m.id, previous: m.role }
+              return (
+                <li key={m.id} className="flex flex-wrap items-center gap-2 py-3 text-sm">
+                  <span className="mr-auto min-w-0 flex-1 break-all font-medium">{m.username}</span>
+                  {locked ? (
+                    <span className="text-muted-foreground">Owner</span>
+                  ) : (
+                    <>
+                      <RoleSelect
+                        role={m.role}
+                        label={"Role for " + m.username}
+                        admin={admin}
+                        disabled={edit.isPending}
+                        onChange={(next) => setReview({ ...target, action: "update", role: next })}
+                      />
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            disabled={edit.isPending}
+                            aria-label={"Actions for " + m.username}
+                          >
+                            <Ellipsis />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          {admin && (
+                            <DropdownMenuItem asChild>
+                              <Link to={"/audit?" + new URLSearchParams({ subject: m.id, project: id })}>
+                                <History />
+                                Permission history
+                              </Link>
+                            </DropdownMenuItem>
+                          )}
+                          <DropdownMenuItem
+                            variant="destructive"
+                            onSelect={() => setReview({ ...target, action: "remove" })}
+                          >
+                            <UserMinus />
+                            Remove member
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+          {(page > 1 || query.data.length > 50) && (
+            <div className="flex items-center gap-3">
+              <Pagination page={page} more={query.data.length > 50} go={go} />
+            </div>
+          )}
+        </>
+      )}
+    </Card>
+  )
 }

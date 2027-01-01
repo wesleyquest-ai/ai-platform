@@ -5,11 +5,10 @@ import {
   runtimeRows,
   payload,
   invalid,
-  RuntimeReview,
   type Runtime,
 } from "@/components/common/runtime-fields"
-import { ServiceExposure, modeName } from "./service-exposure"
-import { scale } from "@/lib/resource-units"
+import { ServiceExposure } from "./service-exposure"
+import {ServiceChangeSummary} from "./service-change-summary"
 import { SubmissionWarning } from "@/components/operations/change-guidance"
 import { EnvironmentBadge } from "@/components/common/environment-badge"
 import { useServiceChange } from "./service-operations"
@@ -24,7 +23,7 @@ import { Input } from "@/components/ui/input"
 import type { Release } from "./api"
 
 type Resources = { cpu: number; memory: number; replicas: number }
-type Plan = {
+export type Plan = {
   runtime?: Runtime
   exposure: string
   head: string
@@ -155,31 +154,7 @@ function Editor({
           </div>
         ) : (
           <>
-            {fields
-              .filter(([key]) => plan.resources[key] !== draft[key])
-              .map(([key, label]) => (
-                <div key={key} className="flex justify-between border-b pb-2">
-                  <span>{label}</span>
-                  <span>
-                    {plan.resources[key] / scale(key)} → {draft[key] / scale(key)}
-                  </span>
-                </div>
-              ))}
-            <RuntimeReview rows={rows} before={plan.runtime} />
-            {plan.exposure !== exposure && (
-              <p>
-                Service access · {modeName(plan.exposure)} → {modeName(exposure)}
-              </p>
-            )}
-            {prod && (
-              <p>
-                HTTP readiness · {plan.readiness_path ?? "TCP"} → {readiness}. One temporary pod is required.
-              </p>
-            )}
-            <p>
-              Requests and limits will match. Changing variables, secrets, CPU or memory restarts pods. A
-              single replica may cause downtime.
-            </p>
+            <ServiceChangeSummary plan={plan} draft={draft} rows={rows} exposure={exposure} prod={prod} readiness={readiness}/>
             {(prod || exposure === "public") && (
               <label className="flex items-start gap-2 rounded-md border border-warning p-3">
                 <input

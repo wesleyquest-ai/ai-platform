@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/datetime"
 import { useState } from "react"
 import { useMutation } from "@tanstack/react-query"
 import { apiQuery, postApi } from "@/lib/api"
@@ -25,7 +26,7 @@ export function DevelopmentDelivery({row}:{row:Release}) {
     <h3 className="font-semibold">Auto deploy · {plan?(rule?"On":"Off"):"—"}</h3>
     {rule?<div className="space-y-1">
       <p className="break-all font-mono text-xs">{rule.repository}:{rule.tag}</p>
-      <p role="status">{rule.status} · {new Date(rule.checked_at).toLocaleString()}</p>
+      <p role="status">{rule.status} · {formatDateTime(rule.checked_at)}</p>
       <p className="text-xs text-muted-foreground">Last observed digest · {rule.observed.slice(7,19)}</p>
     </div>:plan && <label className="block">CI image tag
       <Input value={tag} onChange={e=>setTag(e.target.value)} maxLength={128} disabled={save.isPending}/></label>}

@@ -173,7 +173,7 @@ Platform admins with a live project catalog can query `GET /api/v1/admin/project
 Active means all five observed ResourceQuota hard limits match the catalog. Unavailable includes RBAC or API failures. The deletion check also lists ReplicaSets.
 Set `PORTAL_DATABASE_URL` for authenticated catalogs. Use a dedicated PostgreSQL database and a non-superuser role with schema creation rights. The API applies numbered SQL files in `app/db` on startup under a transaction advisory lock. Add a new numbered file for future changes. Both replicas use the same database. Configuration failures block startup and database errors cannot restore access from stale session claims.
 
-`GET /api/v1/admin/projects/{id}/members` lists members for administrators and project owners. Same-origin POST accepts add, update or remove. Send the exact portal username and the role (viewer, developer or owner). Update and remove also require member_id and previous role. Only administrators can change owner assignments. Each write appends an event in the same transaction. The first sign-in registers the user by issuer and subject without granting project access. Assign roles in Projects → Members.
+`GET /api/v1/admin/projects/{id}/members` lists members for administrators and project owners. Filter by username substring with `q` and by exact role with `role`. Use `first` for the offset. The 51st row signals another page. Same-origin POST accepts add, update or remove. Send the exact portal username and the role (viewer, developer or owner). Update and remove also require member_id and previous role. Only administrators can change owner assignments. Each write appends an event in the same transaction. The first sign-in registers the user by issuer and subject without granting project access. Assign roles in Projects → Members.
 
 To run the PostgreSQL integration tests, set `TEST_DATABASE_URL` to a disposable database and run `uv run pytest`. Tests create tables and synthetic records. Never point the tests at a live database.
 
@@ -225,9 +225,9 @@ The API never runs remote Python.
 
 ## Portal management rollout
 
-Back up PostgreSQL and roll out all backend replicas before the UI. Startup applies `013_portal_management.sql` under the migration lock. It adds project groups, effective membership, audit events and the management activity view. Keep the existing database and volumes. Wait for every replica to support effective membership before assigning groups. Before rolling back to a version without these features, review access for group-only members. Older workers do not recognize inherited grants.
+Follow the [project membership migration procedure](../../docs/매뉴얼/포털-배포.md#프로젝트-권한-이전) before upgrading. Stop older replicas and back up PostgreSQL. Startup migration `024_project_members.sql` copies each effective role to direct project membership and drops the legacy view and group table. Restoring the old backend requires the matching database backup.
 
-- Administrators can inspect `/api/v1/admin/directory?q=&page=1` (50 users per page with a case-insensitive username search and a `more` flag), `/api/v1/admin/audit` and `/api/v1/admin/report?days=30`. Group edits require the last revision. Keycloak still manages identities and platform administrator access.
+- Administrators can inspect `/api/v1/admin/users?q=&page=1` (50 users per page with a case-insensitive username search and a `more` flag), `/api/v1/admin/audit` and `/api/v1/admin/report?days=30`. Keycloak still manages identities and platform administrator access.
 - The placement preview requires node capacity and scheduled request metrics. Missing measurements cannot establish fit. The operations report uses start time and current outcome. Capacity and NFS usage are current snapshots.
 
 ## Workspace settings and release history
@@ -296,9 +296,10 @@ Roll out the updated GitOps validator and all backend replicas before allowing e
 
 ### 관리자 권한 및 감사 로그 조회
 
-DB 마이그레이션 `023_directory.sql`은 사용자 로그인 시각과 그룹 구성원 및 파이프라인 이력 조회 인덱스를 추가한다. 기존 사용자의 마지막 로그인은 다음 포털 로그인까지 알 수 없다.
+기존 사용자의 마지막 로그인은 다음 포털 로그인까지 알 수 없다.
 
-- `GET /api/v1/admin/directory?unassigned=true`는 활성 프로젝트 역할이 없는 계정을 조회한다.
-- `GET /api/v1/admin/directory/access?subject=...`는 직접·그룹 역할과 유효 역할을 반환한다.
-- `GET /api/v1/admin/groups/{name}/access`는 그룹 버전과 삭제 시 남는 구성원별 프로젝트 역할을 반환한다.
+- `GET /api/v1/admin/users?sort=recent`는 최근 로그인 순으로 조회한다. 로그인 기록이 없는 계정은 마지막에 표시하고 같은 시각은 사용자명과 사용자 ID 순으로 정렬한다. 기본 정렬은 사용자명과 사용자 ID 순이다.
+- `GET /api/v1/admin/users?unassigned=true`는 활성 프로젝트 역할이 없는 계정을 조회한다.
+- 사용자 목록의 `roles`는 프로젝트 ID별 역할을 반환한다.
+- `GET /api/v1/admin/audit?subject=...`는 해당 사용자의 프로젝트 멤버십 변경 이력을 조회한다. `actor`는 작업자 ID를 필터링한다. CSV에도 같은 조건을 적용한다. `has_group_history`는 현재 인증 발급자의 과거 그룹 감사 기록 존재 여부를 나타낸다.
 - `GET /api/v1/admin/audit`는 project, env, event 필터를 지원한다. export=true이면 페이지와 무관하게 최대 5,000건을 CSV로 반환하며 초과 시 HTTP 422를 반환한다. 내보낸 파일에는 사용자 식별자가 포함된다.

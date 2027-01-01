@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/datetime"
 import { Button } from "@/components/ui/button"
 import { ServiceAccess } from "./service-access"
 import { ResourceHeader } from "@/components/common/page-toolbar"
@@ -17,7 +18,7 @@ import { DeploymentResources, DeploymentEvents } from "./deployment-resources"
 import { DeploymentChanges } from "./deployment-changes"
 import { QueryFeedback } from "@/components/common/feedback"
 import { useDashboardQuery } from "@/lib/dashboard-query"
-import { modeName } from "./service-exposure"
+import {RolloutSummary} from "./rollout-summary"
 import { ServiceLogs, ServiceMetrics } from "./service-observability"
 import { DevelopmentDelivery } from "./development-delivery"
 import { CopyButton } from "@/components/operations/copy-button"
@@ -28,14 +29,12 @@ import { useQuery } from "@tanstack/react-query"
 import { Tabs, TabsContent, TabsTrigger } from "@/components/ui/tabs"
 import { DeploymentDiagnosis, problemPod } from "./deployment-diagnosis"
 import {
-  failed,
   deploymentDetailsQuery,
   refreshInterval,
   type DeploymentDetailData as Detail,
   type Release,
 } from "./api"
 
-const date = (value?: string | null) => (value ? new Date(value).toLocaleString() : "—")
 const content = "space-y-3 py-4 text-sm [overflow-wrap:anywhere]"
 
 export function DeploymentDetail({ release }: { release: Release }) {
@@ -152,66 +151,7 @@ export function DeploymentDetail({ release }: { release: Release }) {
                 viewEvents={() => show("Events")}
                 viewMetrics={() => show("Metrics")}
               />
-              {live &&
-              row.desired != null &&
-              row.ready === row.desired &&
-              live.updated === row.desired &&
-              live.available === row.desired ? (
-                <p className="rounded-lg border px-4 py-3 font-medium tabular-nums">
-                  {row.ready}/{row.desired} ready
-                </p>
-              ) : live ? (
-                <div className="grid grid-cols-3 gap-2 rounded-lg border p-3">
-                  {[
-                    ["Ready", row.ready],
-                    ["Updated", live.updated],
-                    ["Available", live.available],
-                  ].map(([label, value]) => (
-                    <div key={label} className="text-xs text-muted-foreground">
-                      {label}
-                      <div className="mt-1 tabular-nums">
-                        <strong className="text-lg text-foreground">{value ?? "—"}</strong> /{" "}
-                        {row.desired ?? "—"}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-muted-foreground">No matching Deployment reported.</p>
-              )}
-              <dl className="divide-y [&>div]:flex [&>div]:flex-wrap [&>div]:justify-between [&>div]:gap-2 [&>div]:py-2.5 [&_dt]:text-muted-foreground">
-                {(failed(row) || row.sync !== "Synced") && (
-                  <div>
-                    <dt>Service health</dt>
-                    <dd>{row.health}</dd>
-                  </div>
-                )}
-                <div>
-                  <dt>GitOps sync</dt>
-                  <dd>
-                    {row.sync}
-                    {row.operation && (
-                      <span className={failed(row) ? "text-destructive" : ""}> · {row.operation}</span>
-                    )}
-                  </dd>
-                </div>
-                {row.history[0]?.deployed && (
-                  <div>
-                    <dt>Deployed</dt>
-                    <dd>
-                      <RelativeTime time={Date.parse(row.history[0].deployed)} />
-                    </dd>
-                  </div>
-                )}
-                <div>
-                  <dt>Access</dt>
-                  <dd>
-                    <button className="text-primary underline" onClick={() => show("Access")}>
-                      {row.exposure ? modeName(row.exposure) : "View access"}
-                    </button>
-                  </dd>
-                </div>
-              </dl>
+              <RolloutSummary row={row} openAccess={()=>show("Access")}/>
               <RelativeTime time={query.dataUpdatedAt} prefix="Updated " />
             </TabsContent>
             {permitted && (
@@ -272,8 +212,8 @@ export function DeploymentDetail({ release }: { release: Release }) {
               <p>
                 Application · <code>{row.application}</code>
               </p>
-              <p>Started · {date(row.started)}</p>
-              {row.finished && <p>Finished · {date(row.finished)}</p>}
+              <p>Started · {formatDateTime(row.started)}</p>
+              {row.finished && <p>Finished · {formatDateTime(row.finished)}</p>}
               {row.source_repository && (
                 <p>
                   Source repository · <code>{row.source_repository}</code>

@@ -1,3 +1,4 @@
+import { useSearchTerm } from "@/hooks/use-search-term"
 import { Pin } from "@/components/common/pin"
 import { usePins } from "@/hooks/use-preference"
 import {
@@ -10,13 +11,13 @@ import { useEnvironmentFilters } from "../projects/environment"
 import { Link } from "react-router"
 import { SnapshotView } from "./pipeline-summary"
 import { StatusFilters } from "@/components/common/status-filters"
-import { matches, pipelineRows, version } from "./pipeline-filters"
+import { matches, version } from "./pipeline-filters"
 
-import { pageNumber } from "@/lib/list"
+import { directoryFilters, pipelinePage } from "./pipeline-page"
 import { Pagination } from "@/components/common/pagination"
 import { EnvironmentFilters } from "@/components/common/environment-filters"
 import { PageHeading } from "@/components/common/page-heading"
-import { QueryFeedback, EmptyState } from "@/components/common/feedback"
+import { QueryFeedback, EmptyState, LoadingState } from "@/components/common/feedback"
 import { Refresh } from "@/components/common/refresh"
 import { ResourcePage, useResourceNavigation } from "@/components/common/resource-page"
 import { EnvironmentBadge } from "@/components/common/environment-badge"
@@ -53,14 +54,10 @@ export default function PipelineDirectory({ project }: { project?: string }) {
   const scope = project ?? params.get("project") ?? ""
   const status = ["Failed", "Running", "Paused", "Unavailable"].find((s) => params.get("status") === s) ?? ""
   const sort = ["failed", "recent"].find((s) => params.get("sort") === s) ?? ""
-  const filters = new URLSearchParams(params)
-  filters.delete("pin")
-  if (!sort) for (const key of pins) filters.append("pin", key)
-  filters.set("sort", sort)
-  filters.set("status", status)
-  filters.set("page", String(pageNumber(params.get("page"))))
+  const { term, searching } = useSearchTerm(params.get("q") ?? "")
+  const filters = directoryFilters(params, term, pins, sort, status)
   const requested = params.get("dag")
-  const directory = usePipelineHealth(scope, requested ? "" : env, !project, "list", filters)
+  const directory = usePipelineHealth(scope, requested ? "" : env, !project && !searching, "list", filters)
   const dev = useCatalog(!requested && env === "prod" ? undefined : project, "dev"),
     prod = useCatalog(!requested && env === "dev" ? undefined : project, "prod")
   const catalogs = { dev, prod }
@@ -73,24 +70,24 @@ export default function PipelineDirectory({ project }: { project?: string }) {
           health: catalogs[environment].data?.health?.[dag],
         })),
       )
-    : (directory.data?.items ?? [])
+    : searching
+      ? []
+      : (directory.data?.items ?? [])
   const columns = envs.filter((e) => !env || env === e)
   const q = params.get("q") ?? ""
-  const result = project ? undefined : directory.data
+  const result = project || searching ? undefined : directory.data
   const paged = result?.counts !== undefined
-  const local = pipelineRows(items, scope, env, q, paged ? "" : status, paged ? "server" : sort)
-  const rows =
-    paged || sort
-      ? local.rows
-      : [...local.rows].sort(
-          (a, b) => Number(pins.has(b.project + "/" + b.dag)) - Number(pins.has(a.project + "/" + a.dag)),
-        )
-  const options = local.options.map((o) => ({ ...o, count: result?.counts?.[o.value] ?? o.count }))
-  const pending = result?.pending ?? local.pending
-  const page =
-    result?.page ?? Math.min(Math.max(1, Math.ceil(rows.length / 8)), pageNumber(params.get("page")))
-  const total = result?.total ?? rows.length
-  const visible = paged ? rows : rows.slice((page - 1) * 8, page * 8)
+  const { options, pending, page, total, visible } = pipelinePage({
+    items,
+    scope,
+    env,
+    q: paged ? term : q,
+    status,
+    sort,
+    pins,
+    result,
+    requested: params.get("page"),
+  })
   const loading = project
     ? columns.some((e) => catalogs[e].isPending && !catalogs[e].isFetched)
     : directory.isPending
@@ -200,7 +197,7 @@ export default function PipelineDirectory({ project }: { project?: string }) {
             Checking {pending} · Counts may change
           </span>
         )}
-        {!project && <QueryFeedback query={directory} />}
+        {!project && (searching ? <LoadingState list /> : <QueryFeedback query={directory} />)}
         {project && loading && !items.length && (
           <span role="status" className="text-sm text-muted-foreground">
             Loading pipelines…
@@ -236,7 +233,7 @@ export default function PipelineDirectory({ project }: { project?: string }) {
                 <TableRow
                   key={g.project + ":" + g.dag}
                   className={
-                    "@max-3xl/main:grid @max-3xl/main:p-3 [&_td]:p-0 @3xl/main:[&_td]:p-4 " +
+                    "@max-3xl/main:grid @max-3xl/main:p-3 [&_td]:p-0 @3xl/main:[&_td]:px-4 @3xl/main:[&_td]:py-3 " +
                     (failed ? "bg-destructive-subtle/50 shadow-[inset_3px_0_var(--destructive)]" : "")
                   }
                 >
@@ -286,7 +283,7 @@ export default function PipelineDirectory({ project }: { project?: string }) {
                             <button
                               type="button"
                               data-resource-key={pipelineLink(item)}
-                              className="focus-ring block w-full cursor-pointer rounded-lg p-2 text-left hover:bg-muted"
+                              className="focus-ring block w-full cursor-pointer rounded-lg py-1 text-left hover:bg-muted"
                               aria-label={item.dag + " " + e + " details"}
                               onClick={() => select(item)}
                             >
@@ -304,6 +301,7 @@ export default function PipelineDirectory({ project }: { project?: string }) {
             })}
           </EnvironmentTable>
         ) : (
+          (project || !searching) &&
           !loading &&
           !pending &&
           !directory.error && (

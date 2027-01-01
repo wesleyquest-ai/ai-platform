@@ -1,129 +1,18 @@
+import {NamespaceRow,NamespaceDetail} from "./namespace-row"
 import { Distribution } from "./distribution"
 import { ProjectQuotas } from "./project-quotas"
-import { CopyButton } from "@/components/operations/copy-button"
-import { PageToolbar, ResourceHeader } from "@/components/common/page-toolbar"
+import { PageToolbar } from "@/components/common/page-toolbar"
 import { compareValues } from "@/lib/list"
 import { ResourcePage, useResourceNavigation } from "@/components/common/resource-page"
 import { Choice, SearchField, ClearFilters } from "@/components/common/filters"
-import { ArrowDown, ArrowRight, ArrowUp, ArrowUpDown } from "lucide-react"
-import { Link, useSearchParams } from "react-router"
+import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react"
+import { useSearchParams } from "react-router"
 import { useUrlFilter } from "@/hooks/use-url-filter"
 import { Card, CardDescription, CardTitle } from "@/components/ui/card"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import type { ComputeResources, UsageGroup } from "./api"
-import { metrics, UsageShare } from "./utilization"
+import { metrics } from "./utilization"
 import { usageGroups } from "./usage-groups"
-
-type Namespace = UsageGroup["namespaces"][number] & { name: UsageGroup["name"] }
-
-function NamespaceRow({
-  row,
-  total,
-  toggle,
-}: {
-  row: Namespace
-  total: ComputeResources
-  toggle: () => void
-}) {
-  return (
-    <>
-      <TableRow className="cursor-pointer tabular-nums max-sm:grid max-sm:px-3 max-sm:py-2" onClick={toggle}>
-        <TableCell className="py-3 sm:pl-5">
-          <button
-            type="button"
-            className="focus-ring flex w-full items-center gap-2 rounded text-left"
-            data-resource-key={row.namespace}
-            onClick={(event) => {
-              event.stopPropagation()
-              toggle()
-            }}
-          >
-            <span className="min-w-0 font-semibold whitespace-normal [overflow-wrap:anywhere]">
-              {row.namespace}
-              <span className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground">
-                <span
-                  aria-hidden
-                  className="size-2.5 shrink-0 rounded-sm"
-                  style={{ backgroundColor: usageGroups[row.name].backgroundColor }}
-                />
-                {usageGroups[row.name].label}
-                {row.active_pods == null ? " · Unknown" : row.active_pods === 0 ? " · Idle" : ""}
-              </span>
-            </span>
-          </button>
-        </TableCell>
-        <TableCell className="tabular-nums">
-          <span className="sm:hidden">Active pods · </span>
-          {row.active_pods ?? "—"}
-        </TableCell>
-        {metrics.map((metric) => (
-          <TableCell key={metric.key} className="whitespace-normal sm:pr-6">
-            <UsageShare metric={metric} usage={row.usage} total={total} name={row.namespace} />
-          </TableCell>
-        ))}
-      </TableRow>
-    </>
-  )
-}
-
-function NamespaceDetail({ row, total }: { row: Namespace; total: ComputeResources }) {
-  return (
-    <>
-      <ResourceHeader
-        name={row.namespace}
-        actions={<CopyButton text={row.namespace} label="Copy namespace" />}
-      >
-        {usageGroups[row.name].label}
-        {row.active_pods == null ? " · Unknown" : row.active_pods === 0 ? " · Idle" : ""}
-      </ResourceHeader>
-      <div className="min-h-0 space-y-5 overflow-y-auto py-4 text-sm">
-        <h3 className="font-medium">Share of cluster usage</h3>
-        {metrics.map((metric) => (
-          <section key={metric.key} className="space-y-1">
-            <h4 className="hidden text-xs text-muted-foreground @2xl/main:block">{metric.title}</h4>
-            <UsageShare metric={metric} usage={row.usage} total={total} name={row.namespace} />
-          </section>
-        ))}
-        {row.name === "projects" && (
-          <Link
-            className="focus-ring mb-2 inline-block font-medium text-primary hover:underline"
-            to={`/projects/${encodeURIComponent(row.namespace.replace(/-(dev|prod)$/, ""))}/resources?env=${row.namespace.endsWith("-prod") ? "prod" : "dev"}`}
-          >
-            Open environment <ArrowRight className="inline size-4" aria-hidden />
-          </Link>
-        )}
-        <Table
-          aria-label={row.namespace + " resource details"}
-          className="table-fixed tabular-nums max-sm:text-xs"
-        >
-          <TableHeader>
-            <TableRow>
-              <TableHead>Resource</TableHead>
-              <TableHead>Usage</TableHead>
-              <TableHead>Requests</TableHead>
-              <TableHead>Limits</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {metrics.map(({ key, title, format }) => (
-              <TableRow key={key}>
-                <TableCell className="font-medium">{title}</TableCell>
-                {(["usage", "requests", "limits"] as const).map((field) => {
-                  const amount = row[field]?.[key]
-                  return (
-                    <TableCell className="whitespace-normal" key={field}>
-                      {amount == null ? "—" : format(amount)}
-                    </TableCell>
-                  )
-                })}
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-    </>
-  )
-}
 
 export function Namespaces({ groups, total }: { total: ComputeResources; groups: UsageGroup[] }) {
   const { id: selectedName, open: select, close } = useResourceNavigation("namespace", [])
@@ -177,7 +66,7 @@ export function Namespaces({ groups, total }: { total: ComputeResources; groups:
       </ResourcePage>
     )
   return (
-    <div className="grid min-w-0 gap-4">
+    <div className="grid min-w-0 gap-3">
       <nav aria-label="Namespace view" className="flex gap-1">
         {["Usage", "Project quotas"].map((name, i) => (
           <button
@@ -194,8 +83,8 @@ export function Namespaces({ groups, total }: { total: ComputeResources; groups:
       {!quotas && groups.length > 0 && (
         <Distribution groups={groups} total={total} selected={group} onSelect={setGroup} />
       )}
-      <Card className="min-w-0 gap-4 overflow-hidden py-5 shadow-none">
-        <div className="space-y-1 px-5">
+      <Card className="min-w-0 gap-3 overflow-hidden py-4 shadow-none">
+        <div className="space-y-1 px-4">
           <CardTitle>
             <h2>{quotas ? "Environment budgets" : "Namespace usage"}</h2>
           </CardTitle>
@@ -205,7 +94,7 @@ export function Namespaces({ groups, total }: { total: ComputeResources; groups:
               : `${group === "all" ? "Cluster usage" : usageGroups[group].label} · ${rows.length} of ${all.length} namespaces`}
           </CardDescription>
         </div>
-        <PageToolbar className="px-5">
+        <PageToolbar className="px-4">
           <SearchField label="Search namespaces" value={search} onChange={setSearch} />
           {!quotas && (
             <Choice
@@ -229,13 +118,13 @@ export function Namespaces({ groups, total }: { total: ComputeResources; groups:
         ) : (
           <>
             {searching ? (
-              <p className="px-5 text-xs text-muted-foreground">Searching all activity states</p>
+              <p className="px-4 text-xs text-muted-foreground">Searching all activity states</p>
             ) : (
               activity === "active" &&
               unknown > 0 && (
                 <button
                   type="button"
-                  className="focus-ring mx-5 self-start text-sm text-primary hover:underline"
+                  className="focus-ring mx-4 self-start text-sm text-primary hover:underline"
                   onClick={() => setActivity("unknown")}
                 >
                   View unknown activity · {unknown}
@@ -278,7 +167,7 @@ export function Namespaces({ groups, total }: { total: ComputeResources; groups:
                 ))}
               </TableBody>
             </Table>
-            {!rows.length && <p className="px-5 text-sm text-muted-foreground">No matching namespaces.</p>}
+            {!rows.length && <p className="px-4 text-sm text-muted-foreground">No matching namespaces.</p>}
           </>
         )}
       </Card>

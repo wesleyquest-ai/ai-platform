@@ -1,26 +1,25 @@
 import { apiQuery } from "@/lib/api"
-export type Group = { project: string; name: string; subjects: string[]; role: string; revision?: string }
 export type Account = { last_login_at?: string | null; id: string; username: string; roles: Record<string, string> }
-export function directoryQuery(
+export function usersQuery(
   q: string,
   page: number,
   project = "",
   role = "",
-  groups = false,
   unassigned = false,
+  sort = "",
 ) {
-  const key = "/admin/directory"
-  return apiQuery<{ has_groups?: boolean; users: Account[]; groups: Group[]; more: boolean }>(
+  const key = "/admin/users"
+  return apiQuery<{ users: Account[]; more: boolean }>(
     key +
       "?" +
       new URLSearchParams({
         q,
-        include_groups: String(groups),
+        ...(sort ? {sort} : {}),
         unassigned: String(unassigned),
         page: String(page),
         ...(project ? { project } : {}),
         ...(role ? { role } : {}),
       }),
-    [key, q, page, project, role, groups, unassigned],
+    [key, q, page, project, role, unassigned, sort],
   )
 }

@@ -1,8 +1,7 @@
 import { ViewTabs } from "@/components/common/view-tabs"
 import { Tabs, TabsTrigger, TabsContent } from "@/components/ui/tabs"
-import { QuotaMeter } from "@/components/common/resource-meter"
 import { useDashboardQuery } from "@/lib/dashboard-query"
-import { Favorite, roleFor, usePreferences, type ProjectInfo } from "./preferences"
+import { roleFor, usePreferences } from "./preferences"
 import { useUrlFilter } from "@/hooks/use-url-filter"
 import { useMemo } from "react"
 import { Button } from "@/components/ui/button"
@@ -18,120 +17,27 @@ import type { Editor } from "./project-manager"
 import { latestProjects } from "@/components/operations/api"
 import { useQuery } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
-import { FolderKanban } from "lucide-react"
+import {projectColumn,statusColumn,podColumn,demoColumns,demoPreviewColumns,secondaryColumns,type ProjectRow} from "./project-columns"
 import { Link } from "react-router"
 import { DataTable } from "@/components/common/data-table"
 import { StatusBadge } from "@/components/common/status-badge"
 import { mineQuery } from "../workspaces/api"
 import { hasWorkspaceRole } from "@/config/navigation"
-import { attentionStatuses, type KubernetesProject, type Project, type ProjectDirectory } from "./api"
+import { attentionStatuses, type ProjectDirectory } from "./api"
 
 import { metrics } from "../infrastructure/utilization"
 import type { ComputeResources } from "../infrastructure/api"
 export type ProjectUsage = Record<string, { usage: ComputeResources }>
-type ProjectRow = (Project | KubernetesProject) & { info?: ProjectInfo }
-
-const projectColumn: ColumnDef<ProjectRow> = {
-  id: "name",
-  accessorFn: (row) => row.name + " " + row.id,
-  header: "Project",
-  cell: ({ row }) => (
-    <div className="flex min-w-0 items-center gap-1 @lg/table:min-w-48">
-      <Favorite id={row.original.id} info={row.original.info} />
-      <Link
-        title={row.original.info?.description}
-        className="focus-ring inline-flex max-w-full items-center gap-2 font-semibold whitespace-normal hover:text-primary"
-        to={`/projects/${encodeURIComponent(row.original.id)}`}
-      >
-        <span className="hidden size-7 shrink-0 place-items-center rounded-md bg-muted/70 text-primary @lg/table:grid">
-          <FolderKanban className="size-4" aria-hidden="true" />
-        </span>
-        <span className="min-w-0 [overflow-wrap:anywhere]">
-          {row.original.name}
-          {row.original.name !== row.original.id && (
-            <span className="block text-xs font-normal text-muted-foreground">{row.original.id}</span>
-          )}
-          {"pod_count" in row.original && row.original.pod_count != null && (
-            <span className="block text-xs font-normal text-muted-foreground @lg/table:hidden">
-              {row.original.development_status && (
-                <span className="block">Dev · {row.original.development_status}</span>
-              )}
-              {row.original.production_status && (
-                <span className="block">Prod · {row.original.production_status}</span>
-              )}
-              Pods · {row.original.pod_count}
-              {row.original.pod_quota && " / " + row.original.pod_quota}
-            </span>
-          )}
-        </span>
-      </Link>
-    </div>
-  ),
-}
-
-const namespaceColumn: ColumnDef<ProjectRow> = { accessorKey: "namespace", header: "Namespace" }
-const statusColumn: ColumnDef<ProjectRow> = {
-  accessorKey: "status",
-  header: "Status",
-  filterFn: (row, _, value) =>
-    value === "attention" ? attentionStatuses.has(row.original.status) : row.original.status === value,
-  cell: ({ row }) => <StatusBadge status={row.original.status} />,
-}
-
-const demoColumns: ColumnDef<ProjectRow>[] = [
-  projectColumn,
-  statusColumn,
-  { accessorKey: "team", header: "Team" },
-  { accessorKey: "environment", header: "Environment" },
-  namespaceColumn,
-]
-
-const podColumn: ColumnDef<ProjectRow> = {
-  accessorKey: "pod_count",
-  header: "Pods",
-  cell: ({ row }) =>
-    "pod_count" in row.original ? (
-      row.original.pod_count == null ? (
-        "Unavailable"
-      ) : (
-        <div className="min-w-20 space-y-2 text-xs tabular-nums">
-          {row.original.pod_count}
-          {row.original.pod_quota ? " / " + row.original.pod_quota : ""}
-          <QuotaMeter
-            resource="pods"
-            label={row.original.id + " pod quota"}
-            used={row.original.pod_count}
-            hard={row.original.pod_quota ?? null}
-          />
-        </div>
-      )
-    ) : null,
-}
-
-const demoPreviewColumns = [projectColumn, statusColumn]
-const secondaryColumns = [
-  "dev",
-  "prod",
-  "updated",
-  "team",
-  "environment",
-  "namespace",
-  "lifecycle",
-  "pod_count",
-  "role",
-  "members",
-  "workspaces",
-]
-
 export function ProjectTable({
   projects,
   usage,
-  preview = false,
+  busy, preview = false,
   edit,
 }: {
   edit?: (editor: Editor) => void
   projects: ProjectDirectory
   usage?: ProjectUsage
+  busy?: boolean
   preview?: boolean
 }) {
   const user = useQuery(sessionQuery).data?.user
@@ -335,6 +241,7 @@ export function ProjectTable({
       data={data}
       columns={columns}
       noun="projects"
+      busy={busy}
       preview={preview}
       extraStatuses={["attention"]}
       secondaryColumns={secondaryColumns}

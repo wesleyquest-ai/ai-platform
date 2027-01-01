@@ -25,6 +25,12 @@ export function buildConfig(
   if (!/^[a-z0-9][a-z0-9.-]*(:[0-9]+)?(\/[a-z0-9][a-z0-9._-]*)+$/.test(image)) return
   const build = `docker build -f '${context}/${file}' -t "$IMAGE:$SHA" --label "org.opencontainers.image.revision=$SHA" --label "org.opencontainers.image.source=$SOURCE" '${context}'
 if [ -f '${context}/tests/check.sh' ]; then (cd '${context}' && bash tests/check.sh "$IMAGE:$SHA"); fi`
+  const publish = (lookup: string) => `docker push "$IMAGE:$SHA"
+${lookup}
+if [ "$head" = "$SHA" ]; then
+  docker tag "$IMAGE:$SHA" "$IMAGE:dev"
+  docker push "$IMAGE:dev"
+fi`
   const indent = (s: string, n: number) =>
     s
       .split("\n")
@@ -68,12 +74,7 @@ ${indent(build, 10)}
         env:
           GH_TOKEN: \${{ github.token }}
         run: |
-          docker push "$IMAGE:$SHA"
-          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
-          if [ "$head" = "$SHA" ]; then
-            docker tag "$IMAGE:$SHA" "$IMAGE:dev"
-            docker push "$IMAGE:dev"
-          fi
+${indent(publish('head=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)'), 10)}
 `,
     }
   return {
@@ -95,12 +96,7 @@ service-image:
       SOURCE="$CI_PROJECT_URL"
 ${indent(build, 6)}
       echo "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" -u "$CI_REGISTRY_USER" --password-stdin
-      docker push "$IMAGE:$SHA"
-      head=$(git ls-remote origin "refs/heads/$CI_COMMIT_BRANCH" | cut -f1)
-      if [ "$head" = "$SHA" ]; then
-        docker tag "$IMAGE:$SHA" "$IMAGE:dev"
-        docker push "$IMAGE:dev"
-      fi
+${indent(publish('head=$(git ls-remote origin "refs/heads/$CI_COMMIT_BRANCH" | cut -f1)'), 6)}
 `,
   }
 }

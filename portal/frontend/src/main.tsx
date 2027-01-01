@@ -1,3 +1,4 @@
+import { readPreference } from "@/lib/storage"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { App } from "@/app/App"
@@ -18,7 +19,7 @@ window.addEventListener("vite:preloadError", event => {
   window.location.reload()
 })
 
-const preference = localStorage.getItem("portal-theme")
+const preference = readPreference("portal-theme")
 const dark = preference ? preference === "dark" : matchMedia("(prefers-color-scheme: dark)").matches
 document.documentElement.classList.toggle("dark", dark)
 

@@ -35,7 +35,7 @@ export function ProjectMenu({ admin, base, section }: { admin: boolean; base: st
 }
 export function ProjectTabs({ section, workspaces }: { section: string; workspaces: boolean }) {
   return (
-    <ViewTabs label="Project sections" value={section}>
+    <ViewTabs wrap label="Project sections" value={section}>
       {projectSections
         .filter((key) => key !== "workspaces" || workspaces)
         .map((key) => (

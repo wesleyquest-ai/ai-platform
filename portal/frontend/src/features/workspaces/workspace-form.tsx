@@ -1,3 +1,4 @@
+import {fields,sizes,lastSettings,type Settings} from "./workspace-presets"
 import { usePreference } from "@/hooks/use-preference"
 import { useDashboardQuery, validationRefreshMs } from "@/lib/dashboard-query"
 import { cpuLabel, memoryLabel, storageLabel } from "@/lib/format-compute"
@@ -16,36 +17,6 @@ import { WorkspaceCapacity } from "./workspace-capacity"
 const defaults = { cpu: 500, memory: 1024, gpu: 0, home: 10 }
 const presetStyle =
   "focus-ring rounded-lg border bg-card p-3 text-left hover:bg-accent disabled:cursor-not-allowed disabled:bg-muted aria-pressed:border-primary aria-pressed:ring-1 aria-pressed:ring-primary"
-
-const sizes = [
-  ["Small", 500, 1024],
-  ["Medium", 2000, 4096],
-  ["Large", 4000, 8192],
-] as const
-const fields = [
-  ["cpu", "CPU (cores)", 100, 128000],
-  ["memory", "Memory (GiB)", 256, 1048576],
-  ["gpu", "GPU", 0, 16],
-  ["home", "Home (GiB)", 1, 4096],
-] as const
-
-type Settings = Pick<Workspace, "image" | "cpu" | "memory" | "gpu" | "home">
-function lastSettings(saved: string, images: string[]): Settings | undefined {
-  if (!saved) return
-  try {
-    const settings: Settings = JSON.parse(saved)
-    if (
-      images.includes(settings.image) &&
-      fields.every(
-        ([key, , min, max]) =>
-          Number.isInteger(settings[key]) && settings[key] >= min && settings[key] <= max,
-      )
-    )
-      return settings
-  } catch {
-    // Ignore unreadable preferences.
-  }
-}
 
 export function WorkspaceForm({
   project,

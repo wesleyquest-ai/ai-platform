@@ -36,7 +36,7 @@ async def reconcile(ctx, project):
     db = ctx.auth.memberships
     async with db.pool.connection() as conn:
         result = await conn.execute(
-            "SELECT subject FROM effective_members WHERE issuer=%s AND project=%s "
+            "SELECT subject FROM project_members WHERE issuer=%s AND project=%s "
             "AND role IN ('owner','developer')",
             (db.issuer, project),
         )

@@ -46,3 +46,11 @@
 table[data-environments]:not(:has(td[data-row-action]:not(:empty))) [data-row-action] {
   display: none;
 }
+
+/* Indicate additional tabs without consuming space in the scrollable strip. */
+[data-more-left], [data-more-right] {
+  mask-image: linear-gradient(to right, transparent, black var(--edge-left, 0px),
+    black calc(100% - var(--edge-right, 0px)), transparent);
+}
+[data-more-left] { --edge-left: 1rem; }
+[data-more-right] { --edge-right: 1rem; }

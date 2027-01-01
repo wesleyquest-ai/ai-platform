@@ -1,3 +1,4 @@
+import { readPreference, savePreference } from "@/lib/storage"
 import {activityKey} from "@/components/operations/api"
 import { postApi } from "@/lib/api"
 import { projectQuery } from "../projects/api"
@@ -12,11 +13,7 @@ function recentKey(userId: string) {
 }
 
 export function recentWorkspace(userId: string) {
-  try {
-    return localStorage.getItem(recentKey(userId))
-  } catch {
-    return null
-  }
+  return readPreference(recentKey(userId))
 }
 
 function openEditor(url: string, ticket: string, preview: boolean) {
@@ -56,11 +53,7 @@ export function useWorkspaceChange(project: string, id = "create") {
         if (port === undefined) {
           const user = client.getQueryData(sessionQuery.queryKey)?.user
           if (user) {
-            try {
-              localStorage.setItem(recentKey(user.id), project + "/" + path.split("/")[1])
-            } catch {
-              /* Storage is optional. */
-            }
+            savePreference(recentKey(user.id), project + "/" + path.split("/")[1])
           }
         }
         openEditor(result.url, result.ticket, port !== undefined)

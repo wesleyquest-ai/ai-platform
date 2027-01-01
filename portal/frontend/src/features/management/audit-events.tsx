@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/datetime"
 import { StatusBadge } from "@/components/common/status-badge"
 import { ChevronRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -79,7 +80,7 @@ export function AuditEvents({
                 {event.username}
               </span>
               <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                <time dateTime={event.occurred_at}>{new Date(event.occurred_at).toLocaleString()}</time>
+                <time dateTime={event.occurred_at}>{formatDateTime(event.occurred_at)}</time>
                 <ChevronRight aria-hidden className="ml-auto size-4 shrink-0 group-open:rotate-90" />
               </span>
             </span>

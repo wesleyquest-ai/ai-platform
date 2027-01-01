@@ -1,3 +1,4 @@
+import { FilterOptions } from "@/components/common/filter-options"
 import { ServiceDetail } from "./service-detail"
 import { Link } from "react-router"
 import { ResourceHeader } from "@/components/common/page-toolbar"
@@ -5,7 +6,7 @@ import { CopyButton } from "@/components/operations/copy-button"
 import { PageToolbar } from "@/components/common/page-toolbar"
 import { EnvironmentBadge } from "@/components/common/environment-badge"
 import { compareValues } from "@/lib/list"
-import { ResourceBar } from "@/components/common/resource-meter"
+import {Meter} from "./service-meter"
 import { Choice, SearchField, ClearFilters } from "@/components/common/filters"
 import { MetricHelp } from "./metric-help"
 import { useUrlFilter } from "@/hooks/use-url-filter"
@@ -15,44 +16,9 @@ import { SummaryCards } from "@/components/common/summary-cards"
 
 import { Card, CardDescription, CardTitle } from "@/components/ui/card"
 import { StatusBadge } from "@/components/common/status-badge"
-import { percentage, usagePercent } from "@/lib/format-compute"
-import type { InfrastructureSnapshot, NamespaceMetrics } from "./api"
+import type { InfrastructureSnapshot } from "./api"
 import { platformServices, servicePriority } from "./platform"
 import { metrics } from "./utilization"
-
-function Meter({ row, metric }: { row: NamespaceMetrics; metric: (typeof metrics)[number] }) {
-  const { key, title, format } = metric
-  const used = row.usage[key]
-  const requested = row.requests?.[key]
-  const ratio = usagePercent(used, requested)
-  return (
-    <span className="grid min-w-0 gap-2">
-      <span className="flex flex-wrap items-baseline justify-between gap-1">
-        <span className="text-xs text-muted-foreground">{title}</span>
-        <span className="font-medium">
-          {used == null ? "—" : format(used)}
-          <span className="font-normal text-muted-foreground">
-            {" "}
-            / {requested == null ? "—" : format(requested)}
-          </span>
-        </span>
-      </span>
-      <span className="flex items-center gap-2">
-        <span className="min-w-0 flex-1">
-          {ratio != null && (
-            <ResourceBar resource={key} percent={ratio} label={title + " usage over requests"} />
-          )}
-        </span>
-        <span className="min-w-11 text-right text-xs text-muted-foreground">
-          {ratio == null ? "—" : percentage(ratio)}
-          {ratio != null && ratio > 100 && (
-            <span className="block font-medium text-foreground">Above request</span>
-          )}
-        </span>
-      </span>
-    </span>
-  )
-}
 
 export function Services({ data }: { data: InfrastructureSnapshot }) {
   const services = platformServices(data)
@@ -154,7 +120,7 @@ export function Services({ data }: { data: InfrastructureSnapshot }) {
     return [label, value, false, note] as const
   }
   return (
-    <div className="grid min-w-0 gap-4">
+    <div className="grid min-w-0 gap-3">
       <SummaryCards
         items={[
           ["Platform services", rows.length],
@@ -173,13 +139,14 @@ export function Services({ data }: { data: InfrastructureSnapshot }) {
         ]}
       />
       <Card className="min-w-0 gap-0 divide-y overflow-hidden py-0 shadow-none">
-        <div className="p-5">
+        <div className="px-4 py-3">
           <CardTitle>
             <h2>Platform services</h2>
           </CardTitle>
           <CardDescription className="mt-1">Ready / active pods · Usage / requests</CardDescription>
-          <PageToolbar className="mt-4">
+          <PageToolbar className="mt-3">
             <SearchField label="Search services or namespaces" value={search} onChange={setSearch} />
+<FilterOptions count={[environment, filter!=="all",sort!=="attention"].filter(Boolean).length}>
             <Choice
               label="Environment"
               value={environment}
@@ -214,6 +181,7 @@ export function Services({ data }: { data: InfrastructureSnapshot }) {
                 ["memory_bytes", "Highest memory usage"],
               ]}
             />
+</FilterOptions>
             {(search || environment || filter !== "all" || sort !== "attention") && (
               <ClearFilters clear={() => reset({})} />
             )}
@@ -252,7 +220,7 @@ export function Services({ data }: { data: InfrastructureSnapshot }) {
             <div key={row.namespace} className="min-w-0">
               <button
                 type="button"
-                className="focus-ring grid w-full cursor-pointer items-center gap-3 px-5 py-3 text-left text-sm tabular-nums hover:bg-muted/40 @3xl/main:grid-cols-[1.3fr_1fr_1fr] @3xl/main:gap-8"
+                className="focus-ring grid w-full cursor-pointer items-center gap-3 px-4 py-3 text-left text-sm tabular-nums hover:bg-muted/40 @3xl/main:grid-cols-[1.3fr_1fr_1fr] @3xl/main:gap-8"
                 data-resource-key={row.namespace}
                 onClick={() => open(row.namespace)}
               >
@@ -285,7 +253,7 @@ export function Services({ data }: { data: InfrastructureSnapshot }) {
             </div>
           )
         })}
-        <p className="px-5 py-3 text-xs text-muted-foreground">
+        <p className="px-4 py-3 text-xs text-muted-foreground">
           Usage can exceed requests.{" "}
           <MetricHelp label="How service usage is measured">
             CPU is averaged over 5 minutes. Memory shows the working set. A dash indicates a missing value or

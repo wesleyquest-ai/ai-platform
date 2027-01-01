@@ -28,7 +28,7 @@ export function ProjectSwitcher({ id, section }: { id: string; section?: string 
       searchLabel="Find a project"
       value={id}
       currentLabel={current?.name || id}
-      className="min-w-0 max-w-56 border-0 px-1 shadow-none"
+      className="min-w-0 w-full max-w-56 border-0 px-1 shadow-none"
       options={[
         ["$home", "Project overview"],
         ...(data?.items

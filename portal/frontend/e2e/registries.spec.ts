@@ -23,7 +23,7 @@ test("an administrator can test, save and reopen a registry without retrieving t
   await expect(page.getByText(/Manifest verified/)).toBeVisible()
   expect(saved).toBe(false)
   await page.getByRole("button",{name:"Verify and save"}).click()
-  await page.getByRole("button",{name:"Edit",exact:true}).click()
+  await page.getByRole("button",{name:"Edit images",exact:true}).click()
   await expect(page.getByLabel("Pull token")).toHaveValue("")
   await expect(page.getByLabel("Registry host")).toHaveValue("registry.example.org")
 })

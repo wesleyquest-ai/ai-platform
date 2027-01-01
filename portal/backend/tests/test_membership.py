@@ -162,6 +162,10 @@ def test_membership_api_across_replicas(tmp_path):
         assert admin.post(url, json=edit, headers=headers).status_code == 200
         assert other.get(session).json()["user"]["roles"] == {"project-c": "owner"}
         assert other.get(url).status_code == 200
+        assert other.get(url + "?q=LIC&role=owner").json()[0]["username"] == "alice"
+        assert other.get(url + "?q=bob").json() == []
+        assert other.get(url + "?role=developer").json() == []
+        assert other.get("/api/v1/admin/users?q=alice").status_code == 403
         assert other.post(target, json=star).status_code == 403
         assert other.post(target, json=star, headers=headers).status_code == 200
         assert other.post(target, json={"action": "visit"}, headers=headers).status_code == 200

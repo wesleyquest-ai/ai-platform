@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/lib/datetime"
 import { CopyButton } from "@/components/operations/copy-button"
 import { RelativeTime } from "@/components/common/refresh"
 import type { Release } from "./api"
@@ -37,7 +38,7 @@ export function ReleaseHistory({
             <code className="min-w-0 break-all text-xs">{revision ?? "—"}</code>
             {revision && <CopyButton text={revision} label="Copy revision" />}
           </div>
-          {deployed && <p className="text-xs text-muted-foreground">{new Date(deployed).toLocaleString()}</p>}
+          {deployed && <p className="text-xs text-muted-foreground">{formatDateTime(deployed)}</p>}
 
           {change?.content}
         </>
@@ -56,7 +57,7 @@ export function ReleaseHistory({
             <div className="mt-2 grid gap-1" key={index}>
               <span className="text-muted-foreground">
                 {index ? "Latest" : "Previous"} ·{" "}
-                {entry.deployed && new Date(entry.deployed).toLocaleString()}
+                {entry.deployed && formatDateTime(entry.deployed)}
               </span>
               <code className="break-all">{entry.revision}</code>
             </div>

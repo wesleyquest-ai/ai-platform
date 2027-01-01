@@ -16,11 +16,12 @@ Run from `portal/frontend` with Node.js 22. The tests start Vite preview on loop
 
 ```sh
 npm ci
-npm run lint
-npm run build
+npm run check
 npx playwright install --with-deps --only-shell chromium
 npm run test:e2e
 ```
+
+The shared `npm run check` command runs lint, unit tests, unused code and duplication checks, and the production build with type checking. The service CI tests use Bash with local stand-ins for Git, GitHub CLI and Docker.
 
 The browser installation step needs network access and permission to install system dependencies. On a prepared machine, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to a compatible Chromium executable and skip installation. Rebuild after changing source files. Playwright keeps failure traces in `test-results/`. Both portal image pipelines run the browser tests before publishing the frontend.
 

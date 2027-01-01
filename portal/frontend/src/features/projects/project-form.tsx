@@ -1,25 +1,23 @@
+import { ProductionFields } from "./production-fields"
+import { ProjectSaved } from "./project-saved"
+import { ProjectIdentity } from "./project-identity"
 import type { Editor } from "./project-manager"
-import { activityKey } from "@/components/operations/api"
 import { useDraftGuard } from "@/components/common/unsaved-changes"
 import { useDevelopmentQuota } from "./use-development-quota"
 import { ProjectReview } from "./project-review"
-import { projectsQuery, projectQuery } from "./api"
-import { productionQuery } from "./production"
 import { NodeCapacity } from "../infrastructure/node-capacity"
 import { DeleteProject } from "./deletions"
 import { cpuLabel, memoryLabel } from "@/lib/format-compute"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation } from "@tanstack/react-query"
 import { useState, type FormEvent } from "react"
 import { ErrorState, LoadingState } from "@/components/common/feedback"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { combined, defaults, optionsQuery, type Options } from "./management-api"
-import { ProjectState } from "./project-state"
+import { combined, defaults, type Options } from "./management-api"
 import { CapacityPreview } from "./capacity-preview"
 
-import { Link } from "react-router"
 import { ResourceEditor } from "./resource-editor"
-import { fields, type Field, parseQuota, toInputs } from "./quota-input"
+import { parseQuota, toInputs } from "./quota-input"
 
 import { buildChange, validateId, submit, type Change } from "./project-change"
 import { validateCapacity, validStorage } from "./project-validation"
@@ -50,7 +48,6 @@ export function ProjectForm({
   const prod = parseQuota(prodInputs)
   const [storageInput, setStorage] = useState<string>()
   const [projectId, setProjectId] = useState("")
-  const [touched, setTouched] = useState(false)
   const idError = mode === "create" ? validateId(projectId, options) : undefined
   const {
     inputs,
@@ -72,7 +69,6 @@ export function ProjectForm({
       }
     : previous?.production
   const total = combined(development, production)
-  const client = useQueryClient()
   const [review, setReview] = useState<Change | null>(null)
   const { cluster, reserve, rows, snapshot, minima, allocated, needsCapacity } = useProjectCapacity(
     editor,
@@ -147,38 +143,7 @@ export function ProjectForm({
     if (mode === "create") setReview(change)
     else mutation.mutate(change)
   }
-  if (mutation.data)
-    return (
-      <div role="status" className="space-y-3">
-        <p>Saved to GitOps. Checking the catalog and Kubernetes quota.</p>
-        <ProjectState id={mutation.variables.id} expected={mutation.variables.project} operation={action} />
-        {action === "create" && <p>When the project is active, open Members to assign roles.</p>}
-        {mutation.data.operation_id && (
-          <Link
-            className="mr-4 text-primary underline"
-            to={"/activity?resource=project&operation=" + mutation.data.operation_id}
-          >
-            View operation
-          </Link>
-        )}
-        <a className="mr-4 text-primary underline" href={mutation.data.url} target="_blank" rel="noreferrer">
-          View commit {mutation.data.commit.slice(0, 8)}
-        </a>
-        <Button
-          variant="outline"
-          onClick={() => {
-            void client.invalidateQueries({ queryKey: optionsQuery.queryKey })
-            void client.invalidateQueries({ queryKey: activityKey })
-            void client.invalidateQueries(projectsQuery)
-            void client.invalidateQueries(projectQuery(mutation.variables.id))
-            void client.invalidateQueries(productionQuery(mutation.variables.id))
-            close()
-          }}
-        >
-          Close
-        </Button>
-      </div>
-    )
+  if (mutation.data) return <ProjectSaved result={mutation.data} change={mutation.variables} close={close} />
   return (
     <form onChangeCapture={guard.edit} onSubmit={send}>
       {guard.prompt}
@@ -194,62 +159,13 @@ export function ProjectForm({
           </section>
         )}
         <div className={review ? "hidden" : "grid gap-4 sm:grid-cols-2"} key={action + selected}>
-          {!previous && (
-            <div className="min-w-0 space-y-1">
-              <label htmlFor="project-id">Project ID</label>
-              <Input
-                id="project-id"
-                name="id"
-                placeholder="project-c"
-                required
-                autoCapitalize="none"
-                spellCheck={false}
-                autoComplete="off"
-                value={projectId}
-                aria-describedby="id-feedback"
-                aria-invalid={!!idError && touched}
-                onBlur={() => setTouched(true)}
-                onPaste={(e) => {
-                  const text = e.clipboardData.getData("text")
-                  if (/[\n\r]/.test(text)) {
-                    e.preventDefault()
-                    setTouched(true)
-                    setProjectId(text.replace(/[\n\r]/g, " "))
-                  }
-                }}
-                onChange={(e) => {
-                  setTouched(true)
-                  setProjectId(e.target.value)
-                }}
-              />
-              <p
-                id="id-feedback"
-                aria-live="polite"
-                className={touched && idError ? "text-xs text-destructive" : "text-xs text-muted-foreground"}
-              >
-                {touched && idError
-                  ? idError
-                  : "Permanent ID · project- + lowercase letters, digits or hyphens"}
-              </p>
-            </div>
-          )}
-          {!prodOnly && mode !== "resources" && (
-            <label>
-              Display name
-              <Input name="name" defaultValue={previous?.name} required pattern=".*\S.*" maxLength={80} />
-            </label>
-          )}
-          {!prodOnly && mode !== "resources" && (
-            <label className="sm:col-span-2">
-              Description (optional)
-              <Input
-                name="description"
-                defaultValue={previous?.description}
-                placeholder="What is this project for?"
-                maxLength={300}
-              />
-            </label>
-          )}
+          <ProjectIdentity
+            previous={previous}
+            projectId={projectId}
+            setProjectId={setProjectId}
+            idError={idError}
+            showName={!prodOnly && mode !== "resources"}
+          />
           {mode !== "edit" && (
             <>
               {options.enabled && (
@@ -367,45 +283,20 @@ export function ProjectForm({
                 </label>
               )}
               {enableProduction && (
-                <section className="col-span-full grid gap-4 rounded-lg border p-4 sm:grid-cols-2">
-                  <div className="col-span-full space-y-1">
-                    <h3 className="font-semibold">Production resources</h3>
-                    <p className="text-xs text-muted-foreground">
-                      Separate namespace and quotas. Project deletion is blocked while production is
-                      configured.
-                    </p>
-                  </div>
-                  {(Object.keys(fields) as Field[]).map((key) => (
-                    <label className="space-y-1" key={key}>
-                      {fields[key].label}
-                      <Input
-                        inputMode="decimal"
-                        required
-                        value={prodInputs[key]}
-                        aria-invalid={!!prodErrors[key]}
-                        onChange={(e) => {
-                          setProdInputs({ ...prodInputs, [key]: e.target.value })
-                          mutation.reset()
-                        }}
-                      />
-                      {prodErrors[key] && <span className="text-xs text-destructive">{prodErrors[key]}</span>}
-                    </label>
-                  ))}
-                  <label className="space-y-1">
-                    Storage (GiB)
-                    <Input
-                      type="number"
-                      min={1}
-                      max={2147483647}
-                      required
-                      value={prodStorage}
-                      onChange={(e) => setProdStorage(e.target.value)}
-                    />
-                    <span className="text-xs text-muted-foreground">
-                      Up to {production?.storageQuota.claims} PVCs. No volumes created automatically.
-                    </span>
-                  </label>
-                </section>
+                <ProductionFields
+                  values={prodInputs}
+                  errors={prodErrors}
+                  storage={prodStorage}
+                  claims={production?.storageQuota.claims}
+                  update={(values) => {
+                    setProdInputs(values)
+                    mutation.reset()
+                  }}
+                  setStorage={(value) => {
+                    setProdStorage(value)
+                    mutation.reset()
+                  }}
+                />
               )}
               {!review && (
                 <div className="col-span-full">

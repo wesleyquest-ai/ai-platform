@@ -84,6 +84,20 @@ def test_live_checks(monkeypatch):
     container.image = "repo@sha256:old"
     assert result() is True
 
+    # A retry can initially see the failed operation for the same Git revision.
+    row.update(sync="OutOfSync", operation="Failed")
+    sync_result = {"revision": "previous"}
+    api.get_namespaced_custom_object.return_value["status"] = {
+        "operationState": {"syncResult": sync_result}
+    }
+    assert result() == "compare"
+    sync_result["revision"] = job["revision"]
+    assert result() == "Argo CD sync failed. Review deployment events."
+    job["action"] = "retry"
+    assert result() == "compare"
+    row.update(sync="Synced", operation="Succeeded")
+    assert result() is True
+
 
 @pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="dedicated PostgreSQL")
 def test_history(tmp_path, monkeypatch):

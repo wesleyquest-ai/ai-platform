@@ -1,3 +1,4 @@
+import { ProjectRegistry } from "../registries/project-registry"
 import { ProjectForm } from "./project-form"
 import { Connections } from "../applications/connections"
 import { useDashboardQuery } from "@/lib/dashboard-query"
@@ -64,13 +65,20 @@ export function ProjectSettings({ id, admin }: { id: string; admin: boolean }) {
       </>
     )
   const mode =
-    section === "connections" || section === "production" || section === "resources" || section === "delete"
+    section === "registry" ||
+    section === "connections" ||
+    section === "production" ||
+    section === "resources" ||
+    section === "delete"
       ? section
       : "edit"
   return (
     <div className="grid items-start gap-4 @3xl/main:grid-cols-[12rem_minmax(0,1fr)]">
-      <nav aria-label="Project settings" className="flex flex-wrap gap-1 @3xl/main:flex-col">
-        {(["edit", "resources", "production", "connections", "delete"] as const).map((key) => (
+      <nav
+        aria-label="Project settings"
+        className="grid grid-cols-2 gap-1 @lg/main:grid-cols-3 @3xl/main:grid-cols-1"
+      >
+        {(["edit", "resources", "production", "registry", "connections", "delete"] as const).map((key) => (
           <Button
             key={key}
             variant={mode === key ? "secondary" : "ghost"}
@@ -83,6 +91,7 @@ export function ProjectSettings({ id, admin }: { id: string; admin: boolean }) {
                 edit: "General",
                 resources: "Development",
                 production: "Production",
+                registry: "Registry",
                 connections: "Connections",
                 delete: "Danger zone",
               }[key]
@@ -90,7 +99,9 @@ export function ProjectSettings({ id, admin }: { id: string; admin: boolean }) {
           </Button>
         ))}
       </nav>
-      {mode === "connections" ? (
+      {mode === "registry" ? (
+        <ProjectRegistry key={id} project={id} />
+      ) : mode === "connections" ? (
         <Connections key={id} project={id} />
       ) : (
         <ProjectManager key={id + mode} editor={{ id, mode }} close={() => navigate("/projects")} />

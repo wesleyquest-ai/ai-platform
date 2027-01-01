@@ -39,7 +39,7 @@ export function Nodes({ nodes }: { nodes: InfrastructureNode[] }) {
    {current?<NodeDetail node={current}/>:<p role="alert">Node unavailable.</p>}
   </ResourcePage>
   return <Card className="min-w-0 gap-0 divide-y py-0 shadow-none">
-    <div className="p-5">
+    <div className="px-4 py-3">
       <h2 className="font-semibold">Nodes</h2>
       <p className="mt-1 text-sm text-muted-foreground">{nodes.length
         ? `${nodes.filter(node => node.ready).length} of ${nodes.length} ready · Requests / allocatable · Container usage`
@@ -54,7 +54,7 @@ export function Nodes({ nodes }: { nodes: InfrastructureNode[] }) {
     </div>
     {!visible.length && search && <p role="status" className="p-5 text-sm">No matching nodes.</p>}
       <div className="divide-y">{visible.map(node=>
-        <button key={node.name} data-resource-key={node.name} onClick={()=>select(node.name)} className="focus-ring grid w-full items-center gap-4 p-5 text-left hover:bg-muted/40 @3xl/main:grid-cols-3">
+        <button key={node.name} data-resource-key={node.name} onClick={()=>select(node.name)} className="focus-ring grid w-full items-center gap-3 px-4 py-3 text-left hover:bg-muted/40 @3xl/main:grid-cols-3">
           <NodeLabel node={node}/>
           <NodeMeters node={node}/>
         </button>)}</div>
@@ -64,9 +64,10 @@ export function Nodes({ nodes }: { nodes: InfrastructureNode[] }) {
 
 function NodeLabel({node}:{node:InfrastructureNode}) {
   return (
-        <span className="flex flex-wrap items-center gap-2">
+        <span className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-sm font-semibold [overflow-wrap:anywhere]">{node.asset_id || node.name}</span>
           <StatusBadge status={node.ready === null ? "Unknown" : node.ready ? "Ready" : "Not Ready"} />
+          {node.allocatable_pods != null && <span className="text-xs text-muted-foreground">Pod capacity · {node.allocatable_pods}</span>}
           {node.memory_pressure && <span className="rounded-sm bg-destructive-subtle px-2 py-1 text-xs font-medium text-destructive">Memory pressure</span>}
           {node.disk_pressure && <span className="rounded-sm bg-destructive-subtle px-2 py-1 text-xs font-medium text-destructive">Disk pressure</span>}
           {node.cordoned === true && <span className="rounded-sm bg-warning-subtle px-2 py-1 text-xs font-medium text-warning">Cordoned</span>}

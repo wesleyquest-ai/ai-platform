@@ -36,58 +36,47 @@ def test_management():
     async def exercise(client):
         await db.login("test", "User")
         await db.login("admin", "Operator")
-        assert (await client.get("/admin/directory")).status_code == 403
-        assert (await client.get("/admin/directory/access?subject=test")).status_code == 403
-        assert (await client.get("/admin/groups/team/access")).status_code == 403
+        assert (await client.get("/admin/users")).status_code == 403
+        assert (await client.get("/admin/users/access?subject=test")).status_code == 404
+        assert (await client.get("/admin/groups/team/access")).status_code == 404
+        assert (await client.post("/admin/groups")).status_code == 404
         assert (await client.get("/admin/audit?export=true")).status_code == 403
         user.admin = True
         user.id = "admin"
         for i in range(51):
             await db.login(f"person-{i}", f"Person {i:02}")
-        first = (await client.get("/admin/directory?q=person")).json()
-        last = (await client.get("/admin/directory?q=Person&page=2")).json()
+        first = (await client.get("/admin/users?q=person")).json()
+        last = (await client.get("/admin/users?q=Person&page=2")).json()
         assert first["more"] and len(first["users"]) == 50
         assert not last["more"] and [u["id"] for u in last["users"]] == ["person-50"]
-        group = dict(name="team", project=PROJECT, subjects=["test"], role="developer")
-        assert (await client.post("/admin/groups", json=group)).status_code == 403
-        client.headers["origin"] = ctx.auth.origin
-        assert (await client.post("/admin/groups", json=group)).status_code == 200
-        assert (await client.post("/admin/groups", json=group)).status_code == 409
-        summary = (await client.get("/admin/directory?include_groups=false")).json()
-        assert summary["has_groups"] and not summary["groups"]
+        await db.login("person-50", "Person 50")
+        recent = (await client.get("/admin/users?q=person&sort=recent")).json()
+        assert recent["users"][0]["id"] == "person-50"
+        assert (await client.get("/admin/users?sort=invalid")).status_code == 422
+        assert set(first) == {"users", "more"}
         assert not (await client.get("/admin/audit?actor=unrelated")).json()["items"]
-        saved = (await client.get("/admin/directory")).json()["groups"][0]
-        profile = (await client.get("/admin/directory/access?subject=test")).json()
-        assert profile["last_login_at"] and profile["projects"] == [
-            dict(
-                project=PROJECT, role="developer", direct=None, groups=[dict(name="team", role="developer")]
-            )
-        ]
-        impact = (await client.get("/admin/groups/team/access")).json()
-        assert impact["members"] == [dict(subject="test", username="User", remaining=None)]
+        assert (await client.get("/admin/users?unassigned=true&q=User")).json()["users"]
         async with db.pool.connection() as conn:
             await conn.execute(
-                "INSERT INTO project_members(issuer,subject,project,role) VALUES(%s,'test',%s,'viewer')",
+                "INSERT INTO project_members(issuer,subject,project,role) VALUES(%s,'test',%s,'developer')",
                 (db.issuer, PROJECT),
             )
-        profile = (await client.get("/admin/directory/access?subject=test")).json()
-        assert (
-            profile["projects"][0]["direct"] == "viewer" and profile["projects"][0]["role"] == "developer"
-        )
-        impact = (await client.get("/admin/groups/team/access")).json()
-        assert impact["members"][0]["remaining"] == "viewer"
-        assert not (await client.get("/admin/directory?unassigned=true&q=User")).json()["users"]
-        async with db.pool.connection() as conn:
             await conn.execute(
-                "DELETE FROM project_members WHERE issuer=%s AND subject='test'", (db.issuer,)
+                """INSERT INTO membership_events(issuer,project,actor,subject,new_role)
+                   VALUES (%s,%s,'admin','test','developer'),(%s,%s,'test','admin','owner')""",
+                (db.issuer, PROJECT, db.issuer, PROJECT),
             )
-        selection = await client.get(f"/admin/directory?project={PROJECT}&role=developer")
+        profile = (await client.get("/admin/users?q=User")).json()["users"][0]
+        assert profile["last_login_at"] and profile["roles"] == {PROJECT: "developer"}
+        history = (await client.get("/admin/audit?subject=test")).json()
+        assert not history["has_group_history"]
+        assert [row["actor"] for row in history["items"]] == ["admin"]
+        assert not (await client.get("/admin/audit?subject=test&actor=test")).json()["items"]
+        assert not (await client.get("/admin/audit?subject=tes")).json()["items"]
+        assert not (await client.get("/admin/users?unassigned=true&q=User")).json()["users"]
+        selection = await client.get(f"/admin/users?project={PROJECT}&role=developer")
         assert [u["id"] for u in selection.json()["users"]] == ["test"]
-        assert not (await client.get(f"/admin/directory?project={PROJECT}&role=owner&q=test")).json()[
-            "users"
-        ]
-        group_events = (await client.get("/admin/audit?category=group&days=1")).json()["items"]
-        assert group_events and all(e["category"] == "group" for e in group_events)
+        assert not (await client.get(f"/admin/users?project={PROJECT}&role=owner&q=test")).json()["users"]
         for env, action in (("dev", "pause"), ("prod", "resume"), ("prod", "delete")):
             oid = await pipeline_monitor.reserve(
                 db, user, PROJECT, PROJECT + "-train", action, dict(uid=env, target="t", revision="r"), env
@@ -129,7 +118,7 @@ def test_management():
         csv = await client.get(filtered + "&export=true&page=2")
         assert csv.headers["content-type"].startswith("text/csv")
         assert "pause" in csv.text and "resume" not in csv.text
-        assert (await db.members(PROJECT, 0))[0].indirect_only
+        assert (await db.members(PROJECT, 0))[0].role == "developer"
         await registries.persist(db, 0, {}, user.id, "create", "private")
         assert (await client.get("/activity?resource=registry")).json()["items"][0]["service"] == "private"
         user.admin = False
@@ -159,8 +148,7 @@ def test_management():
         assert result.json()["counts"]["total"] == report["trend"][-1]
         assert (await client.get("/activity", params={"window_end": report["as_of"]})).status_code == 422
         assert sum(report["trend"]) == sum(row["total"] for row in report["items"])
-        assert (await client.post("/admin/groups", json={**saved, "remove": True})).status_code == 200
-        assert not (await client.get("/admin/directory?include_groups=false")).json()["has_groups"]
+        await db.remove_deleted_grants({PROJECT})
         assert await db.roles("test") == {}
 
     async def run():
@@ -199,3 +187,37 @@ def test_audit_export_escapes_spreadsheet_formulas():
     )
     result = next(csv.DictReader(response.body.decode("utf-8-sig").splitlines()))
     assert result["username"] == "' =formula" and result["target"] == "'@name"
+
+
+@pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="requires dedicated test PostgreSQL")
+def test_project_members_migration():
+    import psycopg
+    from psycopg import sql
+
+    from app.db import migrations
+
+    with psycopg.connect(os.environ["TEST_DATABASE_URL"]) as conn, conn.transaction(force_rollback=True):
+        schema = sql.Identifier("migration_" + uuid4().hex)
+        conn.execute(sql.SQL("CREATE SCHEMA {}").format(schema))
+        conn.execute(sql.SQL("SET LOCAL search_path TO {}").format(schema))
+        for path in migrations():
+            if path.name == "024_project_members.sql":
+                break
+            conn.execute(path.read_text())
+        assert path.name == "024_project_members.sql"
+        conn.execute("""
+            INSERT INTO portal_users(issuer,subject,username) VALUES
+              ('a','1','one'), ('a','2','two'), ('a','3','three'), ('b','1','one');
+            INSERT INTO project_members VALUES ('a','p','1','owner'), ('a','p','2','viewer');
+            INSERT INTO portal_groups(issuer,name,project,role,subjects) VALUES
+              ('a','team','p','developer',ARRAY['1','2','3']),
+              ('a','read','p','viewer',ARRAY['3']),
+              ('a','other','q','viewer',ARRAY['3']),
+              ('b','team','p','viewer',ARRAY['1']);
+        """)
+        expected = conn.execute("SELECT * FROM effective_members ORDER BY 1,2,3").fetchall()
+        conn.execute(path.read_text())
+        assert conn.execute("SELECT * FROM project_members ORDER BY 1,2,3").fetchall() == expected
+        assert conn.execute(
+            "SELECT to_regclass('portal_groups'),to_regclass('effective_members')"
+        ).fetchone() == (None, None)

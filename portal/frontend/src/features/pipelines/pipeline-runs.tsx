@@ -1,5 +1,7 @@
+import { waitingForAirflow, usePipelineRuns } from "./use-pipeline-runs"
+import { formatDateTime } from "@/lib/datetime"
 import { WorkloadActions } from "@/components/common/workload-actions"
-import { Pagination } from "@/components/common/pagination"
+import { RunList } from "./run-list"
 import { pageNumber } from "@/lib/list"
 import { useDetailTab } from "@/hooks/use-detail-tab"
 import { Tabs, TabsContent, TabsTrigger } from "@/components/ui/tabs"
@@ -11,24 +13,17 @@ import { Tasks } from "./pipeline-tasks"
 import { RunTrend } from "./run-trend"
 import { RelativeTime } from "@/components/common/refresh"
 import { Diagnosis } from "@/components/common/diagnosis"
-import { activityKey } from "@/components/operations/api"
 import { sessionQuery } from "@/features/auth/api"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
-import { useDashboardQuery, runningRefreshMs } from "@/lib/dashboard-query"
 import { Play, RotateCw } from "lucide-react"
-import { ApiError, apiQuery, postApi, isTemporaryFailure } from "@/lib/api"
 import { EmptyState, QueryFeedback } from "@/components/common/feedback"
 import { Card } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 
-import { State, active, elapsed, type Run } from "./pipeline-state"
-import { type History, runPolicy, historyInterval } from "./run-policy"
-function waitingForAirflow(error: Error | null) {
-  return error instanceof ApiError && error.status === 424
-}
-
+import { State, elapsed } from "./pipeline-state"
+import { runPolicy } from "./run-policy"
 export function Runs({
   path,
   canRun,
@@ -45,56 +40,22 @@ export function Runs({
   const user = useQuery(sessionQuery).data?.user
   const [confirm, setConfirm] = useState(false)
   const [params] = useSearchParams()
-  const client = useQueryClient()
 
   const requested = params.get("run")
   const views = ["Overview", "Runs", "Tasks", ...(canRun ? ["Logs", "Settings"] : [])]
   const [tab, show] = useDetailTab(views)
   const [logTask, setLogTask] = useState({ run: "", key: "" })
   const runPage = pageNumber(params.get("runPage"))
-  const offset = (runPage - 1) * 15
   function goPage(n: number) {
     setConfirm(false)
     show(tab, { run: null, runPage: n === 1 ? null : String(n) })
   }
-  const history = useDashboardQuery({
-    ...apiQuery<History>(path + "?offset=" + offset),
-    retry: (failures, error) => failures < 12 && waitingForAirflow(error),
-    retryDelay: runningRefreshMs,
-    refetchInterval: (query) => {
-      if (waitingForAirflow(query.state.error)) return false
-      return historyInterval(query.state.data, runPage)
-    },
-  })
-  const specific = useDashboardQuery({
-    ...apiQuery<Run>(path + "/" + encodeURIComponent(requested ?? "")),
-    enabled: !!requested && !history.data?.runs.some((r) => r.id === requested) && !!history.data,
-    retry: false,
-    refetchInterval: (q) => (q.state.data && active(q.state.data.state) ? runningRefreshMs : false),
-  })
-  const launch = useMutation({
-    mutationFn: async (id: string): Promise<Run> => {
-      const response = await postApi(path, { request_id: id }, "Could not submit this run.")
-      return response.json()
-    },
-    retry: false,
-    onSuccess: (run) => {
-      client.setQueryData([path + "/" + encodeURIComponent(run.id)], run)
-      show("Overview", { run: run.id, runPage: null })
-    },
-    onSettled: () => {
-      void client.invalidateQueries({ queryKey: activityKey })
-      // Only refresh loaded catalogs after submitting a run.
-      void client.invalidateQueries({
-        queryKey: ["pipeline-summary"],
-        predicate: (q) => q.state.data !== undefined,
-      })
-      void history.refetch()
-    },
-  })
-  const uncertain = launch.isError && isTemporaryFailure(launch.error)
-  const recovered = uncertain && history.data?.runs.find((r) => r.id === "portal__" + launch.variables)
-  const pendingCheck = uncertain && !recovered
+  const { history, specific, launch, uncertain, pendingCheck, offset } = usePipelineRuns(
+    path,
+    requested,
+    runPage,
+    (id) => show("Overview", { run: id, runPage: null }),
+  )
   const data = history.data
   if (history.isFetching && waitingForAirflow(history.failureReason))
     return (
@@ -218,7 +179,7 @@ export function Runs({
               )}
               {schedule && data.next_run && !data.paused && (
                 <time dateTime={data.next_run} className="text-xs text-muted-foreground">
-                  Next · {new Date(data.next_run).toLocaleString()}
+                  Next · {formatDateTime(data.next_run)}
                 </time>
               )}
             </div>
@@ -264,7 +225,9 @@ export function Runs({
               variant="outline"
               size="sm"
               disabled={policy.retryBlocked}
-              onClick={() => launch.mutate(launch.variables)}
+              onClick={() => {
+                if (launch.isError) launch.mutate(launch.variables)
+              }}
             >
               Retry same request
             </Button>
@@ -331,32 +294,7 @@ export function Runs({
                 </Button>
               </div>
             ) : tab === "Runs" ? (
-              <>
-                <section aria-label="Runs" className="grid divide-y">
-                  {data.runs.map((item) => (
-                    <button
-                      key={item.id}
-                      aria-pressed={run.id === item.id}
-                      onClick={() => openRun(item.id)}
-                      className="grid w-full gap-1 px-4 py-3 text-left text-sm hover:bg-muted/50 aria-pressed:bg-accent @xl:grid-cols-3"
-                    >
-                      <span>{new Date(item.time).toLocaleString()}</span>
-                      <span className="text-xs capitalize text-muted-foreground">
-                        {item.id.startsWith("portal__") ? "Portal" : item.type?.replaceAll("_", " ")}
-                      </span>
-                      <span className="flex justify-between text-xs text-muted-foreground">
-                        <State state={item.state} />
-                        {elapsed(item.duration)}
-                      </span>
-                    </button>
-                  ))}
-                  {(offset > 0 || data.more) && (
-                    <div className="flex items-center justify-end gap-2 p-2 text-sm">
-                      <Pagination page={runPage} more={data.more} go={goPage} />
-                    </div>
-                  )}
-                </section>
-              </>
+              <RunList data={data} selected={run.id} openRun={openRun} runPage={runPage} goPage={goPage} />
             ) : (
               <Tasks
                 key={run.id}
