@@ -1,31 +1,37 @@
-# FastAPI 서비스
+# FastAPI service
 
-Python 3.12, FastAPI, uvicorn을 사용하는 단일 HTTP 서비스입니다. 앱 코드는 `app/`, 이미지 구성은 `Dockerfile`, 실행 검사는 `tests/`에서 수정합니다.
+Edit `app/main.py` to change the API. The starter uses Python 3.12, FastAPI and Uvicorn. It includes a Dockerfile, HTTP tests and a GitHub Actions workflow.
 
-## 로컬 개발
+## Run in a workspace
+
+In the IDE terminal, run the following commands. The first run needs access to the package index.
 
 ```bash
-uv sync --locked
-uv run --locked uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+cd ~/fastapi
+uv run --locked uvicorn app.main:app --reload --host 127.0.0.1 --port 8000 --root-path /proxy/8000
 ```
 
-다른 터미널에서 같은 저장소로 이동해 `uv run --locked python tests/test_api.py`를 실행합니다. 새 패키지는 `uv add`로 추가하고 pyproject.toml과 uv.lock을 함께 커밋합니다.
+Keep the terminal open. In the workspace details, choose **Preview** for the JSON response or **API docs** for Swagger UI. Preview shares the IDE browser origin. Only run trusted code.
 
-## 이미지 검사
+For local development outside the portal, run the command from the repository root without `--root-path /proxy/8000` and open http://127.0.0.1:8000/docs.
 
-Docker가 있는 개발 장비에서 아래 명령을 사용합니다. Workspace에는 Docker 소켓이 필요 없습니다.
+## Test changes
+
+In a second terminal, open the repository directory and run `uv run --locked python tests/test_api.py`. Use `uv add` for new dependencies and commit both pyproject.toml and uv.lock.
+
+On a machine with Docker you can also test the image. The workspace does not need Docker.
 
 ```bash
 docker build --platform linux/amd64 -t my-api:check .
 bash tests/check.sh my-api:check
 ```
 
-검사에서는 UID 10001로 컨테이너를 시작하고 읽기 전용 루트와 외부 네트워크가 없는 상태로 GET /health와 GET / 응답을 확인합니다. 기본 동작을 바꾸면 테스트도 갱신합니다. 외부 DB 등이 필요한 경우에는 CI 전용 테스트 설정을 사용합니다. 비밀번호와 운영 Secret을 이미지에 넣지 않습니다.
+The container checks run as UID 10001 with a read-only root filesystem and no external network. Keep GET /health and GET / working or update the tests. Keep secrets out of the repository and image.
 
-## 첫 배포
+## Publish and deploy
 
-1. GitHub에서 비어 있는 앱 저장소를 준비합니다. `git remote -v`에 origin이 없으면 `git remote add origin <저장소-URL>`로 연결합니다. GitHub Actions에서 공통 워크플로 호출과 해당 저장소의 GHCR 패키지 발행이 허용돼야 합니다.
-2. 초기 파일을 검토하고 main에 푸시합니다.
+1. Run `git remote -v`. If origin is missing, create an empty GitHub repository and run `git remote add origin https://github.com/OWNER/REPOSITORY.git` with your repository URL. Use your own Git credentials. Your repository must allow the shared workflow and GHCR publishing.
+2. Review and push the initial commit.
 
    ```bash
    git add .
@@ -34,21 +40,13 @@ bash tests/check.sh my-api:check
    git push -u origin main
    ```
 
-3. Actions → Service CI의 실행 요약에서 Repository와 Digest를 확인합니다. 저장소 이름이 이미지 경로가 됩니다. 예를 들어 GitHub의 org/my-api는 ghcr.io/org/my-api에 발행됩니다. 비공개 이미지의 경우 관리자가 포털의 서비스 레지스트리 허용 범위와 패키지 읽기 권한을 확인합니다.
-4. Portal → Projects → 대상 프로젝트 → Deployments → Register service에서 Development를 선택합니다. 이미지 저장소와 버전을 선택하고 포트 8000, 기본 접근 Internal로 등록합니다. Git 링크는 선택 항목입니다.
-5. 개발에서 정상 동작을 확인한 후 Promote로 승격합니다. 운영 HTTP readiness 경로는 `/health`로 지정합니다. 운영용 환경변수와 Secret을 별도로 설정합니다.
+3. Open **Actions → Service CI**. Pull requests run tests. A successful main build publishes the commit tag to GHCR. The latest main commit also updates the dev tag. Check the repository and digest in the run summary.
+4. In the workspace, choose **Deploy to Development** or ask a project owner to register the service. You can also open **Projects → Deployments → Register service**. Check the source, image repository, port 8000 and Internal access. Choose **Check published dev image** and review the digest before deploying. For private images the project needs registry read access.
+5. Once development is healthy, optionally enable **Settings → Automatic development deployment** for the dev tag. Enabling it records a baseline. Later digest changes trigger deployment. Use **Deploy** to select a specific image immediately.
+6. Review the tested image in **Promote**. Set production variables and secrets separately and use `/health` for HTTP readiness.
 
-## 변경 배포
+## Update an existing workflow
 
-PR에서는 빌드와 테스트만 수행합니다. main 푸시 또는 main의 수동 실행은 검사를 통과한 이미지를 커밋 SHA 태그로 GHCR에 발행합니다. 이 템플릿은 발행 시점에 main의 최신 커밋이면 같은 이미지를 `dev` 태그로도 발행합니다. 개발 서비스의 Settings → Automatic development deployment에서 `dev`를 입력하고 Verify tag and enable을 누릅니다. 활성화 시점의 digest는 기준값으로만 저장합니다. 이후 태그가 변경되면 포털이 해당 digest를 개발에 자동 배포합니다. 현재 태그의 버전을 즉시 적용하려면 Deploy에서 직접 선택하세요. 운영 승격은 Promote로 진행합니다.
+For an existing GitHub app, enable `development_tag: true` in the publish job and serialize publication with `concurrency`. Only trusted CI should update the dev tag. For another CI provider, publish the tested image under a commit tag and update dev only if the commit is still the tip of the default branch.
 
-기존 GitHub 앱은 이 템플릿의 공통 워크플로 참조와 publish 작업의 `development_tag: true`, `concurrency` 설정을 함께 확인합니다. 다른 CI는 검증된 기본 브랜치 이미지에 고정 커밋 태그와 이동하는 개발 태그를 함께 발행합니다. 예를 들어 아래는 테스트가 완료된 로컬 이미지를 사용하는 단계입니다.
-
-```bash
-docker tag "$TESTED_IMAGE" "$IMAGE_REPOSITORY:dev"
-docker push "$IMAGE_REPOSITORY:dev"
-```
-
-개발 태그 쓰기 권한은 신뢰하는 CI에만 부여하고 최신 기본 브랜치 커밋만 순서대로 발행합니다. CI는 GitOps를 직접 수정하지 않습니다.
-
-`.github/workflows/image.yaml`은 공통 워크플로 버전을 커밋 SHA로 고정합니다. 변경을 검토한 뒤 두 호출의 SHA를 함께 갱신합니다. [GitHub Actions 재사용 안내](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows)
+The workflow in `.github/workflows/image.yaml` pins both calls to the same revision. Review changes before updating both references. See [Reusing workflows](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows).

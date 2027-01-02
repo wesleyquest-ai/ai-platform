@@ -11,14 +11,14 @@ case ${1:-} in
 esac
 case ${1:-help} in
   help|-h|--help)
-    echo 'platform-installer [--local|--remote] init | version | status | preflight | install | node add | access API_HOST | bootstrap | initial-password | repo | database | projects | identity | sso | portal | storage {--init|--render|--check|--configure-firewall|--install} | verify [dns|https|k3s|platform|storage] | tls SERVICE...'
-    echo 'init is local only. Local: use the source checkout and hosts.local.yaml. access is remote only.'
+    echo 'platform-installer [--local|--remote] init | configure [--check] | dns {--plan|--check|--hosts} [--domain DOMAIN] [--ip IPv4] [--airflow] [--admin] [--host FQDN] | version | status | preflight | install | node add | access API_HOST | bootstrap | initial-password | repo | database | projects | identity | sso | portal | storage {--init|--render|--check|--configure-firewall|--install} | verify [dns|https|k3s|platform|storage] | tls SERVICE...'
+    echo 'init, configure and dns are local only. See configure --help for installation choices. Local: use the source checkout and hosts.local.yaml. access is remote only.'
     echo 'Local Ansible: --check, --ask-become-pass (default), or --no-become-pass.'
     echo 'PLATFORM_CLUSTER_ID selects the GitOps cluster and Portal overlay (default main).'
     echo 'Optional: PLATFORM_INGRESS_IP for either mode. Remote also reads $PLATFORM_SITE/ingress-ip.txt.'
     exit 0 ;;
-  init)
-    [[ $mode == local && $# == 1 ]] || { echo 'Use ./platform-installer init in the source checkout' >&2; exit 2; }
+  init|configure)
+    [[ $mode == local ]] || { echo 'Use ./platform-installer init in the source checkout' >&2; exit 2; }
     ssh=true ;;
   storage)
     [[ $# == 2 ]] || exit 2
@@ -26,6 +26,9 @@ case ${1:-help} in
       --init|--render|--check|--configure-firewall|--install) ;;
       *) echo "Use storage --init, --render, --check, --configure-firewall or --install" >&2; exit 2 ;;
     esac
+    ssh=false ;;
+  dns)
+    [[ $mode == local ]] || { echo 'Use ./platform-installer dns in the source checkout' >&2; exit 2; }
     ssh=false ;;
   status|version) [[ $# == 1 ]] || exit 2; ssh=false ;;
   preflight|install|node|access) ssh=true ;;
@@ -46,18 +49,52 @@ if [[ $mode == local ]]; then
     mapfile -tn 2 settings < "$PLATFORM_INVENTORY"
     if [[ ${settings[0]:-} == '# installer-gitops: '* ]]; then
       export PLATFORM_GITOPS="${PLATFORM_GITOPS:-${settings[0]#*: }}"
-      if [[ ! -v PLATFORM_INGRESS_IP && ${settings[1]:-} == '# installer-ip: '?* ]]; then
+      if [[ ! -f $PLATFORM_INVENTORY.settings.local.yaml && ! -v PLATFORM_INGRESS_IP && ${settings[1]:-} == '# installer-ip: '?* ]]; then
         export PLATFORM_INGRESS_IP="${settings[1]#*: }"
       fi
     fi
   fi
   export PLATFORM_GITOPS="${PLATFORM_GITOPS:-$here/../../gitops}"
-  if [[ $1 == init ]]; then
-    if python3 -c 'import yaml, sys; sys.exit(sys.version_info < (3, 12))' 2>/dev/null; then
-      exec python3 -B "$here/local/init.py" "$api"
+  unset PLATFORM_SETTINGS_JSON
+  # Respect generated offline settings even when uv must start the settings reader.
+  if [[ -f $PLATFORM_INVENTORY.settings.local.yaml ]] &&
+     grep -qx 'installation_mode: offline' "$PLATFORM_INVENTORY.settings.local.yaml"; then
+    export UV_OFFLINE=1
+  fi
+  # Keep diagnostics available while migrating an incompatible GitOps checkout.
+  if [[ $1 == init || $1 == configure || ( -f $PLATFORM_INVENTORY.settings.local.yaml &&
+        $1 != version && ( $1 != dns || " $* " == *" --hosts "* ) ) ]]; then
+    runner=(python3)
+    if ! python3 -c 'import yaml, sys; sys.exit(sys.version_info < (3, 12))' 2>/dev/null; then
+      command -v uv >/dev/null || { echo "Install uv or activate Python 3.12 with PyYAML." >&2; exit 1; }
+      runner=(uv run --no-project --python 3.12 --with PyYAML python)
     fi
-    command -v uv >/dev/null || { echo "Install uv or activate Python 3.12 with PyYAML." >&2; exit 1; }
-    exec uv run --no-project --python 3.12 --with PyYAML python -B "$here/local/init.py" "$api"
+    runner+=(-B "$here/local/init.py" "$api")
+    if [[ $1 == init || $1 == configure ]]; then
+      exec "${runner[@]}" "$@"
+    fi
+    resolved=$("${runner[@]}" resolve)
+    mapfile -t selected <<< "$resolved"
+    if [[ ! -v PLATFORM_INGRESS_IP && ${selected[0]} != - ]]; then
+      export PLATFORM_INGRESS_IP=${selected[0]}
+    fi
+    export PLATFORM_SETTINGS_JSON=${selected[3]}
+    export PLATFORM_INSTALLATION_MODE=${selected[1]} PLATFORM_TLS_PROVIDER=${selected[2]}
+    scripts="$PLATFORM_GITOPS/clusters/$PLATFORM_CLUSTER_ID/scripts"
+    if [[ $PLATFORM_INSTALLATION_MODE == offline ]]; then
+      export UV_OFFLINE=1
+      if [[ $1 == bootstrap || $1 == sso ]]; then
+        grep -q PLATFORM_INSTALLATION_MODE "$scripts/bootstrap.sh" || { echo 'Update GitOps for offline Helm support.' >&2; exit 1; }
+      fi
+    fi
+    if [[ $PLATFORM_TLS_PROVIDER != internal_ca ]]; then
+      case $1 in
+        bootstrap|identity|portal|tls)
+          grep -q PLATFORM_TLS_PROVIDER "$scripts/bootstrap.sh" &&
+            grep -q PLATFORM_TLS_PROVIDER "$scripts/tls/create-ingress-tls.sh" ||
+            { echo 'Update GitOps for externally managed TLS support.' >&2; exit 1; } ;;
+      esac
+    fi
   fi
 fi
 
@@ -95,6 +132,15 @@ if [[ $ssh == false || $1 == install ]]; then
     [[ -s $cluster/$file ]] || { echo "Incomplete GitOps checkout: missing $cluster/$file" >&2; exit 1; }
   done
   if [[ $1 == version ]]; then echo 'Compatibility PASS (installer API)'; exit 0; fi
+fi
+if [[ $1 == dns ]]; then
+  shift
+  script="$here/local/dns_records.py"
+  if [[ " $* " == *" --check "* ]] && ! python3 -c 'import dns.resolver' 2>/dev/null; then
+    command -v uv >/dev/null || { echo 'DNS checks require dnspython or uv.' >&2; exit 1; }
+    exec uv run --no-project --python 3.12 --with 'dnspython>=2.6,<3' python -B "$script" "$cluster" "$@"
+  fi
+  exec python3 -B "$script" "$cluster" "$@"
 fi
 select_workspace_storage() {
   [[ $1 == storage && ${2:-} == --install ]] || return 0
@@ -192,7 +238,8 @@ service_hosts() {
   for label in "${labels[@]}"; do
     [[ $label =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || { echo 'Invalid domain.txt' >&2; exit 2; }
   done
-  for service in argocd grafana auth auth-admin portal; do
+  opts+=(--add-host "$zone:$ip")
+  for service in argocd grafana auth auth-admin; do
     opts+=(--add-host "$service.$zone:$ip")
   done
   echo "Installer service mapping: $zone -> $ip (container only)" >&2

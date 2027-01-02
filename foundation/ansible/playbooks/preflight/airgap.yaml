@@ -1,0 +1,37 @@
+---
+- name: Choose the matching K3s archive
+  ansible.builtin.set_fact:
+    foundation_archive: "k3s-airgap-images-{{ 'amd64' if ansible_facts.architecture == 'x86_64' else 'arm64' }}.tar.zst"
+
+- name: Check the staged K3s binary, release installer and air-gap image archive
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    get_checksum: false
+  loop:
+    - /usr/local/lib/k3s/k3s
+    - /usr/local/lib/k3s/install.sh
+    - "/usr/local/lib/k3s/{{ foundation_archive }}"
+  register: foundation_staged_files
+
+- name: Require trusted local files before offline installation
+  ansible.builtin.assert:
+    that:
+      - item.stat.isreg | default(false)
+      - item.stat.uid == 0
+      - item.stat.size > 0
+      - item.stat.mode is match('^[0-7][0-7][0145][0145]$')
+    fail_msg: "Stage the verified K3s release file as root without group or other write permission at {{ item.item }}"
+  loop: "{{ foundation_staged_files.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Inspect the offline release
+  ansible.builtin.command:
+    argv: [/usr/local/lib/k3s/k3s, --version]
+  register: foundation_staged_version
+  changed_when: false
+  check_mode: false
+
+- name: Require the selected offline K3s version
+  ansible.builtin.assert:
+    that: foundation_staged_version.stdout.split()[2] == foundation_k3s_version

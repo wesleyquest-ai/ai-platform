@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+cd "$HOME"
+# Publish a complete working tree only once. Never merge into a user's directory.
+if [ ! -e .fastapi-initialized ] && [ ! -L .fastapi-initialized ]; then
+  if [ ! -e fastapi ] && [ ! -L fastapi ]; then
+    stage=$(mktemp -d .fastapi.XXXXXXXX)
+    trap 'rm -rf -- "$stage"' EXIT
+    cp -R /opt/starters/fastapi/. "$stage/"
+    git init -q -b main "$stage"
+    if [ -n "${1:-}" ]; then
+      git -C "$stage" remote add origin "$1"
+    fi
+    mv -Tn -- "$stage" fastapi
+    if [ -d "$stage" ]; then rm -rf -- "$stage"; fi
+    trap - EXIT
+  fi
+  mkdir .fastapi-initialized
+fi
+shift
+exec code-server "$@"

@@ -6,12 +6,13 @@ import re
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
+from typing import Literal
 from uuid import uuid4
 
 from fastapi import HTTPException
 from kubernetes import client
 from kubernetes.client.exceptions import ApiException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from urllib3.exceptions import HTTPError
 
 from ..project_renderer import development_namespace
@@ -39,7 +40,7 @@ HOME_PATH = "/home/workspace"
 PULL_CONFIG = Path("/etc/portal/workspace-pull/.dockerconfigjson")
 
 
-class Options(BaseModel):
+class Resources(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     name: str = Field(pattern=r"^[a-z][a-z0-9-]{0,31}$")
     image: str = Field(min_length=1, max_length=80)
@@ -49,7 +50,32 @@ class Options(BaseModel):
     home: int = Field(ge=1, le=4096)
 
 
-class SettingsEdit(Options):
+class Options(Resources):
+    starter: Literal["blank", "fastapi", "git"] = "blank"
+    repository: str = Field(
+        default="",
+        max_length=256,
+        pattern=r"^https://(github[.]com|gitlab[.]com)/[a-zA-Z0-9_][a-zA-Z0-9_.-]*(/[a-zA-Z0-9_][a-zA-Z0-9_.-]*)+$",
+    )
+
+    @model_validator(mode="after")
+    def check_starter(self):
+        if self.starter == "fastapi" and self.image != "python":
+            raise ValueError("FastAPI requires the Python workspace image.")
+        if self.starter == "git" and not self.repository:
+            raise ValueError("Enter a Git repository.")
+        if self.repository:
+            if self.starter == "blank":
+                raise ValueError("Choose a starter before specifying a repository.")
+            if self.repository.startswith("https://github.com/"):
+                if self.repository.count("/") != 4:
+                    raise ValueError("Use a GitHub repository URL.")
+            elif self.starter == "fastapi":
+                raise ValueError("The FastAPI workflow requires GitHub.")
+        return self
+
+
+class SettingsEdit(Resources):
     version: str = Field(min_length=1, max_length=128)
 
 
@@ -152,7 +178,7 @@ def claim_manifest(owner, options):
         "metadata": {
             "name": name,
             "labels": {APP: NAME, INSTANCE: name, OWNER: owner},
-            "annotations": {SPEC: options.model_dump_json()},
+            "annotations": {SPEC: options.model_dump_json(exclude_defaults=True)},
         },
         "spec": {
             "storageClassName": "nfs-workspace",
@@ -223,6 +249,10 @@ def workloads(home, options, image, pull_secret=None, architecture="amd64"):
             for k, claim, _ in mounts
         ],
     }
+    if options.starter == "fastapi":
+        editor = pod["containers"][0]
+        editor["command"] = ["start-fastapi"]
+        editor["args"].insert(0, options.repository)
     if pull_secret:
         pod["imagePullSecrets"] = [{"name": pull_secret}]
     deployment = {
@@ -370,7 +400,7 @@ class Workspaces:
                     "version": getattr(meta, "resource_version", None),
                     "storage_ready": getattr(getattr(home, "status", None), "phase", None) == "Bound",
                     "pods": pods,
-                    **Options.model_validate_json(meta.annotations[SPEC]).model_dump(),
+                    **Options.model_validate_json(meta.annotations[SPEC]).model_dump(exclude_defaults=True),
                 }
             )
         return {
@@ -476,14 +506,16 @@ class Workspaces:
         if edit.image not in self.images:
             raise HTTPException(422, "Select an approved workspace image.")
         self.check_gpu(edit)
-        options = Options.model_validate(edit.model_dump(exclude={"version"}))
+        if saved.starter == "fastapi" and edit.image != saved.image:
+            raise HTTPException(422, "Keep the Python image for this starter.")
+        options = saved.model_copy(update=edit.model_dump(exclude={"version"}))
         path = "/metadata/annotations/" + SPEC.replace("~", "~0").replace("/", "~1")
         self.core.patch_namespaced_persistent_volume_claim(
             meta.name,
             self.ns,
             [
                 {"op": "test", "path": "/metadata/resourceVersion", "value": edit.version},
-                {"op": "replace", "path": path, "value": options.model_dump_json()},
+                {"op": "replace", "path": path, "value": options.model_dump_json(exclude_defaults=True)},
             ],
             _request_timeout=_TIMEOUT,
         )

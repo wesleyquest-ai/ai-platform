@@ -1,3 +1,4 @@
+import { buildConfig } from "./service-ci"
 import { useServiceBuild, BuildFields, BuildStatus } from "./service-build"
 import { RegistrationReview } from "./registration-review"
 import { useDraftGuard } from "@/components/common/unsaved-changes"
@@ -9,7 +10,7 @@ import { bounds, toApi } from "@/lib/resource-units"
 import { Choice, environments } from "@/components/common/filters"
 import { useServiceChange } from "./service-operations"
 import { useState } from "react"
-import { useSearchParams } from "react-router"
+import { useLocation, useSearchParams } from "react-router"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { ResourcePage, useResourceNavigation } from "@/components/common/resource-page"
@@ -32,13 +33,19 @@ function Registration({ known, project, production, env, close }: Props & { clos
   const [, setParams] = useSearchParams()
   const [target, setTarget] = useState(env === "prod" && production ? "prod" : "dev")
   const [exposure, setExposure] = useState("internal")
-  const [name, setName] = useState("")
+  const { state } = useLocation()
+  const starter = target === "dev" && (state?.starter === "fastapi" || state?.starter === "git")
+  const sourceUrl = starter ? (state.source ?? "") : ""
+  const [name, setName] = useState<string>(starter ? state.name.replace(/-+$/, "") : "")
   const catalog = useRepositories(project, target)
-  const [selection, setSelection] = useState({ repo: "", browse: false })
+  const [selection, setSelection] = useState(() => ({
+    repo: buildConfig(sourceUrl, ".", "Dockerfile", "main", "")?.image ?? "",
+    browse: false,
+  }))
   const repository = catalog.exact ? catalog.scope : selection.repo
-  const [readiness, setReadiness] = useState("/")
+  const [readiness, setReadiness] = useState(state?.starter === "fastapi" ? "/health" : "/")
   const [rows, setRows] = useState(() => runtimeRows())
-  const build = useServiceBuild(project, repository)
+  const build = useServiceBuild(project, repository, sourceUrl, starter)
   const { git, setGit, source, setSource, config, built } = build
   const [selected, setImage] = useState<ImageChoice>({ digest: "" })
   const image = git
@@ -91,7 +98,13 @@ function Registration({ known, project, production, env, close }: Props & { clos
       <div className="mx-auto grid max-w-3xl gap-4 text-sm [overflow-wrap:anywhere]">
         {guard.prompt}
         <h2 className="text-lg font-semibold">
-          {save.data ? "Service registered" : review ? "Review registration" : "Register service"}
+          {save.data
+            ? "Service registered"
+            : review
+              ? "Review registration"
+              : starter
+                ? "Deploy to Development"
+                : "Register service"}
         </h2>
         <p className="text-muted-foreground">
           {project} · {prod ? "Production" : "Development"}
@@ -234,7 +247,13 @@ function Registration({ known, project, production, env, close }: Props & { clos
                 setImage({ digest: "" })
               }}
             />
-            {git && <BuildStatus build={build} digest={image.digest} />}
+            {git && (
+              <BuildStatus
+                build={build}
+                digest={image.digest}
+                bundled={starter && state.starter === "fastapi"}
+              />
+            )}
             {!git && repository && (
               <ImagePicker
                 key={target + ":" + repository + ":" + selection.browse}

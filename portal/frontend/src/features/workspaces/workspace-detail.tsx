@@ -7,6 +7,7 @@ import { useSearchParams } from "react-router"
 import { StatusBadge } from "@/components/common/status-badge"
 import { useStorageUsage } from "@/lib/storage-usage"
 
+import { WorkspaceApplication } from "./workspace-application"
 import { WorkspaceInfo } from "./workspace-info"
 import { WorkspaceActions } from "./workspace-actions"
 import type { Workspace } from "./api"
@@ -60,6 +61,7 @@ function WorkspaceDetail({ project, workspace: w }: Entry) {
           <StatusBadge status={w.state} />
           <WorkspaceActions project={project} workspace={w} />
         </div>
+        {w.starter && w.starter !== "blank" && <WorkspaceApplication project={project} workspace={w} />}
         <div className="text-xs text-muted-foreground">
           <div className="flex items-center gap-1">
             Home · <code>{w.id}</code>

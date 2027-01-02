@@ -76,6 +76,6 @@ docker run --rm --entrypoint /bin/bash ai-platform-installer:dev -ec 'ansible-pl
 
 ## 설정과 버전
 
-Local에서 `init`은 인벤토리의 첫 두 주석에 GitOps 경로와 선택한 IPv4를 저장합니다. 환경 변수 `PLATFORM_GITOPS`, `PLATFORM_INGRESS_IP`가 우선합니다. DNS로 전환하려면 두 번째 주석의 IP를 지우고 `unset PLATFORM_INGRESS_IP`를 실행합니다. 기존 인벤토리는 계속 환경 변수를 사용합니다.
+Local의 `init`은 인벤토리 첫 주석에 GitOps 경로를 기록하고 같은 경로에 `.settings.local.yaml`을 붙인 비공개 파일에 설치 선택을 저장합니다. 기존 인벤토리는 별도 설정이 없으면 예전 IP 주석과 환경 변수를 계속 사용합니다. `./platform-installer configure`로 설정을 만들거나 변경하고 `configure --check`로 검사합니다. 우선 적용되는 `PLATFORM_INGRESS_IP`를 DNS 전환 시 해제하세요. [설치 설정과 폐쇄망 준비](../../docs/installation/로컬-설치.md#설치-설정-선택과-변경)를 참고하세요. 원격 컨테이너는 로컬 설정 파일을 읽지 않습니다.
 
 `version`은 클러스터 접속 없이 Git 태그 또는 커밋과 GitOps의 포털 이미지 태그를 표시합니다. 독립 묶음처럼 Git 이력이 없으면 `unversioned`입니다. 설치 인터페이스가 바뀌면 실행 파일의 `api`와 GitOps의 `clusters/main/installer-api`를 함께 변경하고 원격 이미지를 다시 빌드하세요. `status`에는 실제 클러스터 접근 권한이 필요합니다.

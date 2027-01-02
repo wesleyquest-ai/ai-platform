@@ -1,0 +1,17 @@
+---
+- name: Validate selected platform settings before modifying nodes
+  ansible.builtin.assert:
+    that:
+      - foundation_platform.access_mode in ['internal', 'external']
+      - foundation_platform.installation_mode in ['online', 'offline']
+      - foundation_platform.dns_mode in ['public', 'private', 'hosts']
+      - foundation_platform.git_provider in ['github', 'gitlab']
+      - foundation_platform.registry_provider in ['ghcr', 'gitlab', 'private']
+      - foundation_platform.tls_provider in ['internal_ca', 'letsencrypt', 'existing']
+      - foundation_platform.dns_mode != 'hosts' or foundation_platform.ingress_ip | default('', true) | length > 0
+      - >-
+        foundation_platform.installation_mode != 'offline' or
+        (foundation_platform.git_provider == 'gitlab' and foundation_platform.registry_provider != 'ghcr'
+        and foundation_platform.dns_mode != 'public' and foundation_platform.tls_provider != 'letsencrypt')
+    fail_msg: Review the platform settings with platform-installer configure --check.
+  when: foundation_platform is defined

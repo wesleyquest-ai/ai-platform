@@ -177,6 +177,7 @@ function Creation({
   change: ReturnType<typeof useWorkspaceChange>
   close: () => void
 }) {
+  const [params, setParams] = useSearchParams()
   const [, remember] = usePreference("workspace-defaults-" + project)
   const guard = useDraftGuard()
   return (
@@ -195,13 +196,19 @@ function Creation({
           change.mutate(
             { path: editing ? "/" + source!.id + "/settings" : "", body },
             {
-              onSuccess: () => {
+              onSuccess: (id) => {
                 if (!editing) {
                   const { image, cpu, memory, gpu, home } = body
                   remember(JSON.stringify({ image, cpu, memory, gpu, home }))
                 }
                 guard.finish()
-                close()
+                if (!id) return close()
+                const next = new URLSearchParams(params)
+                next.delete("create")
+                next.delete("copy")
+                next.set("workspace", id)
+                next.set("workspaceProject", project)
+                setParams(next, {replace: true})
               },
             },
           )

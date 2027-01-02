@@ -1,4 +1,11 @@
 ---
+- name: Check installation options
+  ansible.builtin.import_tasks: platform.yaml
+
+- name: Select K3s installation source
+  ansible.builtin.set_fact:
+    foundation_offline: "{{ foundation_platform.installation_mode | default('online') == 'offline' }}"
+
 - name: Check inventory role and node name
   ansible.builtin.assert:
     that:

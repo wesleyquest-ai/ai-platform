@@ -39,6 +39,9 @@ for name in servers + inventory.get("k3s_agents", {}).get("hosts", []):
 mapfile -t names <<< "$nodes"
 play() {
   local flags=()
+  if [[ $mode == local && -n ${PLATFORM_SETTINGS_JSON:-} ]]; then
+    flags+=(-e "$PLATFORM_SETTINGS_JSON")
+  fi
   [[ ${check:-false} == false ]] || flags+=(--check)
   [[ ${ask:-} != --ask-become-pass ]] || flags+=(-K)
   ansible-playbook -i "$inv" "${flags[@]}" "$@"
@@ -129,8 +132,12 @@ case "$command" in
       if python3 -c 'import json,sys; sys.exit(not json.loads(sys.argv[1])["platform_nfs"]["install_driver"])' "$config"; then
         work=$(mktemp -d)
         trap 'rm -rf -- "$work"' EXIT
-        helm pull csi-driver-nfs --version 4.13.6 --destination "$work" \
-          --repo https://raw.githubusercontent.com/kubernetes-csi/csi-driver-nfs/master/charts
+        if [[ ${PLATFORM_INSTALLATION_MODE:-online} == offline ]]; then
+          cp platform/storage/nfs/csi-driver-nfs-4.13.6.tgz "$work/"
+        else
+          helm pull csi-driver-nfs --version 4.13.6 --destination "$work" \
+            --repo https://raw.githubusercontent.com/kubernetes-csi/csi-driver-nfs/master/charts
+        fi
         chart=$work/csi-driver-nfs-4.13.6.tgz
         echo "4b471fb134bfea4fcaa3dc3342a67acd646431b746c673c978327353db5d22da  $chart" | sha256sum -c -
         helm_cmd=(helm)

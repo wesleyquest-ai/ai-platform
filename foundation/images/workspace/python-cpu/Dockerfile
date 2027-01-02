@@ -7,4 +7,6 @@ RUN ldconfig && python3 -c 'import ssl, sqlite3, ctypes, venv' && uv --version &
 RUN groupmod -n workspace coder && usermod -l workspace -d /home/workspace -m coder
 ENV USER=workspace HOME=/home/workspace
 WORKDIR /home/workspace
+COPY starter/ /opt/starters/fastapi/
+COPY start-fastapi /usr/local/bin/start-fastapi
 USER 1000:1000

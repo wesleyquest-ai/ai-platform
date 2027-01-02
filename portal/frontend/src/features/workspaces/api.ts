@@ -2,6 +2,8 @@ import { dashboardRefreshMs, runningRefreshMs } from "@/lib/dashboard-query"
 import { apiQuery } from "@/lib/api"
 
 export type Workspace = {
+  starter?: "blank" | "fastapi" | "git"
+  repository?: string
   version?: string
   storage_ready?: boolean
   pods?:

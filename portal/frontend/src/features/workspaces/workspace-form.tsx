@@ -1,4 +1,4 @@
-import {fields,sizes,lastSettings,type Settings} from "./workspace-presets"
+import { fields, sizes, lastSettings, type Settings } from "./workspace-presets"
 import { usePreference } from "@/hooks/use-preference"
 import { useDashboardQuery, validationRefreshMs } from "@/lib/dashboard-query"
 import { cpuLabel, memoryLabel, storageLabel } from "@/lib/format-compute"
@@ -37,13 +37,26 @@ export function WorkspaceForm({
   images: string[]
   busy: boolean
   edit: () => void
-  submit: (data: Settings & { name: string; version?: Workspace["version"] }) => void
+  submit: (
+    data: Settings &
+      Pick<Workspace, "starter" | "repository"> & { name: string; version?: Workspace["version"] },
+  ) => void
 }) {
   const [original] = useState(source)
   const [saved] = usePreference("workspace-defaults-" + project)
   const [initial] = useState(() => original ?? lastSettings(saved, images))
   const [image, setImage] = useState(initial?.image ?? images[0] ?? "")
+  const [starter, setStarter] = useState<NonNullable<Workspace["starter"]>>("blank")
+  const [repository, setRepository] = useState("")
   const [name, setName] = useState(editing ? original!.name : "")
+  const validRepository =
+    !repository ||
+    starter === "blank" ||
+    /^https:\/\/github[.]com\/[a-zA-Z0-9_][a-zA-Z0-9_.-]*\/[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/.test(repository) ||
+    (starter === "git" &&
+      /^https:\/\/gitlab[.]com\/[a-zA-Z0-9_][a-zA-Z0-9_.-]*(\/[a-zA-Z0-9_][a-zA-Z0-9_.-]*)+$/.test(
+        repository,
+      ))
   const duplicate = !editing && names.includes(name)
   const [draft, setDraft] = useState(
     initial ? { cpu: initial.cpu, memory: initial.memory, gpu: initial.gpu, home: initial.home } : defaults,
@@ -76,6 +89,7 @@ export function WorkspaceForm({
   const disabled =
     busy ||
     duplicate ||
+    !validRepository ||
     stale ||
     !!unchanged ||
     (!editing && rows.some((row) => row.blocked)) ||
@@ -104,7 +118,17 @@ export function WorkspaceForm({
       className="@container/form grid min-w-0 gap-4 rounded-xl border bg-muted/20 p-4 text-sm"
       onSubmit={(event) => {
         event.preventDefault()
-        if (!disabled) submit({ name, image, ...draft, ...(editing ? { version: original?.version } : {}) })
+        if (!disabled)
+          submit({
+            name,
+            image,
+            ...draft,
+            ...(editing
+              ? { version: original?.version }
+              : starter === "blank"
+                ? {}
+                : { starter, ...(repository ? { repository } : {}) }),
+          })
       }}
     >
       <div className="flex flex-wrap items-center justify-between gap-1">
@@ -124,6 +148,8 @@ export function WorkspaceForm({
             onClick={() => {
               edit()
               setImage(images[0] ?? "")
+              setStarter("blank")
+              setRepository("")
               setDraft(defaults)
               setCustom(false)
               reset((n) => n + 1)
@@ -163,10 +189,11 @@ export function WorkspaceForm({
             label="Image"
             className="w-full"
             value={image}
-            options={choices(images)}
+            options={choices(editing && original?.starter === "fastapi" ? ["python"] : images)}
             onChange={(value) => {
               edit()
               setImage(value)
+              if (starter === "fastapi" && value !== "python") setStarter("blank")
             }}
           />
           {imageInfo?.[image] && (
@@ -177,6 +204,59 @@ export function WorkspaceForm({
           {!images.includes(image) && <p role="alert">Choose an available image.</p>}
         </div>
       </div>
+      {!editing && (
+        <fieldset className="min-w-0 space-y-2">
+          <legend className="font-medium">Starter</legend>
+          <div className="grid gap-2 @lg/form:grid-cols-3">
+            {(
+              [
+                ["blank", "Blank", "Empty private home"],
+                ["fastapi", "FastAPI", "Python 3.12 · Dockerfile · GitHub Actions"],
+                ["git", "Git repository", "Clone from the IDE terminal"],
+              ] as const
+            ).map(([key, title, hint]) => (
+              <button
+                key={key}
+                type="button"
+                className={presetStyle}
+                disabled={key === "fastapi" && !images.includes("python")}
+                aria-pressed={starter === key}
+                onClick={() => {
+                  edit()
+                  setStarter(key)
+                  if (key === "fastapi") setImage("python")
+                }}
+              >
+                <strong className="block font-semibold">{title}</strong>
+                <span className="text-xs text-muted-foreground">{hint}</span>
+              </button>
+            ))}
+          </div>
+          {starter !== "blank" && (
+            <label className="block space-y-1">
+              {starter === "fastapi" ? "Empty GitHub repository (optional)" : "GitHub or GitLab repository"}
+              <Input
+                type="url"
+                maxLength={256}
+                required={starter === "git"}
+                aria-invalid={!validRepository}
+                placeholder="https://github.com/team/my-api"
+                value={repository}
+                onChange={(e) => setRepository(e.target.value.trim())}
+              />
+              <span className="text-xs text-muted-foreground">
+                {starter === "fastapi" && "Creates ~/fastapi on main. An optional URL sets origin. "}
+                Use an HTTPS URL without credentials.
+              </span>
+              {!validRepository && (
+                <span role="alert" className="block text-destructive">
+                  Check the repository URL and remove any credentials or query parameters.
+                </span>
+              )}
+            </label>
+          )}
+        </fieldset>
+      )}
       <fieldset className="min-w-0 space-y-3">
         <legend className="font-medium">Resources</legend>
         <div className="grid grid-cols-2 gap-2 @2xl/form:grid-cols-4">

@@ -5,9 +5,14 @@ import { useQuery } from "@tanstack/react-query"
 import { apiQuery } from "@/lib/api"
 import { buildConfig } from "./service-ci"
 import type { ImageChoice } from "./image-picker"
-export function useServiceBuild(project: string, repository: string) {
-  const [source, setSource] = useState("")
-  const [git, setGit] = useState(false)
+export function useServiceBuild(
+  project: string,
+  repository: string,
+  initialSource = "",
+  fromWorkspace = false,
+) {
+  const [source, setSource] = useState(initialSource)
+  const [git, setGit] = useState(fromWorkspace)
   const [branch, setBranch] = useState("main")
   const [context, setContext] = useState(".")
   const [file, setFile] = useState("Dockerfile")
@@ -78,7 +83,7 @@ export function BuildFields({ build }: { build: Build }) {
     </div>
   )
 }
-export function BuildStatus({ build, digest }: { build: Build; digest: string }) {
+export function BuildStatus({ build, digest, bundled }: { build: Build; digest: string; bundled?: boolean }) {
   const { config, repository, branch, built } = build
   return !config || config.image !== repository ? (
     <p role="status">
@@ -87,18 +92,30 @@ export function BuildStatus({ build, digest }: { build: Build; digest: string })
     </p>
   ) : (
     <div className="grid gap-2 rounded-lg border p-3">
-      <p>
-        Commit{" "}
-        <a
-          className="underline"
-          download={config.filename}
-          href={"data:text/plain;charset=utf-8," + encodeURIComponent(config.yaml)}
-        >
-          {config.location}
-        </a>{" "}
-        to {branch}.
-        {config.logs.endsWith("/pipelines") && " Include it from .gitlab-ci.yml on a trusted Docker runner."}
-      </p>
+      {bundled &&
+      branch === "main" &&
+      config.logs.endsWith("/actions") &&
+      build.context === "." &&
+      build.file === "Dockerfile" ? (
+        <p>
+          The FastAPI starter includes Service CI. Push main and wait for the workflow to publish the dev
+          image.
+        </p>
+      ) : (
+        <p>
+          Commit{" "}
+          <a
+            className="underline"
+            download={config.filename}
+            href={"data:text/plain;charset=utf-8," + encodeURIComponent(config.yaml)}
+          >
+            {config.location}
+          </a>{" "}
+          to {branch}.
+          {config.logs.endsWith("/pipelines") &&
+            " Include it from .gitlab-ci.yml on a trusted Docker runner."}
+        </p>
+      )}
       <a className="underline" target="_blank" rel="noreferrer" href={config.logs}>
         View build logs
       </a>

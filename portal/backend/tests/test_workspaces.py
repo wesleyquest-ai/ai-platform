@@ -521,6 +521,12 @@ def test_preview_port_bound_to_ticket(portal):
     assert response.status_code == 303
     assert response.headers["location"] == "/proxy/8000/"
     assert client.post(launch["url"], data=data, headers=headers).status_code == 403
+    assert client.post(url + "?docs=true", headers=headers).status_code == 422
+    docs = client.post(url + "?port=8000&docs=true", headers=headers).json()
+    response = client.post(
+        docs["url"], data={"ticket": docs["ticket"]}, headers=headers, follow_redirects=False
+    )
+    assert response.headers["location"] == "/proxy/8000/docs"
     manager.deployment.return_value.status.ready_replicas = 0
     assert client.post(url + "?port=8000", headers=headers).status_code == 409
     auth.memberships.roles.return_value = {PROJECT: "viewer"}

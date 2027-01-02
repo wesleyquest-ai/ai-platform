@@ -22,7 +22,7 @@
     for tool in ip ss df flock systemctl sha256sum /usr/bin/python3; do
       command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }
     done
-    command -v curl >/dev/null || command -v wget >/dev/null || {
+    {{ "true" if foundation_offline else "false" }} || command -v curl >/dev/null || command -v wget >/dev/null || {
       echo "Install curl or wget" >&2; exit 1;
     }
     test -r /proc/cgroups && test -d /sys/fs/cgroup || {
@@ -85,3 +85,7 @@
   loop: "{{ foundation_paths.results }}"
   loop_control:
     label: "{{ item.item }}"
+
+- name: Check offline installation inputs
+  ansible.builtin.include_tasks: airgap.yaml
+  when: foundation_offline

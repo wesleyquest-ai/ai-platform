@@ -62,6 +62,7 @@ def install(app: FastAPI, api: APIRouter, ctx):
         user: Viewer,
         request: Request,
         port: int | None = Query(None, ge=1, le=65535),
+        docs: bool = False,
     ):
         if (
             not user
@@ -71,6 +72,8 @@ def install(app: FastAPI, api: APIRouter, ctx):
             or request.headers.get("origin") != auth.origin
         ):
             raise HTTPException(403)
+        if docs and port is None:
+            raise HTTPException(422, "Select a preview port.")
         if port == 8080:
             raise HTTPException(422, "Port 8080 is reserved for the IDE.")
         name = f"ws-{uid}"
@@ -81,6 +84,7 @@ def install(app: FastAPI, api: APIRouter, ctx):
                 "name": name,
                 "deployment": deployment,
                 "port": port,
+                "docs": docs,
                 "session": request.cookies[auth.session_cookie],
             }
         )
@@ -117,8 +121,9 @@ def install(app: FastAPI, api: APIRouter, ctx):
         if await denial_reason(request, grant):
             raise HTTPException(403)
         port = grant.pop("port", None)
+        suffix = "docs" if grant.pop("docs", False) else ""
         response = RedirectResponse(
-            f"/proxy/{port}/" if port else f"/?folder={HOME_PATH}",
+            f"/proxy/{port}/{suffix}" if port else f"/?folder={HOME_PATH}",
             303,
             headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
         )
