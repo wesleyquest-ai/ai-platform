@@ -31,7 +31,7 @@ class InstallerTests(unittest.TestCase):
             (scripts / name).write_text("# fixture")
         self.domain.write_text("site.example.org\n")
         self.stub("fake-runtime", 'if [[ $1 == image ]]; then echo "sha256:' + "a"*64 +
-                  ' 12"; else printf "%s\\n" "$@"; fi')
+                  ' 12 1"; else printf "%s\\n" "$@"; fi')
         self.stub("id", "echo 1000")
         agent = socket.socket(socket.AF_UNIX)
         self.addCleanup(agent.close)
@@ -57,7 +57,30 @@ class InstallerTests(unittest.TestCase):
         self.assertIn("dst=/site/PLATFORM_DELIVERY_CREDENTIALS,readonly", check)
         self.assertIn("dst=/site/PLATFORM_DELIVERY_CA,readonly", check)
         self.assertIn("SSH_AUTH_SOCK=/agent", self.cli("delivery", "--apply"))
+        self.assertIn("--ask-become-pass", self.cli("delivery", "--apply", "--ask-become-pass"))
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.cli("delivery", "--verify", "--ask-become-pass")
         self.assertNotIn("PLATFORM_DELIVERY_CREDENTIALS", self.cli("repo"))
+
+    def test_legacy_image_does_not_receive_credentials(self):
+        self.stub("fake-runtime", 'if [[ $1 == image ]]; then echo "sha256:' + "a"*64 +
+                  ' 12"; else touch "$HOME/unexpected"; fi')
+        self.assertIn("rebuild", self.cli("version"))
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.cli("delivery", "--apply")
+        self.assertFalse((self.root / "unexpected").exists())
+
+    def test_remote_diagnostics_cleanup(self):
+        self.env["TMPDIR"] = str(self.root)
+        (self.root / "inventory.yaml.settings.local.yaml").write_text("fixture")
+        files = set(self.root.iterdir())
+        self.cli("doctor")
+        self.assertEqual(set(self.root.iterdir()), files)
+        self.stub("fake-runtime", 'if [[ $1 == image ]]; then echo "sha256:' + "a"*64 +
+                  ' 12 1"; else exit 1; fi')
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.cli("plan")
+        self.assertEqual(set(self.root.iterdir()), files)
 
     def test_registry_contract(self):
         cases = installer.parents[1] / "tests/ci/registry-cases.txt"

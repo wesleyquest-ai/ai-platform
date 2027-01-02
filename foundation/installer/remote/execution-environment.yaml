@@ -17,4 +17,6 @@ additional_build_steps:
   append_final:
     - COPY _build/tools/ /usr/local/bin/
     - COPY _build/platform/ /opt/platform/
-    - RUN /usr/local/bin/helm version --short && /usr/local/bin/kubectl version --client && python3 -c 'import yaml'
+    - RUN /usr/local/bin/helm version --short && /usr/local/bin/kubectl version --client && /usr/local/bin/cmctl renew --help >/dev/null
+    - RUN cd /opt/platform/installer/local && python3 -B -c 'import delivery, diagnostics' && test -s ../../ansible/playbooks/registry.yaml
+    - LABEL io.ai-platform.installer-delivery="1"

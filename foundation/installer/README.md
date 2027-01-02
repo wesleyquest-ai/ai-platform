@@ -33,7 +33,7 @@ bash projects/check.sh
 
 설치 API 12부터 GitOps Python 실행 파일은 snake_case를 사용합니다. 예전 경로를 직접 호출하는 자동화는 `render_delivery.py`, `verification/verify_platform.py`, `storage/manage.py` 등 새 경로로 변경합니다. `platform-installer` 명령은 그대로 사용합니다.
 
-설치 API 12에서는 repo 다음에 database를 실행하고 projects를 진행합니다. 기존 서버는 GitOps의 platform/database/README.md에서 Keycloak과 Grafana 전환 순서를 먼저 확인합니다. 두 저장소를 함께 업데이트하고 원격 설치용 이미지는 다시 빌드합니다. 기존 클러스터를 재설치할 필요는 없습니다.
+저장소 인증을 등록한 뒤 `database`, `projects` 순으로 진행합니다. 기존 서버는 GitOps의 platform/database/README.md에서 Keycloak과 Grafana 전환 순서를 먼저 확인합니다. 두 저장소를 함께 업데이트하고 원격 설치용 이미지는 다시 빌드합니다. 기존 클러스터를 재설치할 필요는 없습니다.
 
 ## 이미지 준비
 
@@ -60,7 +60,9 @@ python -m pip install ansible-builder==3.1.1
 빌드 장비가 별도라면 마지막 명령을 `./build.sh --bundle "$HOME/ai-platform-installer-build.tar.gz"`로 바꿉니다. --check는 빌드 컨텍스트와 다운로드 도구의 체크섬 및 실행 버전을 검사합니다. 빌드 후 아래 명령으로 이미지 안의 도구도 확인합니다.
 
 ```bash
-docker run --rm --entrypoint /bin/bash ai-platform-installer:dev -ec 'ansible-playbook --version && helm version --short && kubectl version --client'
+docker run --rm --read-only --tmpfs /tmp:mode=1777 -e HOME=/tmp \
+  --entrypoint /bin/bash ai-platform-installer:dev -ec \
+  'ansible-playbook --version && helm version --short && kubectl version --client && cmctl renew --help >/dev/null'
 ```
 
 [Ansible Builder v3](https://docs.ansible.com/projects/builder/en/latest/definition/) 정의에 CentOS Stream 10 amd64 베이스 다이제스트, ansible-core와 runner 버전을 지정했습니다. build.sh의 Helm과 kubectl 버전을 변경하면 공식 배포 파일의 체크섬도 갱신합니다. 시스템 패키지와 간접 의존성은 빌드 시점에 따라 달라질 수 있습니다. 고객사에는 시험한 이미지의 다이제스트와 함께 CLI 및 대응 GitOps 커밋을 전달합니다.
@@ -72,7 +74,8 @@ docker run --rm --entrypoint /bin/bash ai-platform-installer:dev -ec 'ansible-pl
 ## 실행 범위
 
 - preflight, install, node add, access는 SSH 전용입니다. 호스트 키 확인을 강제하며 관리 장비의 전용 SSH 에이전트 소켓만 전달합니다. access는 명시적으로 호출할 때만 관리자 kubeconfig를 사이트 경로에 기록합니다.
-- 나머지 단계는 읽기 전용 GitOps 체크아웃과 kubeconfig를 사용합니다. 서비스 검증은 CA 공개 인증서만 전달합니다. 자체 발급 초기화 때만 중간 CA 키를 주입합니다. 루트 개인키는 오프라인에 보관합니다.
+- `delivery --check`는 읽기 전용 GitOps 복사본과 외부 인증 정보로 실행합니다. K3s와 SSH에 연결하지 않습니다. 사설 CA를 적용할 때는 노드 설정을 위해 SSH도 사용합니다.
+- 클러스터에 접근하는 서비스 단계는 읽기 전용 GitOps 체크아웃과 kubeconfig를 사용합니다. 서비스 검증은 CA 공개 인증서만 전달합니다. 자체 발급 초기화 때만 중간 CA 키를 주입합니다. 루트 개인키는 오프라인에 보관합니다.
 - 모든 실행에 비루트 UID, 읽기 전용 루트 파일시스템, 임시 /tmp를 사용합니다. 기존 Docker 소켓이나 개인키 파일을 Installer 안에 마운트하지 않습니다. Docker 데몬과 CLI는 같은 Linux 장비에서 실행해야 합니다.
 - 단일 제어면과 복수 워커를 지원합니다. 폐쇄망에서는 노드 파일과 차트를 별도로 준비합니다. HA 전환과 폐쇄망 번들 생성은 포함하지 않습니다. 실서버 적용 전에 전용 시험 환경에서 신규 설치, 재실행, 워커 추가를 확인합니다.
 
@@ -93,7 +96,7 @@ docker run --rm --entrypoint /bin/bash ai-platform-installer:dev -ec 'ansible-pl
 
 ## 설정과 버전
 
-원격 명령은 로컬 런타임에서 이미지의 `io.ai-platform.installer-api` 라벨을 검사하고 확인한 이미지 ID로 실행합니다. API 12 이미지라도 라벨이 없으면 다시 빌드하거나 새 이미지를 미리 내려받으세요. 자동으로 pull하지 않습니다.
+원격 명령은 로컬 런타임에서 이미지의 `io.ai-platform.installer-api` 라벨을 검사하고 확인한 이미지 ID로 실행합니다. API 12 이미지라도 라벨이 없으면 다시 빌드하거나 새 이미지를 미리 내려받으세요. 자동으로 pull하지 않습니다. `version`과 `doctor`는 외부 인증 등록 기능의 지원 여부도 표시합니다. `delivery`는 `io.ai-platform.installer-delivery=1` 라벨을 확인한 뒤에만 인증 정보를 컨테이너에 전달합니다.
 
 Local의 `init`은 인벤토리 첫 주석에 GitOps 경로를 기록하고 같은 경로에 `.settings.local.yaml`을 붙인 비공개 파일에 설치 선택을 저장합니다. 기존 인벤토리는 별도 설정이 없으면 예전 IP 주석과 환경 변수를 계속 사용합니다. `./platform-installer configure`로 설정을 만들거나 변경하고 `configure --check`로 검사합니다. 우선 적용되는 `PLATFORM_INGRESS_IP`를 DNS 전환 시 해제하세요. [설치 설정과 폐쇄망 준비](../../docs/installation/로컬-설치.md#설치-설정-선택과-변경)를 참고하세요. 원격 설치는 [사이트별 설정 파일](../../docs/installation/원격-설치.md#사이트-설정)을 사용합니다.
 
@@ -115,5 +118,7 @@ Local의 `init`은 인벤토리 첫 주석에 GitOps 경로를 기록하고 같�
 3. 인벤토리 준비 후 설치 전에 `./platform-installer delivery --check`로 Git main 조회, Git 쓰기 서비스 접근과 두 이미지의 manifest를 확인합니다. 저장소에 커밋하지 않습니다. 보호 브랜치 규칙은 별도 확인합니다. Registry 토큰 서비스는 같은 Registry 또는 Git 원본의 HTTPS 주소만 허용합니다.
 4. `bootstrap` 후 `repo` 대신 `./platform-installer delivery --apply`를 실행합니다. 원격에서는 최신 설치 이미지를 다시 빌드하고 `./platform-installer --remote delivery --apply`처럼 실행합니다. CA가 있으면 원격 SSH 에이전트와 known_hosts도 필요합니다. 기존 값이 다르면 적용 전에 멈춥니다. 같은 저장소의 인증 정보를 교체할 때만 `--rotate`를 사용합니다. Git 공급자 전환은 별도 절차입니다.
 5. 포털 설치 후 같은 입력으로 `./platform-installer delivery --verify`를 실행합니다. 외부 접근과 등록된 값, Argo CD 포털 원본 및 동기화 상태, 백엔드와 프론트엔드의 롤아웃을 검사합니다. 기존 토큰은 검증 후 발급처에서 폐기합니다.
+
+사설 CA를 등록하거나 교체할 때 원격 서버에서 sudo 암호가 필요하면 `--apply` 또는 `--rotate` 뒤에 `--ask-become-pass`를 추가합니다. 로컬 기본값은 암호 입력이며 암호 없는 sudo 환경에서는 `--no-become-pass`를 사용합니다.
 
 사설 CA는 Argo CD와 포털의 신뢰 목록에 포함합니다. Ansible은 인벤토리의 K3s 노드별로 Registry TLS 설정을 병합합니다. 기존 별도 CA 파일은 내용이 일치할 때 유지합니다. 관리하는 설정이 바뀌면 노드별로 K3s 서비스를 재시작하므로 단일 서버는 점검 시간에 적용합니다. 서버의 `/etc/rancher/k3s/platform-registry.json`에는 신규 워커가 사용할 Registry 주소와 공개 CA만 저장합니다. `node add`는 워커 첫 기동 전에 이를 반영합니다. 실행 중인 포털의 쓰기 토큰이나 CA를 변경하면 백엔드를 순차 재시작합니다.

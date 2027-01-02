@@ -188,7 +188,7 @@ def verify_portal(url):
         kubectl("-n", "portal", "rollout", "status", "deployment/" + component, "--timeout=180s")
 
 
-def main(action, inv, foundation):
+def main(action, inv, foundation, become=""):
     cfg, registry, images = config(Path.cwd(), os.environ["PLATFORM_CLUSTER_ID"])
     path = os.getenv("PLATFORM_DELIVERY_CA")
     ca = Path(path).read_text().strip() + "\n" if path else ""
@@ -221,7 +221,7 @@ def main(action, inv, foundation):
         if ca:
             command = ["ansible-playbook", "-i", inv, "ansible/playbooks/registry.yaml",
                        "-e", json.dumps({"delivery_registry": registry, "delivery_ca": ca})]
-            if not os.getenv("PLATFORM_KUBECONFIG"):
+            if become == "--ask-become-pass" or (not become and not os.getenv("PLATFORM_KUBECONFIG")):
                 command.append("-K")
             subprocess.run(command, cwd=foundation, check=True)
         if not kubectl("get", "namespace", "portal", "--ignore-not-found", "-o", "name"):

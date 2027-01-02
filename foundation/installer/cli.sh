@@ -11,7 +11,7 @@ case ${1:-} in
 esac
 case ${1:-help} in
   help|-h|--help)
-    echo 'platform-installer [--local|--remote] init | configure [--check] | config {show|validate} | plan [options] | doctor | dns {--plan|--check|--hosts} [--domain DOMAIN] [--ip IPv4] [--airflow] [--admin] [--host FQDN] | version | status | preflight | install | node add | access API_HOST | bootstrap | initial-password | delivery {--check|--apply|--verify|--rotate} | repo | database | projects | identity | sso | portal | storage {--init|--render|--check|--configure-firewall|--install} | verify [dns|https|k3s|platform|full|storage] | tls audit | tls status [SERVICE...] | tls renew SERVICE...'
+    echo 'platform-installer [--local|--remote] init | configure [--check] | config {show|validate} | plan [options] | doctor | dns {--plan|--check|--hosts} [--domain DOMAIN] [--ip IPv4] [--airflow] [--admin] [--host FQDN] | version | status | preflight | install | node add | access API_HOST | bootstrap | initial-password | delivery {--check|--apply|--verify|--rotate} [--ask-become-pass|--no-become-pass] | repo | database | projects | identity | sso | portal | storage {--init|--render|--check|--configure-firewall|--install} | verify [dns|https|k3s|platform|full|storage] | tls audit | tls status [SERVICE...] | tls renew SERVICE...'
     echo 'init, configure and dns are local only. See configure --help for installation choices. Local: use the source checkout and hosts.local.yaml. access is remote only.'
     echo 'Local Ansible: --check, --ask-become-pass (default), or --no-become-pass.'
     echo 'PLATFORM_CLUSTER_ID selects the GitOps cluster and Portal overlay (default main).'
@@ -37,7 +37,12 @@ case ${1:-help} in
     ssh=false ;;
   status|version) [[ $# == 1 ]] || exit 2; ssh=false ;;
   delivery)
-    [[ $# == 2 && $2 =~ ^--(check|apply|verify|rotate)$ ]] || exit 2
+    [[ ${2:-} =~ ^--(check|apply|verify|rotate)$ ]] || exit 2
+    if [[ $# != 2 ]]; then
+      [[ $# == 3 && ( $2 == --apply || $2 == --rotate ) && -n ${PLATFORM_DELIVERY_CA:-} &&
+         ( $3 == --ask-become-pass || ( $mode == local && $3 == --no-become-pass ) ) ]] ||
+        { echo 'Use sudo options only when applying or rotating a private CA.' >&2; exit 2; }
+    fi
     for key in PLATFORM_DELIVERY_CA PLATFORM_DELIVERY_CREDENTIALS; do
       if [[ -n ${!key:-} ]]; then
         [[ -f ${!key} && ! -L ${!key} ]] || { echo "Expected a regular file: $key" >&2; exit 2; }
@@ -178,14 +183,25 @@ fi
 if [[ $mode == remote ]]; then
   runtime=${RUNTIME:-docker}
   ref=${INSTALLER_IMAGE:-ai-platform-installer:dev}
-  metadata=$("$runtime" image inspect --format '{{.Id}} {{index .Config.Labels "io.ai-platform.installer-api"}}' "$ref") ||
+  metadata=$("$runtime" image inspect --format '{{.Id}} {{index .Config.Labels "io.ai-platform.installer-api"}} {{index .Config.Labels "io.ai-platform.installer-delivery"}}' "$ref") ||
     { echo "Load or build the installer image before running remote commands" >&2; exit 1; }
-  read -r image image_api <<< "$metadata"
+  read -r image image_api image_delivery <<< "$metadata"
   if [[ ! $image =~ ^(sha256:)?[0-9a-f]{64}$ || $image_api != "$api" ]]; then
     echo "Incompatible installer image. Rebuild for installer API $api." >&2
     exit 1
   fi
-  if [[ $1 == version || $1 == doctor ]]; then echo "Image $image (installer API $image_api)"; fi
+  if [[ $1 == version || $1 == doctor ]]; then
+    echo "Image $image (installer API $image_api)"
+    if [[ $image_delivery == 1 ]]; then
+      echo 'External delivery: supported'
+    else
+      echo 'External delivery: rebuild the remote installer image to enable it'
+    fi
+  fi
+  if [[ $1 == delivery && $image_delivery != 1 ]]; then
+    echo 'Missing external delivery support. Rebuild the remote installer image.' >&2
+    exit 1
+  fi
 fi
 if [[ $1 == version ]]; then
   echo 'Compatibility PASS (installer API)'
@@ -279,7 +295,7 @@ if [[ -f $profile || $diagnostic == true ]]; then
     --mount "type=bind,src=$gitops,dst=/gitops,readonly"
     --env PLATFORM_GITOPS=/gitops --env PLATFORM_INVENTORY=/site/inventory.yaml
     --entrypoint python3 "$image" -B /opt/platform/installer/local/init.py "$api")
-  if [[ $diagnostic == true ]]; then exec "${reader[@]}" "$@"; fi
+  if [[ $diagnostic == true ]]; then "${reader[@]}" "$@"; exit 0; fi
   resolved=$("${reader[@]}" resolve)
   if [[ -f $site/ingress-ip.txt && ! -v PLATFORM_INGRESS_IP ]]; then
     PLATFORM_INGRESS_IP=$(<"$site/ingress-ip.txt")
@@ -331,10 +347,14 @@ service_hosts() {
 }
 [[ ! -t 0 ]] || opts+=(-t)
 [[ $runtime != podman ]] || opts+=(--userns=keep-id)
-if [[ $ssh == true ]]; then
-  test -S "${SSH_AUTH_SOCK:?Load your SSH agent}"
-  opts+=(--mount "$inventory" --env SSH_AUTH_SOCK=/agent --mount "type=bind,src=$SSH_AUTH_SOCK,dst=/agent,readonly"
+mount_ssh() {
+  test -S "${SSH_AUTH_SOCK:?Load your SSH agent}" || { echo "Missing SSH agent socket" >&2; exit 1; }
+  opts+=(--env SSH_AUTH_SOCK=/agent --mount "type=bind,src=$SSH_AUTH_SOCK,dst=/agent,readonly"
          --mount "type=bind,src=$site/known_hosts,dst=/site/known_hosts,readonly")
+}
+if [[ $ssh == true ]]; then
+  opts+=(--mount "$inventory")
+  mount_ssh
   if [[ $1 == access ]]; then
     mkdir -p "$site/access"
     opts+=(--mount "type=bind,src=$site/access,dst=/access")
@@ -366,9 +386,7 @@ else
         trap 'rm -rf -- "$staging"; unlink "$passwd"' EXIT
         opts+=(--mount "type=bind,src=$staging,dst=/output")
       fi
-      test -S "${SSH_AUTH_SOCK:?Load your SSH agent}"
-      opts+=(--env SSH_AUTH_SOCK=/agent --mount "type=bind,src=$SSH_AUTH_SOCK,dst=/agent,readonly"
-             --mount "type=bind,src=$site/known_hosts,dst=/site/known_hosts,readonly") ;;
+      mount_ssh ;;
     identity|portal|tls) opts+=(--mount "type=bind,src=$site/pki/ca/ca.crt,dst=/pki/ca/ca.crt,readonly") ;;
     projects)
       if [[ -f $gitops/clusters/$PLATFORM_CLUSTER_ID/config/tls.yaml && -f $site/pki/ca/intermediate.crt ]]; then
@@ -383,9 +401,7 @@ else
         fi
       done
       if [[ -n ${PLATFORM_DELIVERY_CA:-} && ( $2 == --apply || $2 == --rotate ) ]]; then
-        test -S "${SSH_AUTH_SOCK:?Load your SSH agent}"
-        opts+=(--env SSH_AUTH_SOCK=/agent --mount "type=bind,src=$SSH_AUTH_SOCK,dst=/agent,readonly"
-               --mount "type=bind,src=$site/known_hosts,dst=/site/known_hosts,readonly")
+        mount_ssh
       fi ;;
     database|repo|initial-password) ;;
     verify) if [[ ${2:-platform} != k3s && ${2:-platform} != storage ]]; then

@@ -104,7 +104,7 @@ case "$command" in
       fi
     fi
     if [[ $command == delivery ]]; then
-      exec python3 "$foundation_dir/installer/local/delivery.py" "$1" "$inv" "$foundation_dir"
+      exec python3 "$foundation_dir/installer/local/delivery.py" "$1" "$inv" "$foundation_dir" "${2:-}"
     fi
     if [[ $command == verify && ${1:-} == storage ]]; then
       [[ $# == 1 ]] || exit 2
