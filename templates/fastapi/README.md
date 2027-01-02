@@ -1,6 +1,6 @@
 # FastAPI service
 
-Edit `app/main.py` to change the API. The starter uses Python 3.12, FastAPI and Uvicorn. It includes a Dockerfile, HTTP tests and a GitHub Actions workflow.
+Edit `app/main.py` to change the API. The starter uses Python 3.12, FastAPI and Uvicorn. It includes a Dockerfile, HTTP tests and workflows for GitHub Actions and GitLab CI.
 
 ## Run in a workspace
 
@@ -45,7 +45,7 @@ For an internal base, add `--build-arg PYTHON_IMAGE="$PYTHON_IMAGE"`. Prepare a 
 
 ## Publish and deploy
 
-1. Run `git remote -v`. If origin is missing, create an empty GitHub repository and run `git remote add origin https://github.com/OWNER/REPOSITORY.git` with your repository URL. Use your own Git credentials. Your repository must allow the shared workflow and GHCR publishing.
+1. Run `git remote -v`. If origin is missing, create an empty GitHub or GitLab repository and run `git remote add origin <HTTPS-URL>` with its clone URL. Use your own Git credentials. Keep tokens out of URLs. GitHub requires access to the shared workflow and GHCR. For GitLab, review the setup below before pushing.
 2. Review and push the initial commit.
 
    ```bash
@@ -55,10 +55,18 @@ For an internal base, add `--build-arg PYTHON_IMAGE="$PYTHON_IMAGE"`. Prepare a 
    git push -u origin main
    ```
 
-3. Open **Actions → Service CI**. Pull requests run tests. A successful main build publishes the commit tag to GHCR. The latest main commit also updates the dev tag. Check the repository and digest in the run summary.
+3. On GitLab, open **Build → Pipelines** and check the **verify-and-publish** job for the tested digest. On GitHub, open **Actions → Service CI**. Pull requests run tests. A successful main build publishes the commit tag to GHCR. The latest main commit also updates the dev tag. Check the repository and digest in the run summary.
 4. Open **Projects → Deployments → Register service** as a project owner or administrator. Choose **Container Image**, select the published tag and check the digest, port 8000 and Internal access before deploying. For private images the project needs registry read access.
 5. Once development is healthy, optionally enable **Settings → Automatic development deployment** for the dev tag. Enabling it records a baseline. Later digest changes trigger deployment. Use **Deploy** to select a specific image immediately.
 6. Review the tested image in **Promote**. Set production variables and secrets separately and use `/health` for HTTP readiness.
+
+## GitLab setup
+
+Use a project with the GitLab Container Registry enabled and a trusted Runner. Ask the group owner to set `SERVICE_KANIKO_IMAGE` to an approved, maintained Kaniko debug image with a shell, pinned by digest. It must be available to the build job. Set `SERVICE_PYTHON_IMAGE` only to override the pinned Python base, for example with an internal mirror. The Runner needs access to the registry and the base image. GitLab supplies short-lived job credentials.
+
+For a private GitLab host, confirm that workspace DNS and outbound HTTPS allow the server and its port. If your site uses a private CA, use the public CA bundle provided by your administrator. For example, run `git config --local http.https://git.example.org:8443/.sslCAInfo "$HOME/company-ca.crt"` with your server and CA path. Do not disable TLS verification.
+
+Merge requests build without publishing. A push to the default branch publishes a candidate tagged with the commit SHA. CI runs the HTTP tests against that exact digest. Only a successful test on the current branch tip can move `dev`. A failed build can leave an unverified commit tag. Deploy from a successful job and confirm the digest. For disconnected builds, restore the wheel bundle before the executor starts and set `OFFLINE=1`.
 
 ## Update an existing workflow
 

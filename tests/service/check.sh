@@ -8,6 +8,8 @@ dest="$temp/my api"
 ./scripts/new-service "$dest"
 test "$(git -C "$dest" symbolic-ref --short HEAD)" = main
 test -f "$dest/.github/workflows/image.yaml"
+test -f "$dest/.gitlab-ci.yml"
+test -f "$dest/tests/publish_dev.py"
 test -f "$dest/.dockerignore"
 test -f "$dest/uv.lock"
 echo 'local change' >> "$dest/app/main.py"

@@ -1,0 +1,57 @@
+# Configure SERVICE_KANIKO_IMAGE with an approved, shell-equipped Kaniko fork.
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+stages: [build, test]
+
+build:
+  stage: build
+  image:
+    name: $SERVICE_KANIKO_IMAGE
+    entrypoint: [""]
+  script:
+    - |
+      set -eu
+      if [ -n "${CI_SERVER_TLS_CA_FILE:-}" ]; then
+        cat "$CI_SERVER_TLS_CA_FILE" >> /kaniko/ssl/certs/ca-certificates.crt
+      fi
+      umask 077
+      mkdir -p /kaniko/.docker
+      auth=$(printf '%s:%s' "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" | base64 | tr -d '\n')
+      printf '{"auths":{"%s":{"auth":"%s"}}}\n' "$CI_REGISTRY" "$auth" >/kaniko/.docker/config.json
+      unset auth
+      umask 022
+      set -- --no-push
+      if [ "${CI_COMMIT_BRANCH:-}" = "$CI_DEFAULT_BRANCH" ]; then
+        set -- --destination "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA"
+      fi
+      if [ -n "${SERVICE_PYTHON_IMAGE:-}" ]; then
+        set -- "$@" --build-arg "PYTHON_IMAGE=$SERVICE_PYTHON_IMAGE"
+      fi
+      /kaniko/executor "$@" --digest-file "$CI_PROJECT_DIR/digest" --context "$CI_PROJECT_DIR" --ignore-path "$CI_PROJECT_DIR" \
+        --dockerfile "$CI_PROJECT_DIR/Dockerfile" --build-arg "OFFLINE=${OFFLINE:-0}"
+      printf 'SERVICE_DIGEST=%s\n' "$(cat "$CI_PROJECT_DIR/digest")" > "$CI_PROJECT_DIR/build.env"
+  artifacts:
+    reports:
+      dotenv: build.env
+    expire_in: 1 day
+
+verify-and-publish:
+  stage: test
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  resource_group: service-development-image
+  image:
+    name: $CI_REGISTRY_IMAGE@$SERVICE_DIGEST
+    entrypoint: [""]
+  script:
+    - |
+      set -eu
+      cd /app
+      python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 &
+      server=$!
+      trap 'kill "$server" 2>/dev/null || true' EXIT
+      python "$CI_PROJECT_DIR/tests/test_api.py"
+      python "$CI_PROJECT_DIR/tests/publish_dev.py"

@@ -15,6 +15,8 @@ docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
       --disable-update-check /home/workspace &
     curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/healthz
     test -f fastapi/.github/workflows/image.yaml
+    test -f fastapi/.gitlab-ci.yml
+    test -f fastapi/tests/publish_dev.py
     test -f fastapi/uv.lock
     test "$(git -C fastapi branch --show-current)" = main
     (

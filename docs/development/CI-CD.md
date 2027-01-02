@@ -33,6 +33,12 @@ GitHub PR에서는 포털 또는 워크스페이스의 해당 워크플로가 �
 3. GitOps의 `config/delivery.yaml`에서 `portalImages`를 동일한 경로로 맞춥니다. 포털 두 이미지와 `workspace-python-cpu`는 같은 경로에 발행합니다. [포털 배포](../operations/포털-배포.md) 시 포털은 SHA 태그를, 편집기는 승인한 digest를 각각 반영합니다. 기존 편집기 고정값과 읽기 전용 pull Secret은 자동으로 바뀌지 않습니다.
 4. Registry를 바꾸기 전 `bash tests/ci/test-registry.sh`로 경로 선택을 점검합니다. 실제 권한은 격리한 프로젝트에서 발행과 노드 pull로 확인합니다. 변수만 변경하면 CI가 자동 실행되지 않습니다.
 
+## FastAPI 서비스의 GitLab CI
+
+서비스 저장소는 [FastAPI 시작 안내](../../templates/fastapi/README.md#gitlab-setup)를 따른다. 그룹의 `SERVICE_KANIKO_IMAGE`에는 조직에서 검증한 유지보수 중인 Kaniko 포크의 셸 포함 이미지 digest를 지정한다. 기본 브랜치 보호와 Runner 신뢰 경계를 확인한다. 포털의 GitOps 쓰기 토큰과 클러스터 인증 정보는 서비스 CI에 전달하지 않는다.
+
+사내 GitLab은 워크스페이스에서 DNS와 해당 HTTPS 포트로 접근할 수 있어야 한다. K3s 노드의 Registry 신뢰 설정과 IDE의 Git 인증서는 각각 확인한다. 프로젝트의 Registry 읽기 설정에는 해당 저장소 경로와 읽기 전용 자격 증명을 사용한다. GitLab과 Registry의 호스트나 포트가 다르면 관리자 관리 프로필에서 토큰 발급 URL을 실제 GitLab의 `/jwt/auth` 주소와 맞춘다.
+
 ## GitLab Runner와 CI 이미지
 
 GitHub와 GitLab에서 포털 프론트엔드는 `npm run check`로 린트, 단위 테스트, 미사용 코드와 중복 검사, 타입 검사와 빌드를 실행한 뒤 Playwright로 화면을 검증한다. 서비스 생성 도구, 태그 스크립트, 템플릿이나 관련 테스트를 변경하면 두 CI 모두 저장소 루트에서 `bash tests/service/check.sh`로 릴리스 태그와 저장소 생성을 검증한다. GitHub에서는 추가로 FastAPI 이미지를 빌드하고 테스트한다.
