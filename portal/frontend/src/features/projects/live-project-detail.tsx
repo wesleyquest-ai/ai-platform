@@ -1,3 +1,4 @@
+import { projectLink } from "@/lib/legacy-links"
 import { Activity } from "../activity/activity"
 import { EnvironmentSummary } from "./environment-summary"
 import { ResourceNavigation, Resources } from "./resources"
@@ -52,21 +53,9 @@ export function LiveProjectDetail({ data, updated }: { data: KubernetesProjectDe
     return <Navigate replace to={{ pathname: base + "/settings", search: "?section=connections", hash }} />
   if (!session.isPending && (managing || tab === "workspaces") && !canOpenSection(user, data.id, tab))
     return <Navigate replace to={base} />
-  if (["development", "production", "storage", "workloads"].includes(tab)) {
-    const next = new URLSearchParams(params)
-    const legacy = child || tab
-    const dest =
-      legacy === "development"
-        ? canWork
-          ? "workspaces"
-          : "resources"
-        : ["production", "deployments"].includes(legacy)
-          ? "deployments"
-          : "resources"
-    if (dest !== "workspaces") next.set("env", tab === "production" ? "prod" : "dev")
-    if (legacy === "storage" || legacy === "workloads") next.set("section", legacy)
-    return <Navigate replace to={{ pathname: base + "/" + dest, search: next.toString() }} />
-  }
+  const redirect = projectLink(base, tab, child, params, canWork)
+  if (redirect) return <Navigate replace to={redirect} />
+
   return (
     <>
       <PageHeading

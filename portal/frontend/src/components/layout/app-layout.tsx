@@ -1,3 +1,4 @@
+import { operationLink } from "@/lib/legacy-links"
 import { activityKey, type Operation } from "@/components/operations/api"
 import { Notifications } from "@/components/operations/notifications"
 import { AutoRefresh, useDashboardQuery, dashboardRefreshMs, runningRefreshMs } from "@/lib/dashboard-query"
@@ -39,9 +40,8 @@ export function AppLayout() {
     )
   if (!session.data || session.data.status === "signed_out") return <SignIn loggedOut={session.data?.logged_out} />
 
-  const legacyId = new URLSearchParams(search).get("operation")
-  if (legacyId && (pathname === "/projects" || pathname.endsWith("/deployments")))
-    return <Navigate replace to={"/activity?" + new URLSearchParams({ operation: legacyId })} />
+  const redirect = operationLink(pathname, search)
+  if (redirect) return <Navigate replace to={redirect} />
 
   return (
     <AutoRefresh value={autoRefresh}>
