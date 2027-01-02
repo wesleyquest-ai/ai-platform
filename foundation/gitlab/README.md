@@ -14,6 +14,16 @@ cp -n .env.example .env
 sudo install -d -m 0750 /srv/gitlab /srv/gitlab/{config,logs,data,tls}
 ```
 
+## 기존 GitLab 서버 인증서 갱신
+
+플랫폼 내부 CA를 사용하는 사이트에서는 Docker Compose의 GitLab과 Registry가 하나의 서버 인증서를 사용합니다. 최초 설치 후 만료 30일 전까지 갱신을 시작합니다. 이 절차는 외부 GitLab용이며 클러스터 Ingress 자동 갱신과 별도로 실행합니다.
+
+1. GitLab 호스트에서 Docker와 kubectl의 대상 클러스터를 확인합니다. `GITLAB_CA_FILE`은 신뢰한 루트 CA의 공개 PEM 파일입니다. 기본값은 `$HOME/.local/share/ai-platform-issuer/ca.crt`입니다. `.env`의 호스트, 경로와 포트가 실행 중인 서버와 일치해야 합니다.
+2. `foundation/gitlab`에서 `bash renew-tls.sh`를 실행합니다. 기존 키로 서명 요청을 만들어 `cert-manager` 네임스페이스에서 `platform-internal-ca` 발급자에게 90일 인증서를 요청합니다. 별도 사이트는 `GITLAB_REQUEST_NAMESPACE`, `GITLAB_ISSUER`, `GITLAB_CERT_DAYS`를 지정합니다.
+3. 자동 승인 대상이 아니라면 승인 담당자가 출력된 요청의 네임스페이스, 이름, CSR 해시, 공개 키, DNS 이름과 서버 용도를 확인한 뒤 10분 내에 [cert-manager 승인 절차](https://cert-manager.io/docs/usage/certificaterequest/)를 수행합니다. 승인 정책을 해제하지 않습니다.
+4. 스크립트는 체인과 키를 대조하고 인증서 파일을 교체한 다음 NGINX를 다시 읽힙니다. 웹과 Registry가 새 인증서를 제공하고 각각 200, 401을 반환해야 합니다. 검사 실패 시 기존 파일을 복원합니다. `bash test-dns.sh check`는 지정 IP에서 TLS만 별도로 검사합니다.
+5. Runner의 `tls-ca-file`에는 루트 CA를 설치합니다. Docker는 각 노드의 `/etc/docker/certs.d/<호스트>:<포트>/ca.crt`에 루트 CA를 둡니다. K3s는 각 노드의 [Registry 설정](https://docs.k3s.io/installation/private-registry)에 해당 주소의 `tls.ca_file`을 추가하고 기존 설정을 보존합니다. 변경한 설정은 노드를 순차 재시작한 뒤 확인합니다. 인증 없는 요청의 401 또는 403은 TLS 연결만 확인하며 실제 Pull은 별도 읽기 권한으로 검증합니다.
+
 ## 공유 호스트의 자원 배분
 
 GitLab과 내장 Registry는 같은 Compose 컨테이너의 자원 한도를 공유합니다. `.env`의 `GITLAB_CPU_LIMIT`와 `GITLAB_MEMORY_LIMIT`에 서버 사양에 맞는 양수를 지정합니다. 예를 들어 CPU `2.0`은 CPU 두 개 분량의 상한이고, 메모리 `8g`는 8 GiB 상한입니다. 이 값은 단위 예시입니다. GitLab 공식 문서는 단일 노드에 16 GB를 기준으로, 메모리가 제한된 경우 최소 8 GB를 안내합니다. 한도를 정할 때 호스트 OS, K3s 구성요소, Pod에 필요한 여유도 계산합니다. [Compose 자원 옵션](https://docs.docker.com/reference/compose-file/services/#mem_limit) · [GitLab 메모리 요구사항](https://docs.gitlab.com/install/requirements/#memory)
@@ -54,7 +64,7 @@ GitLab 설정, 암호화 키와 TLS 개인 키는 접근 권한을 제한하고 
 
 GitLab과 Runner가 같은 호스트에 있어도 GitLab HTTPS 주소와 Registry 주소는 외부에서 사용할 DNS 이름으로 통일한다. GitLab 전용 Docker 네트워크에 의존하지 않는다. Runner 관리자, 작업 컨테이너, Docker 데몬, 각 K3s 노드는 별도의 DNS 설정과 인증서 신뢰 목록을 사용할 수 있다. 외부 PC의 hosts 변경만으로는 이들 환경에 적용되지 않는다.
 
-Runner 호스트에서 아래 환경변수를 설정한다. GITLAB_CA_FILE은 공개 CA 인증서의 절대 경로다. 서버 인증서만 직접 신뢰한 초기 설치는 서버 인증서를 갱신할 때 이 파일도 교체한다. 개인 키는 복사하지 않는다.
+Runner 호스트에서 아래 환경변수를 설정한다. GITLAB_CA_FILE은 공개 CA 인증서의 절대 경로다. 서버 인증서를 직접 신뢰하던 Runner는 루트 CA로 변경하고 작업이 없을 때 재시작한다. 개인 키는 복사하지 않는다.
 
 ```bash
 : "${GITLAB_HOST:?}" "${GITLAB_IP:?}" "${GITLAB_CA_FILE:?}"

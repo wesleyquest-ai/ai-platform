@@ -29,6 +29,7 @@ jobs:
         with:
           persist-credentials: false
       - run: bash tests/service/check.sh
+      - run: bash tests/service/check-offline.sh
   image:
     uses: ./.github/workflows/service-image.yaml
     with:

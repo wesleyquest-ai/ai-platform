@@ -6,9 +6,9 @@ source ./read-setting.sh
 host=$(setting GITLAB_HOST)
 web=$(setting GITLAB_HTTPS_PORT 8443)
 registry=$(setting GITLAB_REGISTRY_PORT 5050)
-home=$(setting GITLAB_HOME /srv/gitlab)
-[[ $host =~ ^[a-zA-Z0-9.-]+$ && $registry =~ ^[0-9]+$ && $web =~ ^[0-9]+$ && $home = /* ]] || {
-  echo 'Check GITLAB_HOST, ports and GITLAB_HOME in foundation/gitlab/.env'; exit 1;
+ca=${GITLAB_CA_FILE:-"$HOME/.local/share/ai-platform-issuer/ca.crt"}
+[[ $host =~ ^[a-zA-Z0-9.-]+$ && $registry =~ ^[0-9]+$ && $web =~ ^[0-9]+$ && -r $ca ]] || {
+  echo 'Check GITLAB_HOST, ports and the public GITLAB_CA_FILE'; exit 1;
 }
 kube() { sudo k3s kubectl --request-timeout=10s "$@"; }
 echo '== K3s =='
@@ -24,7 +24,7 @@ echo '== GitLab DNS and TLS on this node =='
 getent ahostsv4 "$host" | awk 'NR==1{print "DNS:",$1}'
 if ! getent ahostsv4 "$host" >/dev/null; then echo 'DNS: unresolved'; fi
 for endpoint in "$web/users/sign_in" "$registry/v2/"; do
-  sudo curl -q --noproxy '*' --cacert "$home/tls/gitlab.crt" --max-time 8 -sS -o /dev/null \
+  curl -q --noproxy '*' --cacert "$ca" --max-time 8 -sS -o /dev/null \
     -w "$endpoint HTTP %{http_code}\n" "https://$host:$endpoint" || echo 'Connection or certificate check failed'
 done
 if sudo grep -Fq -- "$host:$registry" /etc/rancher/k3s/registries.yaml 2>/dev/null; then

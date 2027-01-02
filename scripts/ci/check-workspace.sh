@@ -17,6 +17,15 @@ docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
     test -f fastapi/.github/workflows/image.yaml
     test -f fastapi/uv.lock
     test "$(git -C fastapi branch --show-current)" = main
+    (
+      cd fastapi
+      uv sync --locked --offline --no-python-downloads
+      .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --root-path /proxy/8000 &
+      server=$!
+      uv run --offline --locked python tests/test_api.py
+      curl -fsS http://127.0.0.1:8080/proxy/8000/docs | grep -q /proxy/8000/openapi.json
+      kill "$server"
+    )
     echo "# local edit" >> fastapi/app/main.py
     start-fastapi "" --version
     grep -qx "# local edit" fastapi/app/main.py

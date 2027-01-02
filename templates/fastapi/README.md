@@ -4,7 +4,7 @@ Edit `app/main.py` to change the API. The starter uses Python 3.12, FastAPI and 
 
 ## Run in a workspace
 
-In the IDE terminal, run the following commands. The first run needs access to the package index.
+In the IDE terminal, run the following commands. New platform Python workspaces include a cache for the starter dependencies. Add `--offline` after `uv run` to require a local install. New dependencies need an approved package source.
 
 ```bash
 cd ~/fastapi
@@ -29,6 +29,19 @@ bash tests/check.sh my-api:check
 The container checks run as UID 10001 with a read-only root filesystem and no external network. Keep GET /health and GET / working or update the tests. Keep secrets out of the repository and image.
 
 The Dockerfile precompiles dependency bytecode during the build to reduce startup work on small CPU limits. After changing dependencies, rebuild and check the image. Allow time for the new pods to pass readiness checks before promoting.
+
+## Build on a disconnected network
+
+On a connected Linux amd64 builder, run `bash prepare-wheels.sh` in a clean checkout. This downloads only wheels that match the locked hashes, including uv. For an internal Python index, set `PIP_CONFIG_FILE` to an absolute path outside the repository and optionally set `PIP_CERT` to its CA bundle. The download container is disposable. Use a single approved index. Keep credentials out of build arguments and Git.
+
+Transfer the **wheels/** directory as a build artifact together with the matching source revision. Preload the pinned Python base on the disconnected builder, or set `PYTHON_IMAGE` to a trusted internal copy pinned by digest for both preparation and build. The build worker must be able to resolve the base even when build commands have no network.
+
+```bash
+docker build --network none --build-arg OFFLINE=1 -t my-api:check .
+bash tests/check.sh my-api:check
+```
+
+For an internal base, add `--build-arg PYTHON_IMAGE="$PYTHON_IMAGE"`. Prepare a fresh bundle whenever the lockfile, Python base or uv pin changes. CI must restore wheels before the build. The default GitHub workflow uses the online build.
 
 ## Publish and deploy
 

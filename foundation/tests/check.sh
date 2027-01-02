@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 bash tests/ci/test-registry.sh
-for script in platform-installer foundation/installer/{*.sh,remote/*.sh}; do
+for script in platform-installer foundation/gitlab/*.sh foundation/installer/{*.sh,remote/*.sh}; do
   bash -n "$script"
 done
 uv run --no-project --python 3.12 --with 'ansible-core>=2.20,<2.21' --with PyYAML bash -eu <<'CHECK'

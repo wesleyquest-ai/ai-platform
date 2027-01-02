@@ -5,3 +5,7 @@
 **/__pycache__/
 **/*.pyc
 **/.env*
+
+!uv-requirements.txt
+!wheels/.gitkeep
+!wheels/*.whl
