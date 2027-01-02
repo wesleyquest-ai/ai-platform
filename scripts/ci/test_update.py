@@ -34,6 +34,12 @@ def check(tmp):
     (source / "portal/frontend").mkdir(parents=True)
     app = source / "portal/frontend/version"
     app.write_text("one")
+    (source / "portal/backend/app").mkdir(parents=True)
+    (target / "projects").mkdir()
+    (target / "projects/render.py").touch()
+    for name in ("cluster_config.py", "project_renderer.py", "storage_config.py", "service_renderer.py"):
+        for directory in (target / "projects", source / "portal/backend/app"):
+            (directory / name).write_text("version = 1")
     first = commit(source)
     overlay = target / script["OVERLAY"]
     assert overlay.relative_to(target) == Path("apps/portal/overlays/main")
@@ -77,6 +83,15 @@ def check(tmp):
     assert update(target, prefix, second, ["frontend"])
     assert tags() == [second, first]
     assert not update(target, prefix, second, ["frontend"])
+    renderer = target / "projects/service_renderer.py"
+    renderer.write_text("version = 2")
+    try:
+        update(target, prefix, second, ["backend"])
+    except ValueError as exc:
+        assert "renderer mismatch" in str(exc) and tags() == [second, first]
+    else:
+        raise AssertionError("Accepted incompatible renderer")
+    renderer.write_text("version = 1")
     assert update(target, prefix, second, ["frontend", "backend"])
     assert tags() == [second, second]
     try:

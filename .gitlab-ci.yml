@@ -52,6 +52,7 @@ backend:
     - uv run --locked ruff check .
     - uv run --locked ruff format --check .
     - uv run --locked pytest
+    - uv run --locked python ../../scripts/ci/test_update.py
   rules:
     - changes: ['portal/backend/**/*', '.gitlab-ci.yml', 'scripts/ci/**/*']
 
@@ -97,3 +98,20 @@ documentation:
   image: $GITOPS_TOOLS_IMAGE
   script:
     - python3 scripts/check-docs.py
+
+publish-workspace:
+  stage: publish
+  image: $WORKSPACE_BUILDER_IMAGE
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" && $WORKSPACE_BUILDER_IMAGE'
+      changes: ['foundation/images/workspace/python-cpu/**/*', 'templates/fastapi/**/*', 'scripts/ci/*-workspace.sh', '.gitlab-ci.yml']
+  script:
+    - bash scripts/ci/prepare-workspace.sh
+    - image="$CI_REGISTRY_IMAGE/workspace-python-cpu:$CI_COMMIT_SHA"
+    - docker build --platform linux/amd64 -t "$image" foundation/images/workspace/python-cpu
+    - bash scripts/ci/check-workspace.sh "$image"
+    - export DOCKER_CONFIG="$(mktemp -d)"
+    - trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+    - printf '%s' "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" -u "$CI_REGISTRY_USER" --password-stdin
+    - docker push "$image"
+    - docker image inspect --format '{{index .RepoDigests 0}}' "$image"

@@ -9,6 +9,7 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "portal/backend"))
+from sync_renderer import sync
 from app.cluster_config import CLUSTER_DIR, PORTAL_MANIFEST, PORTAL_OVERLAY
 
 OVERLAY = Path(PORTAL_OVERLAY)
@@ -27,6 +28,8 @@ def update(checkout, prefix, revision, components):
         or not re.fullmatch("[0-9a-f]{40}", revision)
     ):
         raise ValueError("Expected a full source SHA and known components")
+    if "backend" in components:
+        sync(checkout, revision=revision)
     path = checkout / MANIFEST
     before = path.read_text()
     expected = yaml.safe_load(before)
