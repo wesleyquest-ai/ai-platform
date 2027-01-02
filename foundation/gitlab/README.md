@@ -18,6 +18,23 @@ sudo install -d -m 0750 /srv/gitlab /srv/gitlab/{config,logs,data,tls}
 
 플랫폼 내부 CA를 사용하는 사이트에서는 Docker Compose의 GitLab과 Registry가 하나의 서버 인증서를 사용합니다. 최초 설치 후 만료 30일 전까지 갱신을 시작합니다. 이 절차는 외부 GitLab용이며 클러스터 Ingress 자동 갱신과 별도로 실행합니다.
 
+### 자동 갱신
+
+GitLab과 K3s 제어면이 같은 호스트에 있고 기존 서버 키가 RSA 2048비트 이상이면 아래 절차를 사용합니다. 설치 전에 대상 클러스터, `.env`와 루트 CA를 확인합니다. 호스트에서 root가 실행할 스크립트는 신뢰할 수 있는 경로에서 검토합니다. 기존 인증서가 유효할 때 설치합니다.
+
+```bash
+cd foundation/gitlab
+sudo GITLAB_CA_FILE=/etc/rancher/k3s/gitlab-registry-ca.crt bash install-renewal.sh
+sudo /etc/ai-platform/gitlab-tls/run
+sudo journalctl -t gitlab-tls
+```
+
+설치 시 전용 네임스페이스 `gitlab-tls`와 서비스 계정 `gitlab-renewal`을 만듭니다. [approver-policy](https://cert-manager.io/docs/policy/approval/approver-policy/) 정책 `platform-gitlab`은 지정한 GitLab DNS 이름과 내부 발급자, 서버 용도, 최대 90일만 허용합니다. 호스트의 root 작업은 기본적으로 `/etc/rancher/k3s/k3s.yaml`을 사용해 이 계정으로 요청합니다. 장기 서비스 계정 토큰은 만들지 않습니다.
+
+호스트의 cron이 매일 현지 시간 03시 17분에 검사합니다. 남은 기간이 30일 이하면 기존 키로 갱신하며, 평소에는 두 포트의 인증서와 HTTP 상태를 검사합니다. 실패하면 로그의 `Renewal failed`를 확인하고 원인을 해결한 후 다시 실행합니다. 즉시 교체가 필요한 경우에만 `sudo /etc/ai-platform/gitlab-tls/run --renew`를 사용합니다. 설정이나 스크립트를 변경하면 설치 명령을 다시 실행합니다. 예약 중지는 `sudo rm /etc/cron.d/ai-platform-gitlab-tls`로 합니다.
+
+### 수동 갱신과 노드 신뢰 설정
+
 1. GitLab 호스트에서 Docker와 kubectl의 대상 클러스터를 확인합니다. `GITLAB_CA_FILE`은 신뢰한 루트 CA의 공개 PEM 파일입니다. 기본값은 `$HOME/.local/share/ai-platform-issuer/ca.crt`입니다. `.env`의 호스트, 경로와 포트가 실행 중인 서버와 일치해야 합니다.
 2. `foundation/gitlab`에서 `bash renew-tls.sh`를 실행합니다. 기존 키로 서명 요청을 만들어 `cert-manager` 네임스페이스에서 `platform-internal-ca` 발급자에게 90일 인증서를 요청합니다. 별도 사이트는 `GITLAB_REQUEST_NAMESPACE`, `GITLAB_ISSUER`, `GITLAB_CERT_DAYS`를 지정합니다.
 3. 자동 승인 대상이 아니라면 승인 담당자가 출력된 요청의 네임스페이스, 이름, CSR 해시, 공개 키, DNS 이름과 서버 용도를 확인한 뒤 10분 내에 [cert-manager 승인 절차](https://cert-manager.io/docs/usage/certificaterequest/)를 수행합니다. 승인 정책을 해제하지 않습니다.

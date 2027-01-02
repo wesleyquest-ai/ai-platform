@@ -21,7 +21,15 @@ server=$(docker ps -q --filter label=com.docker.compose.project=gitlab --filter 
 tls=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/run/gitlab-tls"}}{{.Source}}{{end}}{{end}}' "$server")
 [[ $tls == "$home/tls" ]]
 image=$(docker inspect -f '{{.Image}}' "$server")
-kube() { kubectl -n "$ns" "$@"; }
+identity=()
+case ${1:-} in
+  --if-due|--renew)
+    ns=gitlab-tls
+    identity=(--as=system:serviceaccount:gitlab-tls:gitlab-renewal) ;;
+  "") ;;
+  *) exit 2 ;;
+esac
+kube() { kubectl "${identity[@]}" -n "$ns" "$@"; }
 served() {
   local port=$1 observed
   observed=$(timeout 8 openssl s_client -connect "$ip:$port" -servername "$host" </dev/null 2>/dev/null |
@@ -51,8 +59,14 @@ cleanup() {
 trap cleanup EXIT
 docker exec "$server" cat /run/gitlab-tls/gitlab.crt >"$tmp/old"
 openssl x509 -in "$tmp/old" -noout -checkhost "$host" | grep -q 'does match'
+if [[ ${1:-} == --if-due ]] && openssl x509 -in "$tmp/old" -noout -checkend 2592000; then
+  expected=$(openssl x509 -in "$tmp/old" -noout -fingerprint -sha256)
+  served "$web" && served "$registry" || exit 1
+  bash test-dns.sh check
+  exit 0
+fi
 docker exec "$server" openssl req -new -sha256 -key /run/gitlab-tls/gitlab.key \
-  -subj "/CN=$host" -addext "subjectAltName=DNS:$host" >"$tmp/csr"
+  -subj "/" -addext "subjectAltName=DNS:$host" >"$tmp/csr"
 request=$(kube create -f - -o name <<EOF
 apiVersion: cert-manager.io/v1
 kind: CertificateRequest
