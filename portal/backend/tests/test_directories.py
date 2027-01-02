@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from test_releases import PROJECT, context
 
 from app.api import projects
-from app.schemas import KubernetesProjects
+from app.core.schemas import KubernetesProjects
 from app.services.directories import deployment_page, project_page
 
 

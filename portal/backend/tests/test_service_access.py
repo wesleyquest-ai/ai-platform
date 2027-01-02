@@ -10,7 +10,7 @@ from test_services import PROJECT, SPEC
 
 from app.api import service_access as access
 from app.api import service_settings, services
-from app.auth import ExpiringStore, Principal
+from app.core.auth import ExpiringStore, Principal
 
 ORIGIN = "https://portal.example.test"
 DOMAIN = "apps.example.test"

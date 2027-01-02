@@ -4,8 +4,8 @@ from fastapi import HTTPException
 from kubernetes import client
 from kubernetes.client.exceptions import ApiException
 
-from ..cluster_config import POLICIES_DIR
-from ..project_renderer import BLOCKED, development_namespace
+from ..rendering.cluster_config import POLICIES_DIR
+from ..rendering.project_renderer import BLOCKED, development_namespace
 from .kubernetes import _TIMEOUT, _core_api, _pages
 from .workspaces import valid_home
 

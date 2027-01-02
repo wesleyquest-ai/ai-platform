@@ -8,7 +8,7 @@ from pathlib import Path
 
 import yaml
 
-script = runpy.run_path(str(Path(__file__).with_name("update-portal.py")))
+script = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/ci/update_portal_images.py"))
 git, update = script["git"], script["update"]
 original = Path.cwd()
 prefix = "registry.example.test/team/ai-platform"
@@ -46,7 +46,7 @@ def check(tmp):
     overlay.mkdir(parents=True)
     api = target / "clusters/main/installer-api"
     api.parent.mkdir(parents=True)
-    api.write_text("11")
+    api.write_text("12")
     images = {}
     for name in ("frontend", "backend"):
         image = f"{prefix}/portal-{name}"
@@ -74,6 +74,11 @@ def check(tmp):
     )
     baseline = commit(target)
     os.chdir(source)
+    assert not update(target, prefix, first, ["backend"])
+    rendering = source / "portal/backend/app/rendering"
+    rendering.mkdir()
+    for module in rendering.parent.glob("*.py"):
+        module.rename(rendering / module.name)
     app.write_text("two")
     second = commit(source)
 

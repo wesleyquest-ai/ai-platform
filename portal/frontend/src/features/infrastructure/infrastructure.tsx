@@ -1,6 +1,6 @@
 import { UsageHistory } from "@/components/charts/usage-history"
 import { podSummary } from "@/components/common/pod-issue"
-import { ConnectionList, useConnections } from "../applications/connections"
+import { ConnectionList, useConnections } from "../connections/connections"
 import { useHistoryRange } from "@/hooks/use-history-range"
 import { FilesystemUsage } from "./filesystem"
 import { dashboardRefreshMs, useDashboardQuery } from "@/lib/dashboard-query"

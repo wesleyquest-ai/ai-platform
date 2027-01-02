@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from .. import catalog, db
-from ..auth import Principal
+from ..core.auth import Principal
 from .dependencies import Context
 
 

@@ -12,8 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..catalog import ProjectId
 from ..integrations import airflow, gitops, kubernetes, registry
-from ..project_renderer import marker
-from . import releases
+from ..rendering.project_renderer import marker
+from ..services import releases
 from .pipeline_releases import PUBLISHERS, ROOT, require
 
 ACCESS = ROOT + "access/"

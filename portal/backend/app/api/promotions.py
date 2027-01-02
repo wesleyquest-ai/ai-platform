@@ -9,11 +9,12 @@ from types import SimpleNamespace
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..auth import Principal
 from ..catalog import ProjectId
+from ..core.auth import Principal
 from ..integrations import gitops, registry, service_runtime
+from ..services import releases
 from ..services import service_operations as operations
-from . import releases, services
+from . import services
 from .dependencies import Context
 from .service_settings import original
 

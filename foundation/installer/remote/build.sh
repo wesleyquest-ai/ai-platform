@@ -16,6 +16,11 @@ platform="$context/_build/platform"
 mkdir -p "$tools" "$platform/installer/remote"
 (cd ../.. && tar --exclude=__pycache__ -cf - ansible/playbooks ansible/roles/storage) | tar -xf - -C "$platform"
 cp ../run.sh "$platform/installer/"
+mkdir -p "$platform/installer/local"
+cp ../local/*.py ../local/registry.ere "$platform/installer/local/"
+api=$(sed -n 's/^api=\([0-9][0-9]*\)$/\1/p' ../cli.sh)
+[[ $api =~ ^[0-9]+$ ]]
+printf '\nLABEL io.ai-platform.installer-api="%s"\n' "$api" >> "$context/Containerfile"
 cp access.yaml "$platform/installer/remote/"
 (
   cd "$tools"

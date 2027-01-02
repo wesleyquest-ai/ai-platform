@@ -10,10 +10,11 @@ from pydantic import TypeAdapter
 from starlette.concurrency import run_in_threadpool
 from starlette.routing import Host
 
-from ..auth import SESSION_TTL, RedisStore
 from ..catalog import ProjectId
-from ..integrations.workspaces import HOME_PATH, connect, identity
-from ..project_renderer import development_namespace
+from ..core.auth import SESSION_TTL, RedisStore
+from ..integrations.workspace_manifests import HOME_PATH
+from ..integrations.workspaces import connect, identity
+from ..rendering.project_renderer import development_namespace
 from .forward import activity_script, forward_http, forward_socket
 from .workspaces import ROLES
 

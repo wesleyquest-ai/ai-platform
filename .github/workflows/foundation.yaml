@@ -4,12 +4,20 @@ on:
     paths:
       - foundation/**
       - platform-installer
+      - scripts/ci/**
+      - tests/ci/**
+      - portal/backend/sync_renderer.py
+      - portal/backend/app/rendering/**
       - .github/workflows/foundation.yaml
   push:
     branches: [main]
     paths:
       - foundation/**
       - platform-installer
+      - scripts/ci/**
+      - tests/ci/**
+      - portal/backend/sync_renderer.py
+      - portal/backend/app/rendering/**
       - .github/workflows/foundation.yaml
 permissions:
   contents: read

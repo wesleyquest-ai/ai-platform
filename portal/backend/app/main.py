@@ -34,10 +34,10 @@ from .api import (
 )
 from .api import infrastructure as infrastructure_api
 from .api.dependencies import Context
-from .auth import Authentication
-from .config import Settings
+from .core.auth import Authentication
+from .core.config import Settings
+from .core.schemas import Health
 from .db import Memberships
-from .schemas import Health
 from .services import deletions, periodic, pipeline_activity, pipeline_monitor
 from .services import operations as changes
 from .services import registry as service_registry

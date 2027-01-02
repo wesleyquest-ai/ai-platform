@@ -8,7 +8,7 @@ from typing import Literal
 import httpx
 from pydantic import BaseModel, HttpUrl
 
-from ..schemas import ProjectUsage, UsageReading
+from ..core.schemas import ProjectUsage, UsageReading
 
 logger = logging.getLogger(__name__)
 

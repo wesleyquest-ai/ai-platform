@@ -10,7 +10,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "portal/backend"))
 from sync_renderer import sync
-from app.cluster_config import CLUSTER_DIR, PORTAL_MANIFEST, PORTAL_OVERLAY
+from app.rendering.cluster_config import CLUSTER_DIR, PORTAL_MANIFEST, PORTAL_OVERLAY
 
 OVERLAY = Path(PORTAL_OVERLAY)
 MANIFEST = Path(PORTAL_MANIFEST)
@@ -35,9 +35,9 @@ def update(checkout, prefix, revision, components):
     expected = yaml.safe_load(before)
     if (
         expected.get("namespace") != "portal"
-        or (checkout / f"{CLUSTER_DIR}/installer-api").read_text().strip() != "11"
+        or (checkout / f"{CLUSTER_DIR}/installer-api").read_text().strip() != "12"
     ):
-        raise ValueError("Image promotion requires the shared Portal (installer API 11)")
+        raise ValueError("Image promotion requires the shared Portal (installer API 12)")
     text = before
     for component in components:
         name = f"{prefix}/portal-{component}"

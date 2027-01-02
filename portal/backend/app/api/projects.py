@@ -8,10 +8,9 @@ from kubernetes.client.exceptions import ApiException
 from kubernetes.config import ConfigException
 from urllib3.exceptions import HTTPError
 
-from .. import demo, project_renderer
-from ..auth import Principal
-from ..integrations import deployments, kubernetes, nfs_usage, pod_logs, prometheus, workspaces
-from ..schemas import (
+from .. import demo
+from ..core.auth import Principal
+from ..core.schemas import (
     KubernetesProjectDetail,
     KubernetesProjects,
     ProjectDetail,
@@ -19,6 +18,8 @@ from ..schemas import (
     Projects,
     ProjectUsage,
 )
+from ..integrations import deployments, kubernetes, nfs_usage, pod_logs, prometheus, workspaces
+from ..rendering import project_renderer
 from ..services.directories import deployment_page, project_page, state
 from .dependencies import Context
 from .service_access import traffic

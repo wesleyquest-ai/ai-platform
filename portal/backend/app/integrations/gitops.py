@@ -15,11 +15,11 @@ import yaml
 from fastapi import HTTPException
 from pydantic import SecretStr
 
-from .. import project_renderer as renderer
-from .. import storage_config
 from ..catalog import Change, Definition, adapter
-from ..pool import Reserve, ReserveChange
 from ..quota import check_minimum, container_defaults
+from ..rendering import project_renderer as renderer
+from ..rendering import storage_config
+from ..services.resource_pool import Reserve, ReserveChange
 from . import git_confirmation
 from .gitlab import GitLab
 from .trace import request

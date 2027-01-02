@@ -3,10 +3,11 @@ import logging
 
 from fastapi import HTTPException
 
-from .. import catalog, pool
-from ..auth import Principal
-from ..config import Settings
+from .. import catalog
+from ..core.auth import Principal
+from ..core.config import Settings
 from ..integrations import drain, gitops, kubernetes
+from ..services import resource_pool as pool
 from .allocation import check_reduction, read_capacity
 
 

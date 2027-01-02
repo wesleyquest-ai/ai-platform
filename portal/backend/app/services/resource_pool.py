@@ -6,8 +6,8 @@ from pathlib import Path
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from .catalog import Definition
-from .schemas import InfrastructureDisabled, InfrastructureSnapshot
+from ..catalog import Definition
+from ..core.schemas import InfrastructureDisabled, InfrastructureSnapshot
 
 
 class Reserve(BaseModel):

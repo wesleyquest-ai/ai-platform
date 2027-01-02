@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from test_auth import API, ORIGIN, catalog_project, configured_app
 from urllib3 import HTTPResponse
 
-from app.auth import Principal
+from app.core.auth import Principal
 from app.integrations import gitops, kubernetes, trace
 from app.services import operations
 

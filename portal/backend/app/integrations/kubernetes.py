@@ -9,8 +9,7 @@ from kubernetes.client.exceptions import ApiException
 from kubernetes.utils.quantity import parse_quantity
 from urllib3.exceptions import HTTPError
 
-from ..cluster_config import CLUSTER_ID
-from ..schemas import (
+from ..core.schemas import (
     ComputeResources,
     InfrastructureNode,
     KubernetesProject,
@@ -21,6 +20,7 @@ from ..schemas import (
     ResourceQuota,
     ResourceQuotaEntry,
 )
+from ..rendering.cluster_config import CLUSTER_ID
 from .trace import instrument
 
 logger = logging.getLogger(__name__)
@@ -220,7 +220,7 @@ def read_project(namespace: str, mode: KubernetesMode, kubeconfig: str | None) -
 
 
 def project_quota_status(target, settings):
-    from ..project_renderer import hard_limits
+    from ..rendering.project_renderer import hard_limits
 
     for environment, suffix in (("development", "dev"), ("production", "prod")):
         if getattr(target, environment):

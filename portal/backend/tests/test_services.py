@@ -13,9 +13,10 @@ from anyio import run
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from app.api import releases, services
+from app.api import services
 from app.catalog import adapter
 from app.integrations import registry
+from app.services import releases
 
 REPO = "registry.test/lab/demo"
 DIGEST = "sha256:" + "1" * 64

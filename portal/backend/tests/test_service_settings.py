@@ -7,8 +7,9 @@ import yaml
 from anyio import run
 from fastapi import HTTPException
 
-from app.api import releases, services
 from app.api import service_settings as settings
+from app.api import services
+from app.services import releases
 
 KEY = "project-lab"
 APP = KEY + "-sample-prod"

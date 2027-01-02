@@ -6,11 +6,11 @@ import logging
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..auth import Principal
 from ..catalog import ProjectId
+from ..core.auth import Principal
 from ..integrations import registry
+from ..services import releases
 from ..services.service_operations import track
-from . import releases
 from .dependencies import Context
 
 log = logging.getLogger(__name__)

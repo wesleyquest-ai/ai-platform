@@ -10,9 +10,8 @@ from pydantic import BaseModel, ConfigDict
 
 from ..catalog import ProjectId
 from ..integrations import airflow, gitops
-from ..services import pipeline_monitor
+from ..services import pipeline_monitor, releases
 from . import pipeline_releases as release
-from . import releases
 from .pipeline_releases import require
 
 DEV = release.ROOT + "dev/"

@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from starlette.requests import Request
 
 from app import db
-from app.auth import Authentication, OIDCSettings, Principal
+from app.core.auth import Authentication, OIDCSettings, Principal
 
 
 @pytest.fixture

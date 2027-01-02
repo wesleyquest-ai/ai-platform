@@ -14,10 +14,10 @@ from ..catalog import ProjectId
 from ..integrations import deployments, gitops, registry, service_runtime
 from ..integrations.kubernetes import _TIMEOUT, _core_api
 from ..integrations.workspaces import SERVICE_ACCESS
+from ..services import releases
+from ..services.rollout import capacity, current_quota
 from ..services.service_operations import track
-from . import releases
 from .dependencies import Context
-from .rollout import capacity, current_quota
 from .services import MANAGED, Environment, Exposure, ReadinessPath, Resources, Service, manifests
 
 

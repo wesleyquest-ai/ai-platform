@@ -9,7 +9,7 @@ from authlib.oidc.core import UserInfo
 from fastapi.testclient import TestClient
 from test_auth import ORIGIN, configured_app
 
-from app import auth
+from app.core import auth
 
 PATH = "/api/v1/auth/"
 HEADERS = {"Origin": ORIGIN}

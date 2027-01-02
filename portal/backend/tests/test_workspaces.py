@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app.api import editor, workspaces
-from app.auth import ExpiringStore, Principal
+from app.core.auth import ExpiringStore, Principal
 from app.integrations import workspaces as w
 from app.main import Settings, create_app
 
@@ -610,7 +610,7 @@ def test_capacity_is_scoped_and_advisory(portal, monkeypatch):
 
 
 def test_fit_never_combines_nodes(monkeypatch):
-    from app.schemas import ComputeResources, InfrastructureNode
+    from app.core.schemas import ComputeResources, InfrastructureNode
     from app.services import allocation
 
     def resources(cpu, mib):

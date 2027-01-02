@@ -23,14 +23,15 @@ class InstallerTests(unittest.TestCase):
         self.env.pop("PLATFORM_CA_CERT", None)
         self.domain = self.root / "clusters/main/config/domain.txt"
         self.domain.parent.mkdir(parents=True)
-        (self.domain.parents[1] / "installer-api").write_text("11")
+        (self.domain.parents[1] / "installer-api").write_text("12")
         scripts = self.domain.parents[1] / "scripts"
         scripts.mkdir()
         (scripts / "verification").mkdir()
-        for name in ("verification/verify-platform.py", "bootstrap.sh"):
+        for name in ("verification/verify_platform.py", "bootstrap.sh"):
             (scripts / name).write_text("# fixture")
         self.domain.write_text("site.example.org\n")
-        self.stub("fake-runtime", 'printf "%s\\n" "$@"')
+        self.stub("fake-runtime", 'if [[ $1 == image ]]; then echo "sha256:' + "a"*64 +
+                  ' 12"; else printf "%s\\n" "$@"; fi')
         self.stub("id", "echo 1000")
         agent = socket.socket(socket.AF_UNIX)
         self.addCleanup(agent.close)
@@ -43,6 +44,90 @@ class InstallerTests(unittest.TestCase):
 
     def cli(self, *args):
         return subprocess.check_output([installer / "cli.sh", *args], env=self.env, text=True)
+
+    def test_registry_contract(self):
+        cases = installer.parents[1] / "tests/ci/registry-cases.txt"
+        sys_path = str(installer / "local")
+        import sys
+        from unittest.mock import patch
+        with patch.object(sys, "path", [sys_path, *sys.path]):
+            import settings
+            for case in cases.read_text().splitlines():
+                expected, prefix = case.split()
+                self.domain.with_name("delivery.yaml").write_text(
+                    f"provider: github\norigin: https://github.com\nportalImages: {prefix}\n")
+                with self.subTest(prefix=prefix):
+                    if expected == "ok":
+                        self.assertEqual(settings.delivery(self.domain.parents[1])[2], prefix.split("/")[0])
+                    else:
+                        with self.assertRaises(ValueError):
+                            settings.delivery(self.domain.parents[1])
+
+    def test_remote_image_contract(self):
+        self.assertIn("sha256:" + "a"*64, self.cli("status"))
+        for label in ("11", "<no value>", ""):
+            self.stub("fake-runtime", 'if [[ $1 == image ]]; then echo "sha256:' + "a"*64 +
+                      ' ' + label + '"; else touch "$HOME/unexpected"; fi')
+            for command in ("version", "preflight", "status"):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    self.cli(command)
+            self.assertFalse((self.root / "unexpected").exists())
+
+    def test_local_offline_requires_settings(self):
+        self.env["PLATFORM_INSTALLATION_MODE"] = "offline"
+        result = subprocess.run([installer / "cli.sh", "--local", "preflight"], env=self.env,
+                                text=True, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Local offline mode requires", result.stderr)
+
+    def test_remote_offline(self):
+        self.env["PLATFORM_INSTALLATION_MODE"] = "offline"
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.cli("preflight")
+        (self.root / "inventory.yaml.settings.local.yaml").write_text("fixture")
+        self.domain.with_name("tls.yaml").write_text("provider: internal_ca")
+        self.stub("fake-runtime", 'if [[ $1 == image ]]; then echo "sha256:' + "b"*64 + """ 12"
+elif [[ ${!#} == resolve ]]; then
+    [[ " $* " == *" --network none "* && "$*" == *"inventory.yaml.settings.local.yaml,readonly"* ]] || exit 2
+    printf '%s\\n' '192.0.2.8' offline internal_ca '{"foundation_platform":{"installation_mode":"offline"}}'
+else
+    echo "$PLATFORM_SETTINGS_JSON"
+    echo "$PLATFORM_INSTALLATION_MODE"
+    echo "$@"
+fi""")
+        self.assertIn('"installation_mode":"offline"', self.cli("preflight"))
+        bootstrap = self.cli("bootstrap")
+        self.assertIn("dst=/usr/local/lib/k3s/cert-manager,readonly", bootstrap)
+        self.assertIn("site.example.org:192.0.2.8", bootstrap)
+        self.assertIn("--env PLATFORM_INSTALLATION_MODE", bootstrap)
+        self.env["PLATFORM_INSTALLATION_MODE"] = "online"
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.cli("preflight")
+
+    def test_diagnostics_do_not_write(self):
+        scripts = self.domain.parents[1] / "scripts"
+        (scripts / "tls").mkdir()
+        (scripts / "tls/managed.py").write_text("def load(): return {}")
+        (scripts / "render_delivery.py").write_text("import sys; assert sys.argv[1:] == ['--check']")
+        self.domain.with_name("delivery.yaml").write_text(
+            "provider: github\norigin: https://github.com\nportalImages: ghcr.io/team/site\n")
+        self.domain.with_name("tls.yaml").write_text("provider: internal_ca\nadminIPRestriction: false\n")
+        profile = Path(self.env["PLATFORM_INVENTORY"] + ".settings.local.yaml")
+        inventory = Path(self.env["PLATFORM_INVENTORY"])
+        inventory.write_text("private: never-show-inventory")
+        profile.write_text("access_mode: internal\ninstallation_mode: online\ndns_mode: private\n"
+                           "ingress_ip: null\ngit_provider: github\nregistry_provider: ghcr\ntls_provider: internal_ca\n")
+        paths = (inventory, profile, self.domain, self.domain.with_name("tls.yaml"))
+        before = [path.read_bytes() for path in paths]
+        for name in ("git", "helm", "kubectl", "openssl"):
+            self.stub(name, "exit 1")
+        self.assertNotIn("never-show-inventory", self.cli("--local", "config", "show"))
+        self.assertIn("PASS", self.cli("--local", "config", "validate"))
+        self.assertIn("PASS", self.cli("--local", "doctor"))
+        self.assertIn("private -> hosts", self.cli("--local", "plan", "--ingress-ip", "192.0.2.10"))
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.cli("--local", "plan", "--installation-mode", "offline")
+        self.assertEqual(before, [path.read_bytes() for path in paths])
 
     def test_cluster_selection(self):
         self.domain.parents[1].rename(self.domain.parents[1].with_name("research-2"))
@@ -149,7 +234,7 @@ echo abc1234""")
     def test_version_and_mismatch(self):
         self.assertIn("Compatibility PASS", self.cli("version"))
         self.assertNotIn("ca.crt", self.cli("status"))
-        (self.domain.parents[1] / "installer-api").write_text("9")
+        (self.domain.parents[1] / "installer-api").write_text("11")
         for cmd in ("version", "install", "bootstrap", "status"):
             with self.assertRaises(subprocess.CalledProcessError):
                 self.cli(cmd)
@@ -334,7 +419,7 @@ def resolve(host, kind, lifetime):
         del self.env["PLATFORM_GITOPS"]
         self.assertIn("Compatibility PASS", self.cli("--local", "version"))
         scripts = self.domain.parents[1] / "scripts"
-        (scripts / "verification/verify-platform.py").write_text("import os; print(os.environ['PLATFORM_SERVICE_IP'])")
+        (scripts / "verification/verify_platform.py").write_text("import os; print(os.environ['PLATFORM_SERVICE_IP'])")
         self.assertEqual(self.cli("--local", "verify", "dns").strip(), "192.0.2.1")
         self.env["PLATFORM_INGRESS_IP"] = "192.0.2.2"
         self.assertEqual(self.cli("--local", "verify", "dns").strip(), "192.0.2.2")

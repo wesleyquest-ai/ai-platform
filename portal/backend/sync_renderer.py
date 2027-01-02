@@ -7,16 +7,25 @@ from pathlib import Path
 MODULES = ("cluster_config.py", "project_renderer.py", "storage_config.py", "service_renderer.py")
 
 
+def git_has_rendering(revision, folder):
+    return bool(subprocess.check_output(["git", "ls-tree", "--full-tree", revision, str(folder)]))
+
+
 def sync(checkout, *, check=True, revision=None):
     if not check and revision:
         raise ValueError("Only the local renderer can be copied")
     if not (checkout / "projects/render.py").is_file():
         raise ValueError("Expected a GitOps checkout with projects/render.py")
+    folder = Path("portal/backend/app/rendering")
+    if revision:
+        # Older published SHAs stored the same four files directly under app.
+        if not git_has_rendering(revision, folder):
+            folder = folder.parent
     for name in MODULES:
         if revision:
-            source = subprocess.check_output(["git", "show", f"{revision}:portal/backend/app/{name}"])
+            source = subprocess.check_output(["git", "show", f"{revision}:{folder}/{name}"])
         else:
-            source = (Path(__file__).parent / "app" / name).read_bytes()
+            source = (Path(__file__).parent / "app/rendering" / name).read_bytes()
         target = checkout / "projects" / name
         if check:
             if not target.is_file() or target.read_bytes() != source:

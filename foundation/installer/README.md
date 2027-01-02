@@ -10,7 +10,7 @@
 
 ```bash
 export PLATFORM_CLUSTER_ID=research-2
-python3 "clusters/$PLATFORM_CLUSTER_ID/scripts/render-delivery.py"
+python3 "clusters/$PLATFORM_CLUSTER_ID/scripts/render_delivery.py"
 bash projects/check.sh
 ```
 
@@ -31,7 +31,9 @@ bash projects/check.sh
 - `local/init.py`는 첫 서버의 인벤토리를 만듭니다. [사이트 생성과 재사용](../../docs/installation/로컬-설치.md#단일-서버-인벤토리-만들기)을 확인합니다.
 - `remote/`에는 원격 API 접근 설정과 설치 이미지 빌드 파일이 있습니다.
 
-설치 API 11에서는 repo 다음에 database를 실행하고 projects를 진행합니다. 기존 서버는 GitOps의 platform/database/README.md에서 Keycloak과 Grafana 전환 순서를 먼저 확인합니다. 두 저장소를 함께 업데이트하고 원격 설치용 이미지는 다시 빌드합니다. 기존 클러스터를 재설치할 필요는 없습니다.
+설치 API 12부터 GitOps Python 실행 파일은 snake_case를 사용합니다. 예전 경로를 직접 호출하는 자동화는 `render_delivery.py`, `verification/verify_platform.py`, `storage/manage.py` 등 새 경로로 변경합니다. `platform-installer` 명령은 그대로 사용합니다.
+
+설치 API 12에서는 repo 다음에 database를 실행하고 projects를 진행합니다. 기존 서버는 GitOps의 platform/database/README.md에서 Keycloak과 Grafana 전환 순서를 먼저 확인합니다. 두 저장소를 함께 업데이트하고 원격 설치용 이미지는 다시 빌드합니다. 기존 클러스터를 재설치할 필요는 없습니다.
 
 ## 이미지 준비
 
@@ -72,10 +74,27 @@ docker run --rm --entrypoint /bin/bash ai-platform-installer:dev -ec 'ansible-pl
 - preflight, install, node add, access는 SSH 전용입니다. 호스트 키 확인을 강제하며 관리 장비의 전용 SSH 에이전트 소켓만 전달합니다. access는 명시적으로 호출할 때만 관리자 kubeconfig를 사이트 경로에 기록합니다.
 - 나머지 단계는 읽기 전용 GitOps 체크아웃과 kubeconfig를 사용합니다. 서비스 검증은 CA 공개 인증서만 전달합니다. 자체 발급 초기화 때만 중간 CA 키를 주입합니다. 루트 개인키는 오프라인에 보관합니다.
 - 모든 실행에 비루트 UID, 읽기 전용 루트 파일시스템, 임시 /tmp를 사용합니다. 기존 Docker 소켓이나 개인키 파일을 Installer 안에 마운트하지 않습니다. Docker 데몬과 CLI는 같은 Linux 장비에서 실행해야 합니다.
-- 최초 범위는 단일 제어면과 복수 워커, 온라인 설치입니다. HA 전환과 폐쇄망 번들은 포함하지 않습니다. 실서버 적용 전에 전용 시험 환경에서 신규 설치, 재실행, 워커 추가를 확인합니다.
+- 단일 제어면과 복수 워커를 지원합니다. 폐쇄망에서는 노드 파일과 차트를 별도로 준비합니다. HA 전환과 폐쇄망 번들 생성은 포함하지 않습니다. 실서버 적용 전에 전용 시험 환경에서 신규 설치, 재실행, 워커 추가를 확인합니다.
+
+## 설정 진단
+
+인벤토리와 설정 파일을 준비한 뒤 저장소 루트에서 실행합니다. 원격에서는 명령 앞에 `--remote`를 붙입니다.
+
+```bash
+./platform-installer config show
+./platform-installer config validate
+./platform-installer plan --dns-mode private
+./platform-installer doctor
+```
+
+- `config show`는 저장한 설치 선택과 도메인을 표시합니다. `config validate`는 설정 조합과 GitOps의 배포 경로 및 TLS 정책을 검사합니다.
+- `plan`은 저장값과 제안한 값의 차이를 표시합니다. 대화형 입력과 관리자 IP 정책 변경은 지원하지 않습니다. 실제 클러스터와 비교하거나 설정을 저장하지 않습니다.
+- `doctor`는 필수 도구 경로와 GitOps 렌더링 결과를 확인합니다. 폐쇄망에서는 Argo CD 차트 존재 여부와 자체 CA용 cert-manager 차트 체크섬도 검사합니다. 대상 노드와 실제 연결은 `preflight`와 `verify`에서 확인합니다.
 
 ## 설정과 버전
 
-Local의 `init`은 인벤토리 첫 주석에 GitOps 경로를 기록하고 같은 경로에 `.settings.local.yaml`을 붙인 비공개 파일에 설치 선택을 저장합니다. 기존 인벤토리는 별도 설정이 없으면 예전 IP 주석과 환경 변수를 계속 사용합니다. `./platform-installer configure`로 설정을 만들거나 변경하고 `configure --check`로 검사합니다. 우선 적용되는 `PLATFORM_INGRESS_IP`를 DNS 전환 시 해제하세요. [설치 설정과 폐쇄망 준비](../../docs/installation/로컬-설치.md#설치-설정-선택과-변경)를 참고하세요. 원격 컨테이너는 로컬 설정 파일을 읽지 않습니다.
+원격 명령은 로컬 런타임에서 이미지의 `io.ai-platform.installer-api` 라벨을 검사하고 확인한 이미지 ID로 실행합니다. API 12 이미지라도 라벨이 없으면 다시 빌드하거나 새 이미지를 미리 내려받으세요. 자동으로 pull하지 않습니다.
+
+Local의 `init`은 인벤토리 첫 주석에 GitOps 경로를 기록하고 같은 경로에 `.settings.local.yaml`을 붙인 비공개 파일에 설치 선택을 저장합니다. 기존 인벤토리는 별도 설정이 없으면 예전 IP 주석과 환경 변수를 계속 사용합니다. `./platform-installer configure`로 설정을 만들거나 변경하고 `configure --check`로 검사합니다. 우선 적용되는 `PLATFORM_INGRESS_IP`를 DNS 전환 시 해제하세요. [설치 설정과 폐쇄망 준비](../../docs/installation/로컬-설치.md#설치-설정-선택과-변경)를 참고하세요. 원격 설치는 [사이트별 설정 파일](../../docs/installation/원격-설치.md#사이트-설정)을 사용합니다.
 
 `version`은 클러스터 접속 없이 Git 태그 또는 커밋과 GitOps의 포털 이미지 태그를 표시합니다. 독립 묶음처럼 Git 이력이 없으면 `unversioned`입니다. 설치 인터페이스가 바뀌면 실행 파일의 `api`와 GitOps의 `clusters/main/installer-api`를 함께 변경하고 원격 이미지를 다시 빌드하세요. `status`에는 실제 클러스터 접근 권한이 필요합니다.

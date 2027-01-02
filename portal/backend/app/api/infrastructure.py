@@ -5,14 +5,14 @@ from fastapi import APIRouter, HTTPException, Query
 from kubernetes.client.exceptions import ApiException
 from urllib3.exceptions import HTTPError
 
-from ..integrations import deployments, nfs_usage
-from ..integrations.platform_services import read_history
-from ..schemas import (
+from ..core.schemas import (
     InfrastructureDisabled,
     InfrastructureSnapshot,
     InfrastructureSummary,
     ServiceHistory,
 )
+from ..integrations import deployments, nfs_usage
+from ..integrations.platform_services import read_history
 from ..services.allocation import placement, project_namespaces, read_infrastructure
 from ..services.portal_status import PortalStatus
 from .dependencies import Context

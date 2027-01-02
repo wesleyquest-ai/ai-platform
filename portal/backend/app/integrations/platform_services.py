@@ -10,7 +10,7 @@ from math import isfinite
 import httpx
 from pydantic import HttpUrl
 
-from ..schemas import ServiceHistory, ServicePoint
+from ..core.schemas import ServiceHistory, ServicePoint
 from .prometheus import PrometheusSample, query_range, query_vector, workload_usage_expressions
 
 SERVICE_LABEL = "label_platform_ai_platform_io_service"

@@ -5,9 +5,7 @@ import httpx
 from fastapi import APIRouter, HTTPException
 
 from .. import demo
-from ..integrations import infrastructure, prometheus
-from ..project_renderer import development_namespace
-from ..schemas import (
+from ..core.schemas import (
     Activities,
     InfrastructureDisabled,
     OverviewUsage,
@@ -16,6 +14,8 @@ from ..schemas import (
     Summary,
     Workspaces,
 )
+from ..integrations import infrastructure, prometheus
+from ..rendering.project_renderer import development_namespace
 from ..services.allocation import read_infrastructure
 from . import workspaces as workspace_api
 from .dependencies import Context

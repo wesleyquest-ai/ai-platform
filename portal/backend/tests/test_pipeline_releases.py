@@ -207,7 +207,7 @@ def test_prod_delete_review_prevents_stale_or_cross_environment_write(monkeypatc
     from app.api import pipeline_controls as c
     from app.api.dependencies import Context
     from app.api.pipelines import router
-    from app.auth import Principal
+    from app.core.auth import Principal
 
     files = initial()
     current, updates, _ = r.plan(files, PROJECT, DAG, "prod", "dev")

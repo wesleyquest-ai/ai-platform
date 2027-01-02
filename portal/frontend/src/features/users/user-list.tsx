@@ -12,7 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import type { Account } from "./users-query"
-import { row } from "./common"
+import { row } from "@/components/common/management-layout"
 
 function UserActions({ user }: { user: Account }) {
   return (

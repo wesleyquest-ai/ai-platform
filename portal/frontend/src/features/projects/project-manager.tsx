@@ -1,6 +1,6 @@
 import { ProjectRegistry } from "../registries/project-registry"
 import { ProjectForm } from "./project-form"
-import { Connections } from "../applications/connections"
+import { Connections } from "../connections/connections"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { useQuery } from "@tanstack/react-query"
 import { LoadingState, QueryFeedback } from "@/components/common/feedback"

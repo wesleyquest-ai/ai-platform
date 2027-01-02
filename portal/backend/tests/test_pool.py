@@ -4,8 +4,8 @@ import pytest
 from fastapi import HTTPException
 
 from app.catalog import Definition
-from app.pool import Reserve, validate
-from app.schemas import ComputeResources, InfrastructureNode
+from app.core.schemas import ComputeResources, InfrastructureNode
+from app.services.resource_pool import Reserve, validate
 
 
 def node(name, cpu, memory, ready=True, cordoned=False):

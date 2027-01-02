@@ -12,10 +12,9 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..catalog import ProjectId
-from ..cluster_config import PORTAL_OVERLAY
 from ..integrations import airflow, gitops
-from ..services import pipeline_monitor
-from . import releases
+from ..rendering.cluster_config import PORTAL_OVERLAY
+from ..services import pipeline_monitor, releases
 
 ROOT = "platform/dataops/airflow/"
 DEV = ROOT + "dev/catalog.json"

@@ -10,11 +10,12 @@ from anyio import run
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from app.api import releases
+from app.api import releases as release_api
 from app.api.dependencies import Context
-from app.auth import Principal
+from app.core.auth import Principal
 from app.db import Memberships
 from app.integrations import deployments
+from app.services import releases
 
 PROJECT = "project-lab"
 APP = "project-lab-demo-api-prod"
@@ -108,7 +109,7 @@ def test_permissions(role, admin, env, ok):
 def test_route():
     ctx, user = context()
     api = FastAPI()
-    api.include_router(releases.router(ctx))
+    api.include_router(release_api.router(ctx))
     url = "/projects/project-lab/releases/prod/demo-api"
     with TestClient(api) as client:
         payload = dict(action="deploy", current=FIRST, target=SECOND, head=HEAD, uid="uid")

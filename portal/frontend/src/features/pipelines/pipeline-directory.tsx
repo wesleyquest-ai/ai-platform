@@ -25,7 +25,7 @@ import { TableRow, TableCell } from "@/components/ui/table"
 import { PipelineDetail, useCatalog } from "./pipelines"
 import { envs, usePipelineHealth, pipelineLink, type PipelineItem } from "./pipeline-api"
 
-import { catalogQuery, launchLinks } from "../applications/api"
+import { catalogQuery, launchLinks } from "../connections/api"
 import { sessionQuery } from "../auth/api"
 import { useQuery } from "@tanstack/react-query"
 import { ExternalLink } from "lucide-react"

@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 import httpx
 from pydantic import HttpUrl
 
-from ..schemas import (
+from ..core.schemas import (
     ComputeResources,
     InfrastructureNode,
     InfrastructureSnapshot,

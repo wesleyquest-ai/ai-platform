@@ -10,15 +10,15 @@ from kubernetes.client.exceptions import ApiException
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
 from ..catalog import ProjectId, adapter
-from ..cluster_config import SERVICES_DIR
 from ..integrations import deployments, gitops, registry, service_runtime
 from ..integrations.kubernetes import _TIMEOUT, _core_api, _pages
 from ..integrations.workspaces import SERVICE_ACCESS
-from ..service_renderer import registration
+from ..rendering.cluster_config import SERVICES_DIR
+from ..rendering.service_renderer import registration
+from ..services import releases
+from ..services.rollout import capacity, current_quota
 from ..services.service_operations import track
-from . import releases
 from .dependencies import Context
-from .rollout import capacity, current_quota
 
 MANAGED = SERVICES_DIR
 Environment = Literal["dev", "prod"]

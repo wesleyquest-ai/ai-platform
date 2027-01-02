@@ -30,7 +30,7 @@ from pydantic import (
 )
 from redis.asyncio import Redis
 
-from . import catalog, db
+from .. import catalog, db
 
 logger = logging.getLogger(__name__)
 AUTH_PATH = "/api/v1/auth"

@@ -3,8 +3,8 @@ from typing import Annotated
 from fastapi import Depends, HTTPException
 
 from .. import catalog
-from ..auth import Authentication, Principal
-from ..config import Settings
+from ..core.auth import Authentication, Principal
+from ..core.config import Settings
 
 
 class Context:

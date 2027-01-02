@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.api import pipeline_access as access
 from app.api.dependencies import Context
-from app.auth import Principal
+from app.core.auth import Principal
 
 PROJECT = "project-lab"
 UID = "12345678-1111-2222-3333-444444444444"

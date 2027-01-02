@@ -3,11 +3,12 @@ from kubernetes.client.exceptions import ApiException
 from kubernetes.config import ConfigException
 from urllib3.exceptions import HTTPError
 
-from .. import catalog, pool
+from .. import catalog
 from ..integrations import drain, kubernetes
 from ..quota import FIELDS, container_defaults
 from ..services import deletions, operations
 from ..services import projects as management
+from ..services import resource_pool as pool
 from ..services.allocation import allocated
 from .dependencies import Context
 

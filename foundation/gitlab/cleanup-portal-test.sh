@@ -14,7 +14,7 @@ before=$(baseline)
 [[ $before == "Synced Healthy "* ]] || { echo "Check existing portal: $before"; exit 1; }
 test_rev=$(kube -n argocd get applications.argoproj.io gitlab-portal-test --ignore-not-found -o jsonpath='{.spec.source.targetRevision}')
 [[ -z $test_rev || $test_rev == "$revision" ]] || { echo 'Different test revision. Stopping.'; exit 1; }
-python3 test-portal.py remove --group "$group"
+python3 test_portal.py remove --group "$group"
 for attempt in {1..60}; do
   ns=$(kube get namespace portal-gitlab-test --ignore-not-found -o name)
   resources=$(kube -n argocd get applications.argoproj.io/gitlab-portal-test appprojects.argoproj.io/gitlab-portal-test secret/gitlab-portal-test --ignore-not-found -o name)

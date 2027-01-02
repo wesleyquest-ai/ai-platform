@@ -15,7 +15,7 @@ from pydantic import TypeAdapter
 from redis.exceptions import RedisError
 from starlette.routing import Host
 
-from ..auth import AUTH_HEADERS, AUTH_PATH, SESSION_TTL, RedisStore
+from ..core.auth import AUTH_HEADERS, AUTH_PATH, SESSION_TTL, RedisStore
 from ..integrations import deployments as d
 from ..integrations.kubernetes import _core_api, _pages
 from .forward import activity_script, forward_http, forward_socket

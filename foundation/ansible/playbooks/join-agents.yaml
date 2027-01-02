@@ -19,7 +19,7 @@
   tasks:
     - name: Check project policies, cluster DNS and workspace storage
       ansible.builtin.script:
-        cmd: "installation/check-worker.py {{ foundation_node | quote }}"
+        cmd: "installation/check_worker.py {{ foundation_node | quote }}"
         executable: /usr/bin/python3
       delegate_to: "{{ foundation_server }}"
       when: not ansible_check_mode

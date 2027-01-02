@@ -17,9 +17,9 @@ const ProjectDetail = lazy(async () => ({ default: (await import("@/features/pro
 const Projects = lazy(async () => ({ default: (await import("@/features/projects/projects")).Projects }))
 const Workspaces = lazy(async () => ({ default: (await import("@/features/workspaces/workspaces")).Workspaces }))
 
-const Users = lazy(async () => ({ default: (await import("@/features/management/users")).Users }))
+const Users = lazy(async () => ({ default: (await import("@/features/users/users")).Users }))
 
-const Audit = lazy(async () => ({ default: (await import("@/features/management/audit")).Audit }))
+const Audit = lazy(async () => ({ default: (await import("@/features/audit/audit")).Audit }))
 
 function LegacyApplications() {
   const session = useQuery(sessionQuery)

@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from app.api import registries as routes
-from app.auth import Principal
+from app.core.auth import Principal
 from app.main import Settings, create_app
 
 PROFILE = {

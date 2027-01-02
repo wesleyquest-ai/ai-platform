@@ -10,7 +10,7 @@ from kubernetes.client.exceptions import ApiException
 
 from app.api import projects
 from app.api.dependencies import Context
-from app.auth import Principal
+from app.core.auth import Principal
 from app.integrations import kubernetes, workspaces
 
 URL = "/projects/project-a/pods/example-1/logs"

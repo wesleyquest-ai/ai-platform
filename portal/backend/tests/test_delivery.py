@@ -10,8 +10,9 @@ from anyio import run
 from fastapi import FastAPI
 from test_releases import APP, FILE, FIRST, HEAD, PATH, PROJECT, SECOND, context
 
-from app.api import delivery, releases, service_access
+from app.api import delivery, service_access
 from app.db import Memberships
+from app.services import releases
 
 
 @pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="requires test database")

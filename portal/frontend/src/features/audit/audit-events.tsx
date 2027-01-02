@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { CopyButton } from "@/components/operations/copy-button"
 import { AuditChanges, type AuditEvent } from "./audit-changes"
 import { pipelineTitles } from "@/components/operations/labels"
-import { row } from "./common"
+import { row } from "@/components/common/management-layout"
 
 function AuditOutcome({ state }: { state: unknown }) {
   if (typeof state !== "string") return null

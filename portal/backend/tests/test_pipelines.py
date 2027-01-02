@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from app.api.applications import router as applications_router
 from app.api.dependencies import Context
 from app.api.pipelines import router
-from app.auth import Principal
+from app.core.auth import Principal
 from app.integrations import airflow
 
 PROJECT = "project-lab"

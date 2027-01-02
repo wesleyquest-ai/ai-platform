@@ -39,7 +39,7 @@ for name in servers + inventory.get("k3s_agents", {}).get("hosts", []):
 mapfile -t names <<< "$nodes"
 play() {
   local flags=()
-  if [[ $mode == local && -n ${PLATFORM_SETTINGS_JSON:-} ]]; then
+  if [[ -n ${PLATFORM_SETTINGS_JSON:-} ]]; then
     flags+=(-e "$PLATFORM_SETTINGS_JSON")
   fi
   [[ ${check:-false} == false ]] || flags+=(--check)
@@ -103,21 +103,21 @@ case "$command" in
     fi
     if [[ $command == verify && ${1:-} == storage ]]; then
       [[ $# == 1 ]] || exit 2
-      exec python3 clusters/$PLATFORM_CLUSTER_ID/scripts/storage.py verify
+      exec python3 clusters/$PLATFORM_CLUSTER_ID/scripts/storage/manage.py verify
     fi
     if [[ $command == storage ]]; then
       if [[ $# == 1 && $1 == --init ]]; then
         output=clusters/$PLATFORM_CLUSTER_ID/config/nfs.yaml
         if [[ $mode == remote ]]; then output=/output/nfs.yaml; fi
-        exec python3 clusters/$PLATFORM_CLUSTER_ID/scripts/storage.py init --nodes "${names[0]}" \
+        exec python3 clusters/$PLATFORM_CLUSTER_ID/scripts/storage/manage.py init --nodes "${names[0]}" \
           --inventory "$inv" --foundation "$foundation_dir" --output "$output"
       fi
       [[ $# == 1 && ( $1 == --check || $1 == --install || $1 == --configure-firewall ) ]] || exit 2
       scripts=clusters/$PLATFORM_CLUSTER_ID/scripts
       if [[ $1 == --check && ! -e clusters/$PLATFORM_CLUSTER_ID/config/nfs.yaml ]]; then
-        exec python3 "$scripts/storage.py" local-check
+        exec python3 "$scripts/storage/manage.py" local-check
       fi
-      config=$(python3 "$scripts/storage.py" check --nodes "${names[@]}")
+      config=$(python3 "$scripts/storage/manage.py" check --nodes "${names[@]}")
       check=false
       if [[ $1 == --check ]]; then check=true; fi
       if [[ $mode == local ]]; then ask=--ask-become-pass; fi
@@ -148,7 +148,7 @@ case "$command" in
         "${helm_cmd[@]}" install csi-driver-nfs "$chart" -n kube-system --wait --timeout 5m \
           -f platform/storage/nfs/values.yaml
       fi
-      python3 "$scripts/storage.py" install <<< "$config"
+      python3 "$scripts/storage/manage.py" install <<< "$config"
       exit 0
     fi
     if [[ $command == status ]]; then set -- status; command=verify; fi
@@ -159,7 +159,7 @@ case "$command" in
       if [[ $# -gt 0 && $1 != --* ]]; then stage=$1; shift; fi
       case $stage in status|k3s|platform|full) ;; *) exit 2 ;; esac
       if [[ $# -gt 0 ]]; then [[ $# == 2 && $1 == --revision && $stage != k3s ]] || exit 2; fi
-      exec python3 clusters/$PLATFORM_CLUSTER_ID/scripts/verification/verify-platform.py --ca "${PLATFORM_CA_CERT:-$PLATFORM_CA/ca.crt}" --stage "$stage" "${flags[@]}" "$@"
+      exec python3 clusters/$PLATFORM_CLUSTER_ID/scripts/verification/verify_platform.py --ca "${PLATFORM_CA_CERT:-$PLATFORM_CA/ca.crt}" --stage "$stage" "${flags[@]}" "$@"
     fi
     exec bash clusters/$PLATFORM_CLUSTER_ID/scripts/bootstrap.sh "${phase_args[@]}" "$command" "$@"
     ;;

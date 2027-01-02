@@ -6,15 +6,15 @@ from anyio import run
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from app.auth import Principal
-from app.integrations import infrastructure, kubernetes
-from app.main import Settings, create_app
-from app.schemas import (
+from app.core.auth import Principal
+from app.core.schemas import (
     ComputeResources,
     InfrastructureNode,
     InfrastructureSnapshot,
     InfrastructureUsageGroup,
 )
+from app.integrations import infrastructure, kubernetes
+from app.main import Settings, create_app
 
 ORIGIN = "https://localhost"
 API = "/api/v1"
@@ -144,8 +144,8 @@ def test_invalid_oidc_configuration_and_unsolicited_callback():
 
 
 def test_overview_uses_memberships_even_for_admins(monkeypatch):
+    from app.core.schemas import NamespaceUsage
     from app.integrations.prometheus import PrometheusSample
-    from app.schemas import NamespaceUsage
 
     totals = ComputeResources(cpu_cores=10, memory_bytes=100)
     snapshot = InfrastructureSnapshot(
@@ -242,7 +242,7 @@ def catalog_project(key):
 def test_catalog_rotates_in_place_and_preserves_sessions(tmp_path, monkeypatch):
     import json
 
-    from app.schemas import KubernetesProject, KubernetesProjects
+    from app.core.schemas import KubernetesProject, KubernetesProjects
 
     def read(namespaces, *_):
         return KubernetesProjects(
@@ -553,7 +553,7 @@ def test_quota_reduction(tmp_path, monkeypatch, field, used, minimum):
 
 
 def test_project_workspace_access(tmp_path, monkeypatch):
-    from app.schemas import KubernetesProjectDetail
+    from app.core.schemas import KubernetesProjectDetail
 
     path = tmp_path / "projects.json"
     import json
@@ -568,7 +568,7 @@ def test_project_workspace_access(tmp_path, monkeypatch):
         session_redis_url="redis://localhost",
         database_url="postgresql://localhost/demo",
     )
-    from app.auth import ExpiringStore
+    from app.core.auth import ExpiringStore
 
     app.state.authentication.sessions = ExpiringStore(60, 4)
     app.state.authentication.memberships = Mock(roles=AsyncMock())

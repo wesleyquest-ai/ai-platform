@@ -1,4 +1,4 @@
-"""Check repository Markdown using only Python and Git, including local edits."""
+"""Check repository filenames and Markdown using only Python and Git, including local edits."""
 
 import re
 import subprocess
@@ -9,7 +9,6 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 SPECIAL = {"README.md", "AGENTS.md", "NAMING.md", "SHADCN-LICENSE.md"}
-LEGACY = {"apps/portal/MIGRATION.md", "apps/portal/RESET.md"}
 NAME = re.compile(r"[a-zA-Z0-9가-힣]+(?:-[a-zA-Z0-9가-힣]+)*\.md")
 LINK = re.compile(r"\[[^\]\n]*\]\(\s*(<[^>]+>|[^\s()]+(?:\([^\s()]*\)[^\s()]*)*)")
 SCRIPT = re.compile(
@@ -39,15 +38,28 @@ def check(root, files):
     def error(path, n, message):
         issues.append(f"{path}:{n}: {message}")
 
+    for path in sorted(files):
+        if path.suffix == ".py" and path.name not in {"__init__.py", "__main__.py"}:
+            if not re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", path.stem):
+                error(path, 1, "Use snake_case for all Python files")
+        if path.suffix == ".yml" and path.name != ".gitlab-ci.yml":
+            error(path, 1, "Use .yaml for YAML files")
+        if path.suffix in {".sh", ".yaml", ".ts", ".tsx"} and path.name != "Chart.yaml":
+            if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+)*", path.stem):
+                error(path, 1, "Use lowercase kebab-case for filenames")
+    directories = {d for path in files for d in path.parents if d != Path(".")}
+    for directory in sorted(directories):
+        if directory.name in {".github", ".devcontainer"}:
+            continue
+        python_package = directory / "__init__.py" in files
+        role = directory.parent == Path("foundation/ansible/roles")
+        separator = "_" if python_package or role else "-"
+        if not re.fullmatch(rf"[a-z0-9]+(?:{separator}[a-z0-9]+)*", directory.name):
+            error(directory, 1, f"Use lowercase words separated by '{separator}'")
+
     for path in docs:
-        if path.parts[0] == "docs" and any(
-            not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", part)
-            for part in path.parts[:-1]
-        ):
-            error(path, 1, "Use lowercase kebab-case for documentation directories")
         if (
             path.name not in SPECIAL
-            and path.as_posix() not in LEGACY
             and (
                 not NAME.fullmatch(path.name)
                 or path.stem.isupper()
@@ -151,7 +163,7 @@ def main():
     if issues:
         print("\n".join(issues), file=sys.stderr)
         return 1
-    print("Markdown checks passed:", sum(p.suffix == ".md" for p in files), "documents")
+    print("Naming and Markdown checks passed:", sum(p.suffix == ".md" for p in files), "documents")
     return 0
 
 

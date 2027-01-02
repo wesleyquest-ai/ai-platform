@@ -4,7 +4,7 @@ import pytest
 from fastapi import HTTPException
 from pydantic import SecretStr, ValidationError
 
-from app.config import Settings
+from app.core.config import Settings
 from app.integrations.gitlab import GitLab
 
 

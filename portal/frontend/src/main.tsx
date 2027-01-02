@@ -1,7 +1,7 @@
 import { readPreference } from "@/lib/storage"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
-import { App } from "@/app/App"
+import { App } from "@/app/application"
 import "@fontsource-variable/geist/wght.css"
 import "./index.css"
 

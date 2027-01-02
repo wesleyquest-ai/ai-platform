@@ -4,7 +4,7 @@ on:
   pull_request:
     paths:
       - scripts/new-service
-      - scripts/tag-service.py
+      - scripts/tag_service.py
       - templates/fastapi/**
       - tests/service/**
       - .github/workflows/service-*.yaml
@@ -12,7 +12,7 @@ on:
     branches: [main]
     paths:
       - scripts/new-service
-      - scripts/tag-service.py
+      - scripts/tag_service.py
       - templates/fastapi/**
       - tests/service/**
       - .github/workflows/service-*.yaml

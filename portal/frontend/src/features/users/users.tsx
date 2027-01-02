@@ -6,7 +6,7 @@ import { Choice, choices, SearchField, ClearFilters } from "@/components/common/
 import { QueryFeedback, LoadingState } from "@/components/common/feedback"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { projectsQuery } from "../projects/api"
-import { Heading, panel, row } from "./common"
+import { Heading, panel, row } from "@/components/common/management-layout"
 import { usersQuery } from "./users-query"
 
 export function Users() {

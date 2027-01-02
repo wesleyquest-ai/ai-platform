@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.api import projects
 from app.api.dependencies import Context
-from app.auth import Principal
+from app.core.auth import Principal
 from app.integrations import deployments, drain
 
 
@@ -186,7 +186,7 @@ def test_production_read_and_admin_boundaries(monkeypatch):
         reader.assert_not_called()
         target.production = catalog.Production(**dev, storageQuota={"requestsGi": 30, "claims": 10})
         assert http.get("/projects/project-a/production").json()["state"] == "Active"
-        from app.schemas import KubernetesProject, KubernetesProjects
+        from app.core.schemas import KubernetesProject, KubernetesProjects
 
         def listing(namespaces, *_):
             return KubernetesProjects(

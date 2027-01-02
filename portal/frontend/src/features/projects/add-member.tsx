@@ -6,7 +6,7 @@ import { Pagination } from "@/components/common/pagination"
 import { Input } from "@/components/ui/input"
 import { useDashboardQuery } from "@/lib/dashboard-query"
 import { QueryFeedback } from "@/components/common/feedback"
-import { usersQuery } from "../management/users-query"
+import { usersQuery } from "../users/users-query"
 import { RoleSelect, type Role } from "./role-select"
 
 export function AddMember({

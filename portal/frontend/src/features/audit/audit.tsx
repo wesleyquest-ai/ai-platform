@@ -12,7 +12,7 @@ import { Choice, SearchField, ClearFilters, environments } from "@/components/co
 import { Pagination } from "@/components/common/pagination"
 import { apiQuery, downloadCsv } from "@/lib/api"
 import { dashboardRefreshMs, useDashboardQuery } from "@/lib/dashboard-query"
-import { Heading, panel } from "./common"
+import { Heading, panel } from "@/components/common/management-layout"
 
 const categories = ["group", "membership", "project", "workspace", "pipeline", "deployment", "registry"]
 export function Audit() {

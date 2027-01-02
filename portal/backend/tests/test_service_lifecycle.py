@@ -14,11 +14,12 @@ from test_auth import catalog_project
 from test_releases import context
 from test_services import PROJECT, SPEC
 
-from app.api import promotions, releases, services
+from app.api import promotions, services
+from app.api import releases as release_api
 from app.catalog import adapter
 from app.db import Memberships
 from app.integrations import gitops
-from app.services import service_operations
+from app.services import releases, service_operations
 
 ROOT = f"/projects/{PROJECT}"
 PROMOTE = ROOT + "/promotions/demo"
@@ -38,7 +39,7 @@ def test_register_promote_retry_and_rollback(monkeypatch):
     catalog = {PROJECT: project}
     ctx.definitions = lambda: adapter.validate_python(catalog)
     api = FastAPI()
-    for module in (services, releases, promotions):
+    for module in (services, release_api, promotions):
         api.include_router(module.router(ctx))
 
     files = {gitops.CATALOG: json.dumps(catalog)}

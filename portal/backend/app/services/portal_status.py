@@ -8,10 +8,10 @@ import time
 import httpx
 import yaml
 
-from ..cluster_config import PORTAL_MANIFEST
 from ..db import applied_versions, migrations
 from ..integrations import gitops
 from ..integrations.prometheus import query_vector
+from ..rendering.cluster_config import PORTAL_MANIFEST
 
 OVERLAY = PORTAL_MANIFEST
 COMPONENTS = ("portal-backend", "portal-frontend")

@@ -4,8 +4,8 @@ from typing import Literal
 from pydantic import Field, HttpUrl, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from ..integrations import kubernetes
 from .auth import OIDCSettings
-from .integrations import kubernetes
 
 
 class Settings(BaseSettings, OIDCSettings):

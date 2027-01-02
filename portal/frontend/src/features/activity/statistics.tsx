@@ -6,7 +6,7 @@ import { EmptyState, QueryFeedback } from "@/components/common/feedback"
 import { apiQuery } from "@/lib/api"
 import { useDashboardQuery, storageRefreshMs } from "@/lib/dashboard-query"
 
-import { panel, row } from "../management/common"
+import { panel, row } from "@/components/common/management-layout"
 
 import { DailyTrend, type Bucket } from "./daily-trend"
 

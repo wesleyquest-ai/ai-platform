@@ -9,14 +9,14 @@ from kubernetes.config import ConfigException
 from urllib3.exceptions import HTTPError
 
 from .. import catalog
-from ..config import Settings
-from ..integrations import infrastructure, kubernetes
-from ..project_renderer import development_namespace
-from ..quota import FIELDS, check_minimum, minimums
-from ..schemas import (
+from ..core.config import Settings
+from ..core.schemas import (
     InfrastructureDisabled,
     InfrastructureSnapshot,
 )
+from ..integrations import infrastructure, kubernetes
+from ..quota import FIELDS, check_minimum, minimums
+from ..rendering.project_renderer import development_namespace
 
 logger = logging.getLogger(__name__)
 

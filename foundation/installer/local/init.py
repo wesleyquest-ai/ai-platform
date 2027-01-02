@@ -18,7 +18,7 @@ def ask(label, default=""):
 
 def main():
     api, command, *argv = sys.argv[1:]
-    args = settings.arguments(command, argv) if command != "resolve" else None
+    args = settings.arguments(command, argv) if command in ("init", "configure", "plan") else None
     output = Path(os.environ["PLATFORM_INVENTORY"]).expanduser()
     profile = Path(str(output) + ".settings.local.yaml")
     creating = command == "init"
@@ -83,6 +83,30 @@ def main():
     previous = yaml.safe_load(profile.read_text()) if profile.exists() else {}
     if not isinstance(previous, dict):
         sys.exit("Invalid settings file")
+    if command in ("config", "plan", "doctor"):
+        import diagnostics
+
+        if not profile.exists():
+            raise ValueError("Missing inventory settings. Prepare the site's settings profile first.")
+        settings.validate(previous, current, target)
+        if command == "config" and argv == ["show"]:
+            images = yaml.safe_load((cluster / "config/delivery.yaml").read_text())["portalImages"]
+            print(yaml.safe_dump(dict(cluster=cluster.name, domain=current, git_host=target[1],
+                                      portal_images=images, **previous), sort_keys=False).rstrip())
+            return
+        if not tls_path.is_file():
+            raise ValueError("Missing site config/tls.yaml")
+        check_tls(previous)
+        sys.path.insert(0, str(cluster / "scripts"))
+        from tls.managed import load
+        load()
+        if command == "plan":
+            diagnostics.plan(args, previous, current, target)
+        elif command == "doctor":
+            diagnostics.doctor(cluster, previous, os.getenv("PLATFORM_REMOTE") == "1")
+        else:
+            print("PASS site settings and TLS policy")
+        return
     if command == "resolve":
         settings.validate(previous, current, target)
         check_tls(previous)
@@ -138,7 +162,7 @@ def main():
         else:
             with tls_path.open("x") as stream:
                 yaml.safe_dump(config, stream, sort_keys=False)
-        print("설치 전 관리망과 발급자 설정을 검토하고 render-delivery.py를 실행하세요.", tls_path)
+        print("설치 전 관리망과 발급자 설정을 검토하고 render_delivery.py를 실행하세요.", tls_path)
 
     def save_settings(values):
         if not creating:
@@ -149,7 +173,7 @@ def main():
             domain_path.write_text(zone + "\n")
             print("Saved", domain_path)
             print("GitOps에서 실행 후 변경 내역을 검토하세요.")
-            print(f"python3 clusters/{cluster.name}/scripts/render-delivery.py")
+            print(f"python3 clusters/{cluster.name}/scripts/render_delivery.py")
         settings.save(profile, values)
 
     if not creating:
@@ -205,5 +229,5 @@ if __name__ == "__main__":
         main()
     except (KeyError, TypeError, AttributeError, yaml.YAMLError):
         sys.exit("Review the local settings file and config/delivery.yaml")
-    except (EOFError, OSError, ValueError, argparse.ArgumentTypeError) as error:
+    except (EOFError, ImportError, OSError, ValueError, argparse.ArgumentTypeError) as error:
         sys.exit(f"settings failed: {error}")

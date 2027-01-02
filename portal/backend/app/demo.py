@@ -1,4 +1,4 @@
-from .schemas import (
+from .core.schemas import (
     Activity,
     Project,
     ProjectDetail,

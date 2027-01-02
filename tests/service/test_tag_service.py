@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-publish = runpy.run_path(str(Path(__file__).parents[2] / "scripts/tag-service.py"))[
+publish = runpy.run_path(str(Path(__file__).parents[2] / "scripts/tag_service.py"))[
     "publish"
 ]
 SHA = "b" * 40

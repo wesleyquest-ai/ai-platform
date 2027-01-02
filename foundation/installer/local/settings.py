@@ -46,10 +46,11 @@ def arguments(command, argv):
 def delivery(cluster):
     cfg = yaml.safe_load((cluster / "config/delivery.yaml").read_text())
     url = urlsplit(cfg["origin"])
-    registry, sep, path = cfg["portalImages"].partition("/")
+    registry = cfg["portalImages"].split("/")[0]
+    pattern = Path(__file__).with_name("registry.ere").read_text().strip()
     if (cfg["provider"] not in OPTIONS["git_provider"] or not url.hostname
             or not re.fullmatch(r"https://[A-Za-z0-9.-]+(:[0-9]+)?", cfg["origin"])
-            or not sep or not path or url.port == 0 or not re.fullmatch(r"[a-z0-9.-]+(:[0-9]+)?", registry)
+            or url.port == 0 or not re.fullmatch(pattern, cfg["portalImages"])
             or (cfg["provider"] == "github" and cfg["origin"] != "https://github.com")):
         raise ValueError("Review config/delivery.yaml")
     return cfg["provider"], url.hostname, registry

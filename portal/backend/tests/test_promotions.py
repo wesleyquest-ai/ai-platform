@@ -11,11 +11,11 @@ from fastapi import HTTPException
 from test_releases import context
 from test_services import PROJECT, SPEC
 
-from app.api import promotions, releases, rollout, services
+from app.api import promotions, services
 from app.catalog import adapter
 from app.db import Memberships
 from app.integrations import gitops
-from app.services import service_operations
+from app.services import releases, rollout, service_operations
 
 
 def test_versions():

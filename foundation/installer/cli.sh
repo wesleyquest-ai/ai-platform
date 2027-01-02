@@ -5,18 +5,23 @@ export PLATFORM_CLUSTER_ID=${PLATFORM_CLUSTER_ID-main}
 [[ $PLATFORM_CLUSTER_ID =~ ^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || { echo 'Invalid PLATFORM_CLUSTER_ID' >&2; exit 2; }
 mode=remote
 here=$(cd "$(dirname "$0")" && pwd)
-api=11
+api=12
 case ${1:-} in
   --local|--remote) mode=${1#--}; shift ;;
 esac
 case ${1:-help} in
   help|-h|--help)
-    echo 'platform-installer [--local|--remote] init | configure [--check] | dns {--plan|--check|--hosts} [--domain DOMAIN] [--ip IPv4] [--airflow] [--admin] [--host FQDN] | version | status | preflight | install | node add | access API_HOST | bootstrap | initial-password | repo | database | projects | identity | sso | portal | storage {--init|--render|--check|--configure-firewall|--install} | verify [dns|https|k3s|platform|full|storage] | tls audit | tls status [SERVICE...] | tls renew SERVICE...'
+    echo 'platform-installer [--local|--remote] init | configure [--check] | config {show|validate} | plan [options] | doctor | dns {--plan|--check|--hosts} [--domain DOMAIN] [--ip IPv4] [--airflow] [--admin] [--host FQDN] | version | status | preflight | install | node add | access API_HOST | bootstrap | initial-password | repo | database | projects | identity | sso | portal | storage {--init|--render|--check|--configure-firewall|--install} | verify [dns|https|k3s|platform|full|storage] | tls audit | tls status [SERVICE...] | tls renew SERVICE...'
     echo 'init, configure and dns are local only. See configure --help for installation choices. Local: use the source checkout and hosts.local.yaml. access is remote only.'
     echo 'Local Ansible: --check, --ask-become-pass (default), or --no-become-pass.'
     echo 'PLATFORM_CLUSTER_ID selects the GitOps cluster and Portal overlay (default main).'
     echo 'Optional: PLATFORM_INGRESS_IP for either mode. Remote also reads $PLATFORM_SITE/ingress-ip.txt.'
     exit 0 ;;
+  config)
+    [[ $# == 2 && ( $2 == show || $2 == validate ) ]] || exit 2
+    ssh=false ;;
+  plan) ssh=false ;;
+  doctor) [[ $# == 1 ]] || exit 2; ssh=false ;;
   init|configure)
     [[ $mode == local ]] || { echo 'Use ./platform-installer init in the source checkout' >&2; exit 2; }
     ssh=true ;;
@@ -41,6 +46,26 @@ case ${1:-help} in
   bootstrap|initial-password|repo|database|projects|identity|sso|portal|verify) ssh=false ;;
   *) echo "Unknown command" >&2; exit 2 ;;
 esac
+diagnostic=false
+case $1 in config|plan|doctor) diagnostic=true ;; esac
+requested_mode=${PLATFORM_INSTALLATION_MODE:-}
+unset PLATFORM_SETTINGS_JSON
+apply_settings() {
+  local -a selected
+  mapfile -t selected <<< "$1"
+  [[ ${#selected[@]} == 4 && ( ${selected[1]} == online || ${selected[1]} == offline ) ]] ||
+    { echo "Invalid installer settings output" >&2; exit 1; }
+  if [[ -n $requested_mode && $requested_mode != "${selected[1]}" ]]; then
+    echo "PLATFORM_INSTALLATION_MODE differs from the inventory settings" >&2
+    exit 1
+  fi
+  if [[ ! -v PLATFORM_INGRESS_IP && ${selected[0]} != - ]]; then
+    export PLATFORM_INGRESS_IP=${selected[0]}
+  fi
+  export PLATFORM_SETTINGS_JSON=${selected[3]}
+  export PLATFORM_INSTALLATION_MODE=${selected[1]} PLATFORM_TLS_PROVIDER=${selected[2]}
+}
+
 if [[ $mode == local ]]; then
   if [[ -z ${PLATFORM_INVENTORY:-} ]]; then
     PLATFORM_INVENTORY="$here/../inventories/$PLATFORM_CLUSTER_ID/hosts.local.yaml"
@@ -65,14 +90,21 @@ if [[ $mode == local ]]; then
     echo 'Restore the site config/tls.yaml before continuing' >&2
     exit 1
   fi
-  unset PLATFORM_SETTINGS_JSON
+  if [[ $requested_mode == offline ]]; then
+    export UV_OFFLINE=1
+    case $1 in
+      init|configure|version|dns) ;;
+      *) [[ -s $PLATFORM_INVENTORY.settings.local.yaml ]] ||
+           { echo "Local offline mode requires $PLATFORM_INVENTORY.settings.local.yaml" >&2; exit 1; } ;;
+    esac
+  fi
   # Respect generated offline settings even when uv must start the settings reader.
   if [[ -f $PLATFORM_INVENTORY.settings.local.yaml ]] &&
      grep -qx 'installation_mode: offline' "$PLATFORM_INVENTORY.settings.local.yaml"; then
     export UV_OFFLINE=1
   fi
   # Keep diagnostics available while migrating an incompatible GitOps checkout.
-  if [[ $1 == init || $1 == configure || ( -f $PLATFORM_INVENTORY.settings.local.yaml &&
+  if [[ $diagnostic == true || $1 == init || $1 == configure || ( -f $PLATFORM_INVENTORY.settings.local.yaml &&
         $1 != version && ( $1 != dns || " $* " == *" --hosts "* ) ) ]]; then
     runner=(python3)
     if ! python3 -c 'import yaml, sys; sys.exit(sys.version_info < (3, 12))' 2>/dev/null; then
@@ -80,16 +112,11 @@ if [[ $mode == local ]]; then
       runner=(uv run --no-project --python 3.12 --with PyYAML python)
     fi
     runner+=(-B "$here/local/init.py" "$api")
-    if [[ $1 == init || $1 == configure ]]; then
+    if [[ $diagnostic == true || $1 == init || $1 == configure ]]; then
       exec "${runner[@]}" "$@"
     fi
     resolved=$("${runner[@]}" resolve)
-    mapfile -t selected <<< "$resolved"
-    if [[ ! -v PLATFORM_INGRESS_IP && ${selected[0]} != - ]]; then
-      export PLATFORM_INGRESS_IP=${selected[0]}
-    fi
-    export PLATFORM_SETTINGS_JSON=${selected[3]}
-    export PLATFORM_INSTALLATION_MODE=${selected[1]} PLATFORM_TLS_PROVIDER=${selected[2]}
+    apply_settings "$resolved"
     scripts="$PLATFORM_GITOPS/clusters/$PLATFORM_CLUSTER_ID/scripts"
     if [[ $PLATFORM_INSTALLATION_MODE == offline ]]; then
       export UV_OFFLINE=1
@@ -131,14 +158,29 @@ if [[ $ssh == false || $1 == install ]]; then
     echo "Incompatible GitOps installer API (expected $api, found $actual). Check PLATFORM_GITOPS and both revisions." >&2
     exit 1
   fi
-  for file in config/domain.txt scripts/verification/verify-platform.py scripts/bootstrap.sh; do
+  for file in config/domain.txt scripts/verification/verify_platform.py scripts/bootstrap.sh; do
     [[ -s $cluster/$file ]] || { echo "Incomplete GitOps checkout: missing $cluster/$file" >&2; exit 1; }
   done
   case $1 in
     bootstrap|identity|portal|tls|sso|install)
       [[ -s $cluster/config/tls.yaml ]] || { echo 'Prepare config/tls.yaml with init or configure (--admin-cidr CIDR or --no-admin-ip-restriction)' >&2; exit 1; } ;;
   esac
-  if [[ $1 == version ]]; then echo 'Compatibility PASS (installer API)'; exit 0; fi
+fi
+if [[ $mode == remote ]]; then
+  runtime=${RUNTIME:-docker}
+  ref=${INSTALLER_IMAGE:-ai-platform-installer:dev}
+  metadata=$("$runtime" image inspect --format '{{.Id}} {{index .Config.Labels "io.ai-platform.installer-api"}}' "$ref") ||
+    { echo "Load or build the installer image before running remote commands" >&2; exit 1; }
+  read -r image image_api <<< "$metadata"
+  if [[ ! $image =~ ^(sha256:)?[0-9a-f]{64}$ || $image_api != "$api" ]]; then
+    echo "Incompatible installer image. Rebuild for installer API $api." >&2
+    exit 1
+  fi
+  if [[ $1 == version || $1 == doctor ]]; then echo "Image $image (installer API $image_api)"; fi
+fi
+if [[ $1 == version ]]; then
+  echo 'Compatibility PASS (installer API)'
+  exit 0
 fi
 if [[ $1 == dns ]]; then
   shift
@@ -169,7 +211,7 @@ print("Workspace storage set to nfs-workspace.")
 PYTHON
 }
 if [[ $1 == storage && $2 == --render ]]; then
-  script=$cluster/scripts/storage.py
+  script=$cluster/scripts/storage/manage.py
   if python3 -c 'import yaml' 2>/dev/null; then
     exec python3 -B "$script" "${2#--}"
   fi
@@ -186,7 +228,7 @@ if [[ $mode == local ]]; then
   fi
   if [[ $1 == verify && ( ${2:-} == dns || ${2:-} == https ) ]]; then
     [[ $# == 2 ]] || exit 2
-    exec python3 -B "$PLATFORM_GITOPS/clusters/$PLATFORM_CLUSTER_ID/scripts/verification/verify-platform.py" --stage "$2" \
+    exec python3 -B "$PLATFORM_GITOPS/clusters/$PLATFORM_CLUSTER_ID/scripts/verification/verify_platform.py" --stage "$2" \
       --ca "${PLATFORM_CA_CERT:-$PLATFORM_CA/ca.crt}"
   fi
   PLATFORM_INVENTORY=$(realpath "$PLATFORM_INVENTORY")
@@ -205,7 +247,6 @@ if [[ $mode == local ]]; then
   exit 0
 fi
 site=$(realpath "${PLATFORM_SITE:?Set PLATFORM_SITE to the site directory}")
-runtime=${RUNTIME:-docker}
 uid=$(id -u)
 gid=$(id -g)
 if (( uid == 0 )); then echo 'Run as a non-root management user' >&2; exit 1; fi
@@ -216,7 +257,35 @@ opts=(--env PLATFORM_CLUSTER_ID --env PLATFORM_SECRETS_ENCRYPTED --rm -i --read-
       --tmpfs /tmp:rw,nosuid,nodev,mode=1777 --user "$uid:$gid" --env HOME=/tmp/home
       --mount "type=bind,src=$passwd,dst=/etc/passwd,readonly")
 inventory="type=bind,src=$site/inventory.yaml,dst=/site/inventory.yaml,readonly"
-image=${INSTALLER_IMAGE:-ai-platform-installer:dev}
+profile=$site/inventory.yaml.settings.local.yaml
+if [[ -f $profile || $diagnostic == true ]]; then
+  [[ -s $profile ]] || { echo "Missing $profile" >&2; exit 1; }
+  gitops=$(realpath "${PLATFORM_GITOPS:?Set PLATFORM_GITOPS}")
+  diagnostic_opts=()
+  if [[ $1 == doctor && -d $site/cert-manager ]]; then
+    diagnostic_opts+=(--mount "type=bind,src=$site/cert-manager,dst=/usr/local/lib/k3s/cert-manager,readonly")
+  fi
+  reader=("$runtime" run "${opts[@]}" "${diagnostic_opts[@]}" --network none --mount "$inventory" --env PLATFORM_REMOTE=1
+    --mount "type=bind,src=$profile,dst=/site/inventory.yaml.settings.local.yaml,readonly"
+    --mount "type=bind,src=$gitops,dst=/gitops,readonly"
+    --env PLATFORM_GITOPS=/gitops --env PLATFORM_INVENTORY=/site/inventory.yaml
+    --entrypoint python3 "$image" -B /opt/platform/installer/local/init.py "$api")
+  if [[ $diagnostic == true ]]; then exec "${reader[@]}" "$@"; fi
+  resolved=$("${reader[@]}" resolve)
+  if [[ -f $site/ingress-ip.txt && ! -v PLATFORM_INGRESS_IP ]]; then
+    PLATFORM_INGRESS_IP=$(<"$site/ingress-ip.txt")
+    export PLATFORM_INGRESS_IP
+  fi
+  apply_settings "$resolved"
+  opts+=(--env PLATFORM_SETTINGS_JSON --env PLATFORM_INSTALLATION_MODE --env PLATFORM_TLS_PROVIDER)
+  if [[ $PLATFORM_INSTALLATION_MODE == offline && $PLATFORM_TLS_PROVIDER == internal_ca &&
+         $1 == bootstrap ]]; then
+    opts+=(--mount "type=bind,src=$site/cert-manager,dst=/usr/local/lib/k3s/cert-manager,readonly")
+  fi
+elif [[ $requested_mode == offline ]]; then
+  echo "Remote offline mode requires $profile" >&2
+  exit 1
+fi
 
 # Only service names used by this installation. Never remap SSH, Git, or the API.
 service_hosts() {
@@ -271,7 +340,7 @@ else
       opts+=(--mount "type=bind,src=${PLATFORM_CA_CERT:-$site/pki/ca/ca.crt},dst=/pki/ca/ca.crt,readonly")
     fi
     "$runtime" run "${opts[@]}" --entrypoint python3 "$image" -B \
-      /gitops/clusters/$PLATFORM_CLUSTER_ID/scripts/verification/verify-platform.py --stage "$2" --ca /pki/ca/ca.crt
+      /gitops/clusters/$PLATFORM_CLUSTER_ID/scripts/verification/verify_platform.py --stage "$2" --ca /pki/ca/ca.crt
     exit 0
   fi
   opts+=(--mount "$inventory" --mount "type=bind,src=$site/access/kubeconfig,dst=/site/kubeconfig,readonly")

@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-script = Path(__file__).parents[1] / "ansible/playbooks/installation/check-worker.py"
+script = Path(__file__).parents[1] / "ansible/playbooks/installation/check_worker.py"
 spec = importlib.util.spec_from_file_location("worker", script)
 worker = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(worker)
