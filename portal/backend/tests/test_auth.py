@@ -643,3 +643,12 @@ def test_storage_only_change(tmp_path, monkeypatch, previous):
     usage.return_value = (count, Decimal(41 * 2**30))
     assert update(41).status_code == 200
     write.assert_awaited_once()
+
+
+def test_verified_realm_move_preserves_identity_but_validates_new_issuer():
+    old = "https://old.example.org/realms/ai-platform"
+    auth = configured_app(identity_issuer=old).state.authentication
+    assert auth.issuer == old
+    assert auth.oidc_issuer == "https://login.example.test/realms/ai-platform"
+    with pytest.raises(ValidationError):
+        configured_app(identity_issuer="https://old.example.org/realms/another")

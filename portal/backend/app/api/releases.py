@@ -3,7 +3,7 @@
 import asyncio
 import re
 import subprocess
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Literal
 
 import httpx
@@ -237,47 +237,62 @@ def valid_name(project, env, name):
     return re.fullmatch(r"[a-z](?:[a-z0-9-]*[a-z0-9])?", name) and len(f"{project}-{name}-{env}") <= 63
 
 
+async def release_history(conn, issuer, uid):
+    history = await conn.execute(
+        """SELECT id,username,requested_at,previous_image,target_image,revision,action,submitted
+      FROM portal_releases WHERE issuer=%s AND application_uid=%s ORDER BY id DESC LIMIT 20""",
+        (issuer, uid),
+    )
+    return await history.fetchall()
+
+
+async def lock_release(conn, auth, user, project, env, name, change, automation):
+    if automation is None:
+        await guard(conn, auth, user, project)
+    else:
+        await guard(conn, auth, user, project, automation=True)
+        active = await (
+            await conn.execute(
+                """SELECT 1 FROM development_delivery
+         WHERE issuer=%s AND project=%s AND service=%s AND generation=%s AND uid=%s
+         AND repository=%s AND tag=%s AND observed=%s FOR UPDATE""",
+                (
+                    auth.issuer,
+                    project,
+                    name,
+                    automation["generation"],
+                    change.uid,
+                    automation["repository"],
+                    change.tag,
+                    automation["observed"],
+                ),
+            )
+        ).fetchone()
+        if not active or env != "dev" or change.action != "deploy":
+            raise HTTPException(409, "Automatic delivery changed.")
+
+
 async def release(ctx, user, project, env, name, change=None, *, verify=None, automation=None):
     authorize(ctx, user, project, env)
     s = ctx.settings
     auth = ctx.auth
     if not valid_name(project, env, name):
         raise HTTPException(400, "Invalid service.")
-    async with auth.memberships.pool.connection() as conn, upstream():
+    async with upstream(), AsyncExitStack() as transaction:
+        # Writes keep the project lock through the CAS and receipt. Reads release
+        # the pooled connection before any Git history comparisons.
         if change:
-            if automation is None:
-                await guard(conn, auth, user, project)
-            else:
-                await guard(conn, auth, user, project, automation=True)
-                active = await (
-                    await conn.execute(
-                        """SELECT 1 FROM development_delivery
-                 WHERE issuer=%s AND project=%s AND service=%s AND generation=%s AND uid=%s
-                 AND repository=%s AND tag=%s AND observed=%s FOR UPDATE""",
-                        (
-                            auth.issuer,
-                            project,
-                            name,
-                            automation["generation"],
-                            change.uid,
-                            automation["repository"],
-                            change.tag,
-                            automation["observed"],
-                        ),
-                    )
-                ).fetchone()
-                if not active or env != "dev" or change.action != "deploy":
-                    raise HTTPException(409, "Automatic delivery changed.")
+            conn = await transaction.enter_async_context(auth.memberships.pool.connection())
+            await lock_release(conn, auth, user, project, env, name, change, automation)
         app, uid, path, auto, row = await asyncio.to_thread(snapshot, s, project, env, name)
         if change and row["busy"]:
             raise HTTPException(409, BUSY)
         scope = f"{project}-{env}-apps"
-        history = await conn.execute(
-            """SELECT id,username,requested_at,previous_image,target_image,revision,action,submitted
-          FROM portal_releases WHERE issuer=%s AND application_uid=%s ORDER BY id DESC LIMIT 20""",
-            (auth.issuer, uid),
-        )
-        records = await history.fetchall()
+        if change:
+            records = await release_history(conn, auth.issuer, uid)
+        else:
+            async with auth.memberships.pool.connection() as reader:
+                records = await release_history(reader, auth.issuer, uid)
         async with gitops.writer(
             s.gitops_repository,
             s.gitops_write_token,

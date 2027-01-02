@@ -109,6 +109,7 @@ class RedisStore(Generic[T]):
 
 class OIDCSettings(BaseModel):
     oidc_issuer: HttpUrl | None = None
+    identity_issuer: HttpUrl | None = None
     oidc_client_id: str | None = None
     oidc_client_secret: SecretStr | None = None
     origin: HttpUrl | None = None
@@ -119,7 +120,13 @@ class OIDCSettings(BaseModel):
         fields = (self.oidc_issuer, self.oidc_client_id, self.oidc_client_secret, self.origin)
         if any(field is not None for field in fields) and not all(fields):
             raise ValueError("OIDC requires issuer, client ID, client secret, and portal origin.")
-        for url in (self.oidc_issuer, self.origin):
+        if self.identity_issuer and (
+            not self.oidc_issuer or self.identity_issuer.path != self.oidc_issuer.path
+        ):
+            raise ValueError(
+                "Only a verified same-realm hostname migration can retain the identity issuer."
+            )
+        for url in (self.oidc_issuer, self.identity_issuer, self.origin):
             if url is None:
                 continue
             parts = urlsplit(str(url))
@@ -209,7 +216,7 @@ class Authentication:
         self.memberships: db.Memberships | None = None
         self.client = None
         self.origin = ""
-        self.issuer = ""
+        self.issuer = self.oidc_issuer = ""
         self.secure = False
         self.client_id = settings.oidc_client_id
         self.redis: Redis | None = None
@@ -218,13 +225,15 @@ class Authentication:
         self.logins: ExpiringStore[dict] | RedisStore[dict] = ExpiringStore(LOGIN_TTL, 512)
         if settings.oidc_issuer and settings.origin and settings.oidc_client_secret:
             self.origin = str(settings.origin).rstrip("/")
-            self.issuer = str(settings.oidc_issuer).rstrip("/")
+            self.oidc_issuer = str(settings.oidc_issuer).rstrip("/")
+            # The stored owner namespace never participates in token validation.
+            self.issuer = str(settings.identity_issuer or settings.oidc_issuer).rstrip("/")
             self.secure = settings.origin.scheme == "https"
             self.client = OAuth().register(
                 "portal",
                 client_id=self.client_id,
                 client_secret=settings.oidc_client_secret.get_secret_value(),
-                server_metadata_url=f"{self.issuer}/.well-known/openid-configuration",
+                server_metadata_url=f"{self.oidc_issuer}/.well-known/openid-configuration",
                 client_kwargs={"scope": "openid profile", "code_challenge_method": "S256", "timeout": 5},
             )
             if settings.session_redis_url:
@@ -234,7 +243,10 @@ class Authentication:
                     socket_timeout=2,
                     protocol=2,
                 )
-                scope = sha256(f"{self.origin} {self.issuer} {self.client_id}".encode()).hexdigest()
+                namespace = f"{self.origin} {self.oidc_issuer} {self.client_id}"
+                if self.issuer != self.oidc_issuer:
+                    namespace += " " + self.issuer
+                scope = sha256(namespace.encode()).hexdigest()
                 self.sessions = RedisStore(
                     self.redis, f"portal:{scope}:session:", IDLE_TTL, TypeAdapter(LoginSession)
                 )
@@ -268,7 +280,7 @@ class Authentication:
             try:
                 async with asyncio.timeout(15):
                     metadata = await self.client.load_server_metadata()
-                    if metadata.get("issuer") != self.issuer:
+                    if metadata.get("issuer") != self.oidc_issuer:
                         raise ValueError("Unexpected issuer")
                     token = await self.client.fetch_access_token(
                         grant_type="refresh_token", refresh_token=session.refresh
@@ -276,7 +288,7 @@ class Authentication:
                     claims = await self.client.parse_id_token(
                         token,
                         nonce=None,
-                        claims_options={"iss": {"essential": True, "value": self.issuer}},
+                        claims_options={"iss": {"essential": True, "value": self.oidc_issuer}},
                         leeway=30,
                     )
                     if not isinstance(claims, UserInfo) or claims.get("sub") != session.id:
@@ -358,7 +370,7 @@ class Authentication:
                 request.scope["session"]["service"] = service
             try:
                 metadata = await self.client.load_server_metadata()
-                if metadata.get("issuer") != self.issuer:
+                if metadata.get("issuer") != self.oidc_issuer:
                     raise ValueError("The configured issuer does not match OIDC discovery.")
                 response = await self.client.authorize_redirect(
                     request, self.origin + CALLBACK_PATH, max_age=SESSION_TTL
@@ -393,10 +405,12 @@ class Authentication:
             request.scope["session"] = pending
             try:
                 metadata = await self.client.load_server_metadata()
-                if metadata.get("issuer") != self.issuer:
+                if metadata.get("issuer") != self.oidc_issuer:
                     raise ValueError("The configured issuer does not match OIDC discovery.")
                 token = await self.client.authorize_access_token(
-                    request, claims_options={"iss": {"essential": True, "value": self.issuer}}, leeway=30
+                    request,
+                    claims_options={"iss": {"essential": True, "value": self.oidc_issuer}},
+                    leeway=30,
                 )
                 claims = token.get("userinfo")
                 if not isinstance(claims, UserInfo):
@@ -455,7 +469,7 @@ class Authentication:
                 logger.warning("OIDC provider sign-out unavailable (%s)", type(exc).__name__)
                 return {"logout_url": "/"}
             endpoint = metadata.get("end_session_endpoint")
-            if endpoint and metadata.get("issuer") == self.issuer:
+            if endpoint and metadata.get("issuer") == self.oidc_issuer:
                 query = urlencode(
                     {"client_id": self.client_id, "post_logout_redirect_uri": self.origin + "/"}
                 )

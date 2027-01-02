@@ -1,46 +1,19 @@
 """Project-scoped, owner-only management and one-use browser handoff."""
 
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from kubernetes.client.exceptions import ApiException
-from kubernetes.config import ConfigException
 from psycopg.types.json import Jsonb
 from starlette.concurrency import run_in_threadpool
-from urllib3.exceptions import HTTPError
 
 from ..catalog import ProjectId
-from ..integrations.kubernetes import _core_api
-from ..integrations.workspaces import SPEC, Options, SettingsEdit, Workspaces, identity
+from ..integrations.workspaces import SPEC, Options, SettingsEdit, connect, identity
 from ..services.allocation import workspace_fit
 from .dependencies import Context
 
 ROLES = {"owner", "developer"}
-
-
-@contextmanager
-def connect(ctx, project, owner):
-    s = ctx.settings
-    try:
-        with _core_api(s.kubernetes_mode, s.kubeconfig) as api:
-            yield Workspaces(
-                api,
-                project,
-                owner,
-                s.workspace_images,
-                s.workspace_pull_secret,
-                s.workspace_egress,
-                s.workspace_architecture,
-                s.workspace_image_notes,
-            )
-    except ApiException as exc:
-        if exc.status in (409, 422):
-            raise HTTPException(409, "Resource conflict. Refresh the workspace list.") from exc
-        raise HTTPException(503, "Check workspace permissions, project quotas and storage.") from exc
-    except (HTTPError, ConfigException, OSError) as exc:
-        raise HTTPException(503, "Workspace cluster unavailable.") from exc
 
 
 @asynccontextmanager

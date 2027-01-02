@@ -164,6 +164,7 @@ def sync(ctx, config=None):
     config = config or {"profiles": {}, "projects": {}, "default": ""}
     if legacy is None and not config["profiles"] and not config.get("managed"):
         return
+    failed = False
     scopes, data = legacy or ({}, EMPTY)
     with _core_api(ctx.settings.kubernetes_mode, ctx.settings.kubeconfig) as api:
         credentials = None
@@ -189,14 +190,13 @@ def sync(ctx, config=None):
                     else:
                         reconcile(api, ns, scope, data, legacy=legacy is not None)
                 except Exception as exc:
+                    failed = True
                     logger.warning("Service registry sync deferred for %s (%s)", ns, type(exc).__name__)
 
+    return not failed
 
-async def worker(ctx):
-    while True:
-        try:
-            revision, config = await load(ctx.auth.memberships)
-            await asyncio.to_thread(sync, ctx, {**config, "managed": bool(revision)})
-        except Exception as exc:
-            logger.warning("Service registry configuration unavailable (%s)", type(exc).__name__)
-        await asyncio.sleep(30)
+
+async def scan(ctx):
+    revision, config = await load(ctx.auth.memberships)
+    if await asyncio.to_thread(sync, ctx, {**config, "managed": bool(revision)}) is False:
+        raise RuntimeError("Incomplete registry scan")

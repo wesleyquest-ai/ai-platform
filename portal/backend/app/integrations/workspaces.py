@@ -3,6 +3,7 @@
 import base64
 import json
 import re
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
@@ -12,11 +13,12 @@ from uuid import uuid4
 from fastapi import HTTPException
 from kubernetes import client
 from kubernetes.client.exceptions import ApiException
+from kubernetes.config import ConfigException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from urllib3.exceptions import HTTPError
 
 from ..project_renderer import development_namespace
-from .kubernetes import _TIMEOUT, _pages, _pod, node_assets
+from .kubernetes import _TIMEOUT, _core_api, _pages, _pod, node_assets
 
 APP = "app.kubernetes.io/name"
 INSTANCE = "app.kubernetes.io/instance"
@@ -77,6 +79,29 @@ class Options(Resources):
 
 class SettingsEdit(Resources):
     version: str = Field(min_length=1, max_length=128)
+
+
+@contextmanager
+def connect(ctx, project, owner):
+    s = ctx.settings
+    try:
+        with _core_api(s.kubernetes_mode, s.kubeconfig) as api:
+            yield Workspaces(
+                api,
+                project,
+                owner,
+                s.workspace_images,
+                s.workspace_pull_secret,
+                s.workspace_egress,
+                s.workspace_architecture,
+                s.workspace_image_notes,
+            )
+    except ApiException as exc:
+        if exc.status in (409, 422):
+            raise HTTPException(409, "Resource conflict. Refresh the workspace list.") from exc
+        raise HTTPException(503, "Check workspace permissions, project quotas and storage.") from exc
+    except (HTTPError, ConfigException, OSError) as exc:
+        raise HTTPException(503, "Workspace cluster unavailable.") from exc
 
 
 def identity(issuer, subject):

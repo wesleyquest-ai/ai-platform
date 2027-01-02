@@ -5,9 +5,18 @@ import logging
 
 from starlette.concurrency import run_in_threadpool
 
-from ..api.workspaces import connect
 from ..integrations.kubernetes import _TIMEOUT
-from ..integrations.workspaces import APP, INSTANCE, NAME, OWNER, RESTART, identity, optional, valid_home
+from ..integrations.workspaces import (
+    APP,
+    INSTANCE,
+    NAME,
+    OWNER,
+    RESTART,
+    connect,
+    identity,
+    optional,
+    valid_home,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -51,21 +60,18 @@ def sync_pull(ctx, project):
         ws.ensure_pull_secret()
 
 
-async def worker(ctx):
-    while True:
+async def scan(ctx):
+    failed = False
+    for project in ctx.definitions():
         try:
-            projects = ctx.definitions()
+            await reconcile(ctx, project)
+            if ctx.settings.workspace_pull_secret:
+                await run_in_threadpool(sync_pull, ctx, project)
         except Exception as exc:
-            logger.warning("Workspace catalog unavailable (%s)", type(exc).__name__)
-            projects = {}
-        for project in projects:
-            try:
-                await reconcile(ctx, project)
-                if ctx.settings.workspace_pull_secret:
-                    await run_in_threadpool(sync_pull, ctx, project)
-            except Exception as exc:
-                logger.warning("Workspace reconciliation for %s failed (%s)", project, type(exc).__name__)
-        await asyncio.sleep(30)
+            failed = True
+            logger.warning("Workspace reconciliation for %s failed (%s)", project, type(exc).__name__)
+    if failed:
+        raise RuntimeError("Incomplete workspace scan")
 
 
 def confirmed(ctx, op):

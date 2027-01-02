@@ -38,7 +38,7 @@ from .auth import Authentication
 from .config import Settings
 from .db import Memberships
 from .schemas import Health
-from .services import deletions, pipeline_activity, pipeline_monitor
+from .services import deletions, periodic, pipeline_activity, pipeline_monitor
 from .services import operations as changes
 from .services import registry as service_registry
 from .services import workspaces as workspace_service
@@ -94,16 +94,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if auth.memberships:
                 await auth.memberships.open()
                 if settings.projects_file:
+                    if settings.workspace_enabled or settings.identity_issuer:
+                        await auth.memberships.check_identity()
                     cleanup = asyncio.gather(
                         deletions.worker(auth.memberships, settings),
                         changes.worker(auth.memberships, settings, promotions.first_sync),
-                        service_registry.worker(ctx),
+                        periodic.worker(ctx, "registry", service_registry.scan),
                         delivery.worker(ctx),
                         workspace_service.verify_worker(ctx),
                         pipeline_activity.worker(ctx),
                         pipeline_monitor.worker(ctx, pipeline_monitor.refresh, 2),
                         pipeline_monitor.worker(ctx, pipeline_monitor.reconcile, 5),
-                        *([workspace_service.worker(ctx)] if settings.workspace_enabled else []),
+                        *(
+                            [periodic.worker(ctx, "workspaces", workspace_service.scan)]
+                            if settings.workspace_enabled
+                            else []
+                        ),
                     )
             elif auth.issuer and settings.projects_file:
                 raise RuntimeError("PORTAL_DATABASE_URL is required for an authenticated project catalog.")

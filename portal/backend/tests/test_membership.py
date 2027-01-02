@@ -205,3 +205,48 @@ async def test_migration_ledger_is_verified_before_commit(tmp_path, monkeypatch)
             async with conn.transaction():
                 await db.apply_migrations(conn)
         assert await db.applied_versions(conn) == {first.name}
+
+
+@pytest.mark.anyio
+@pytest.mark.skipif(not os.getenv("TEST_DATABASE_URL"), reason="requires dedicated test PostgreSQL")
+async def test_periodic_scan_ownership_and_recovery():
+    import asyncio
+
+    from app.services import periodic
+
+    store = db.Memberships(os.environ["TEST_DATABASE_URL"], str(uuid.uuid4()))
+    await store.open()
+    try:
+        owners = [uuid.uuid4() for _ in range(3)]
+        winners = await asyncio.gather(*(periodic.claim(store, "test", owner) for owner in owners))
+        assert sum(winners) == 1
+        old = owners[winners.index(True)]
+        async with store.pool.connection() as conn:
+            await conn.execute(
+                "UPDATE portal_background_jobs SET due_at=now() WHERE issuer=%s", (store.issuer,)
+            )
+        new = uuid.uuid4()
+        assert await periodic.claim(store, "test", new)
+        assert not await periodic.extend(store, "test", old, completed=True)
+        assert await periodic.extend(store, "test", new)
+        assert await periodic.extend(store, "test", new, completed=True)
+        assert not await periodic.claim(store, "test", old)
+    finally:
+        await store.pool.close()
+
+
+@pytest.mark.anyio
+async def test_identity_guard_fails_before_reconciliation():
+    from contextlib import nullcontext
+    from unittest.mock import Mock
+
+    store = db.Memberships("postgresql://localhost", "https://new.example.org")
+    conn = AsyncMock()
+    store.pool = Mock()
+    store.pool.connection.return_value = nullcontext(conn)
+    conn.execute.return_value.fetchone.return_value = {"mismatch": True}
+    with pytest.raises(RuntimeError, match="workspace ownership"):
+        await store.check_identity()
+    assert conn.execute.call_args.args[1] == (store.issuer, store.issuer)
+    conn.execute.return_value.fetchone.return_value = {"mismatch": False}
+    await store.check_identity()

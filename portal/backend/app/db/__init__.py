@@ -80,6 +80,17 @@ class Memberships:
         async with self.pool.connection() as conn:
             await apply_migrations(conn)
 
+    async def check_identity(self):
+        """Reject an accidental issuer change before starting any reconciliation."""
+        async with self.pool.connection() as conn:
+            result = await conn.execute(
+                """SELECT EXISTS(SELECT FROM portal_users WHERE issuer<>%s)
+                   OR EXISTS(SELECT FROM project_members WHERE issuer<>%s) AS mismatch""",
+                (self.issuer, self.issuer),
+            )
+            if (await result.fetchone())["mismatch"]:
+                raise RuntimeError("Review OIDC issuer and workspace ownership before changing identity")
+
     async def login(self, subject: str, username: str):
         async with self.pool.connection() as conn:
             await register(conn, self.issuer, subject, username)

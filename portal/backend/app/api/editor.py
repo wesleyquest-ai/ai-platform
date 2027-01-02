@@ -12,10 +12,10 @@ from starlette.routing import Host
 
 from ..auth import SESSION_TTL, RedisStore
 from ..catalog import ProjectId
-from ..integrations.workspaces import HOME_PATH, identity
+from ..integrations.workspaces import HOME_PATH, connect, identity
 from ..project_renderer import development_namespace
 from .forward import activity_script, forward_http, forward_socket
-from .workspaces import ROLES, connect
+from .workspaces import ROLES
 
 logger = logging.getLogger(__name__)
 COOKIE = "__Host-workspace"
