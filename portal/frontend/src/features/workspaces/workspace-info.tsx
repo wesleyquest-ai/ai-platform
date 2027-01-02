@@ -106,13 +106,7 @@ export function WorkspaceInfo({
           </Link>
         </div>
       )}
-      {!compact && detail && (
-        <div className="space-y-2 border-t pt-4 text-sm">
-          <h3 className="font-semibold">Runtime details</h3>
-          <p>Image · {w.image}</p>
-          {!issue && w.state !== "Starting" && placement}
-        </div>
-      )}
+      {!compact && detail && !issue && w.state !== "Starting" && w.pods === null && placement}
     </div>
   )
 }

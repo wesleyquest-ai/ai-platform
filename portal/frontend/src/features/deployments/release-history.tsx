@@ -35,7 +35,10 @@ export function ReleaseHistory({
             {deployed && <RelativeTime time={Date.parse(deployed)} />}
           </div>
           <div className="flex items-center gap-2">
-            <code className="min-w-0 break-all text-xs">{revision ?? "—"}</code>
+            <span className="text-xs text-muted-foreground">GitOps</span>
+            <code title={revision ?? undefined} className="min-w-0 break-all text-xs">
+              {revision && /^[a-f0-9]{40}$/.test(revision) ? revision.slice(0, 12) : (revision ?? "—")}
+            </code>
             {revision && <CopyButton text={revision} label="Copy revision" />}
           </div>
           {deployed && <p className="text-xs text-muted-foreground">{formatDateTime(deployed)}</p>}

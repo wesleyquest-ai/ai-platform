@@ -61,6 +61,10 @@ test("registration uses the active repository, keeps the chosen tag and resets a
   responses[prod + "/versions"] = { items: [{ digest, tags: ["stable"] }], next: null }
   await page.setViewportSize({ width: 360, height: 780 })
   await page.goto("/projects/alpha/deployments?create=service")
+  await page.getByRole("button", {name:/Medium.*512 MiB/}).click()
+  await page.getByRole("button", {name:"Custom",exact:true}).click()
+  await expect(page.getByLabel("CPU per pod (cores)")).toHaveValue("0.5")
+  await expect(page.getByLabel("Memory per pod (GiB)")).toHaveValue("0.5")
   await expect(page.getByText(repo, { exact: true })).toBeVisible()
   await page.getByRole("button", { name: /^v1/ }).click()
   await expect(page.getByText("Selected tag · v1")).toBeVisible()

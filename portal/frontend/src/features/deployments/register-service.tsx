@@ -1,4 +1,3 @@
-import { buildConfig } from "./service-ci"
 import { useServiceBuild, BuildFields, BuildStatus } from "./service-build"
 import { RegistrationReview } from "./registration-review"
 import { useDraftGuard } from "@/components/common/unsaved-changes"
@@ -10,12 +9,18 @@ import { bounds, toApi } from "@/lib/resource-units"
 import { Choice, environments } from "@/components/common/filters"
 import { useServiceChange } from "./service-operations"
 import { useState } from "react"
-import { useLocation, useSearchParams } from "react-router"
+import { useSearchParams } from "react-router"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { ResourcePage, useResourceNavigation } from "@/components/common/resource-page"
 import { RepositoryPicker, useRepositories } from "./repository-picker"
 import { ImagePicker, type ImageChoice } from "./image-picker"
+
+const presets = [
+  ["Small", "100", "128"],
+  ["Medium", "500", "512"],
+  ["Large", "1000", "1024"],
+] as const
 
 type Props = { known: string[]; project: string; production: boolean; env: string }
 export function RegisterService(props: Props) {
@@ -33,19 +38,13 @@ function Registration({ known, project, production, env, close }: Props & { clos
   const [, setParams] = useSearchParams()
   const [target, setTarget] = useState(env === "prod" && production ? "prod" : "dev")
   const [exposure, setExposure] = useState("internal")
-  const { state } = useLocation()
-  const starter = target === "dev" && (state?.starter === "fastapi" || state?.starter === "git")
-  const sourceUrl = starter ? (state.source ?? "") : ""
-  const [name, setName] = useState<string>(starter ? state.name.replace(/-+$/, "") : "")
+  const [name, setName] = useState("")
   const catalog = useRepositories(project, target)
-  const [selection, setSelection] = useState(() => ({
-    repo: buildConfig(sourceUrl, ".", "Dockerfile", "main", "")?.image ?? "",
-    browse: false,
-  }))
+  const [selection, setSelection] = useState({ repo: "", browse: false })
   const repository = catalog.exact ? catalog.scope : selection.repo
-  const [readiness, setReadiness] = useState(state?.starter === "fastapi" ? "/health" : "/")
+  const [readiness, setReadiness] = useState("/")
   const [rows, setRows] = useState(() => runtimeRows())
-  const build = useServiceBuild(project, repository, sourceUrl, starter)
+  const build = useServiceBuild(project, repository)
   const { git, setGit, source, setSource, config, built } = build
   const [selected, setImage] = useState<ImageChoice>({ digest: "" })
   const image = git
@@ -59,6 +58,7 @@ function Registration({ known, project, production, env, close }: Props & { clos
     memory: "128",
     replicas: target === "prod" ? "2" : "1",
   })
+  const [preset, setPreset] = useState("Small")
   const [review, setReview] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
   const prod = target === "prod"
@@ -98,13 +98,7 @@ function Registration({ known, project, production, env, close }: Props & { clos
       <div className="mx-auto grid max-w-3xl gap-4 text-sm [overflow-wrap:anywhere]">
         {guard.prompt}
         <h2 className="text-lg font-semibold">
-          {save.data
-            ? "Service registered"
-            : review
-              ? "Review registration"
-              : starter
-                ? "Deploy to Development"
-                : "Register service"}
+          {save.data ? "Service registered" : review ? "Review registration" : "Register service"}
         </h2>
         <p className="text-muted-foreground">
           {project} · {prod ? "Production" : "Development"}
@@ -247,13 +241,7 @@ function Registration({ known, project, production, env, close }: Props & { clos
                 setImage({ digest: "" })
               }}
             />
-            {git && (
-              <BuildStatus
-                build={build}
-                digest={image.digest}
-                bundled={starter && state.starter === "fastapi"}
-              />
-            )}
+            {git && <BuildStatus build={build} digest={image.digest} />}
             {!git && repository && (
               <ImagePicker
                 key={target + ":" + repository + ":" + selection.browse}
@@ -268,7 +256,38 @@ function Registration({ known, project, production, env, close }: Props & { clos
                 }}
               />
             )}
-            <h3 className="font-semibold">Resources and replicas</h3>
+            <fieldset className="space-y-2">
+              <legend className="font-semibold">Resources per pod</legend>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {presets.map(([label, cpu, memory]) => (
+                  <button
+                    type="button"
+                    key={label}
+                    aria-pressed={preset === label}
+                    className="focus-ring rounded-lg border p-2 text-left hover:bg-accent aria-pressed:border-primary aria-pressed:bg-muted"
+                    onClick={() => {
+                      guard.edit()
+                      setPreset(label)
+                      setSettings({ ...settings, cpu, memory })
+                    }}
+                  >
+                    <span className="block font-medium">{label}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {Number(cpu) / 1000} CPU · {memory} MiB
+                    </span>
+                  </button>
+                ))}
+                <Button
+                  type="button"
+                  className="h-full"
+                  variant={preset === "Custom" ? "default" : "outline"}
+                  aria-pressed={preset === "Custom"}
+                  onClick={() => setPreset("Custom")}
+                >
+                  Custom
+                </Button>
+              </div>
+            </fieldset>
             <div className="grid grid-cols-2 gap-3">
               <label>
                 Container port
@@ -282,6 +301,7 @@ function Registration({ known, project, production, env, close }: Props & { clos
               </label>
               <ServiceResourceFields
                 environment={target}
+                preset={preset}
                 values={settings}
                 change={(key, value) => setSettings({ ...settings, [key]: String(value) })}
               />
@@ -304,7 +324,7 @@ function Registration({ known, project, production, env, close }: Props & { clos
                 />
               </label>
             )}
-            <details className="space-y-3 rounded-lg border p-3" open={!!source || rows.length > 0}>
+            <details className="space-y-3 rounded-lg border p-3" open={(!git && !!source) || rows.length > 0}>
               <summary className="cursor-pointer font-medium">
                 Git repository, variables &amp; secrets
               </summary>

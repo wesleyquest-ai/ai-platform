@@ -41,7 +41,7 @@ export type UsageReading = {
   status: "available" | "no_data" | "unavailable" | "not_configured"
   value: number | null
 }
-type ProjectUsage = {
+export type ProjectUsage = {
   evaluated_at: string | null
   cpu_cores: UsageReading
   memory_bytes: UsageReading

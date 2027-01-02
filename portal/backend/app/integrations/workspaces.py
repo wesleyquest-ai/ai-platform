@@ -52,7 +52,19 @@ class Resources(BaseModel):
     home: int = Field(ge=1, le=4096)
 
 
-class Options(Resources):
+class NewWorkspace(Resources):
+    starter: Literal["blank", "fastapi"] = "blank"
+
+    @model_validator(mode="after")
+    def check_image(self):
+        if self.starter == "fastapi" and self.image != "python":
+            raise ValueError("FastAPI requires the Python workspace image.")
+        return self
+
+
+class Options(NewWorkspace):
+    # Existing PVC annotations may include the retired Git starter and remote.
+
     starter: Literal["blank", "fastapi", "git"] = "blank"
     repository: str = Field(
         default="",
@@ -62,8 +74,6 @@ class Options(Resources):
 
     @model_validator(mode="after")
     def check_starter(self):
-        if self.starter == "fastapi" and self.image != "python":
-            raise ValueError("FastAPI requires the Python workspace image.")
         if self.starter == "git" and not self.repository:
             raise ValueError("Enter a Git repository.")
         if self.repository:
@@ -387,6 +397,19 @@ class Workspaces:
     def deployment(self, home):
         return owned(optional(self.apps.read_namespaced_deployment, home.metadata.name, self.ns), home)
 
+    def running_pod(self, name):
+        home = self.require(name)
+        if not self.deployment(home):
+            return None
+        selector = f"{APP}={NAME},{OWNER}={self.owner},{INSTANCE}={name}"
+        pods = self.core.list_namespaced_pod(self.ns, label_selector=selector, _request_timeout=_TIMEOUT)
+        running = [
+            p.metadata.name
+            for p in pods.items
+            if not p.metadata.deletion_timestamp and p.status.phase == "Running"
+        ]
+        return running[0] if len(running) == 1 else None
+
     def list(self):
         selector = f"{APP}={NAME},{OWNER}={self.owner}"
         rows = []
@@ -425,7 +448,9 @@ class Workspaces:
                     "version": getattr(meta, "resource_version", None),
                     "storage_ready": getattr(getattr(home, "status", None), "phase", None) == "Bound",
                     "pods": pods,
-                    **Options.model_validate_json(meta.annotations[SPEC]).model_dump(exclude_defaults=True),
+                    **Options.model_validate_json(meta.annotations[SPEC]).model_dump(
+                        exclude_defaults=True, exclude={"repository"}
+                    ),
                 }
             )
         return {

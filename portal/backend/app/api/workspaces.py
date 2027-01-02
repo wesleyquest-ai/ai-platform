@@ -9,7 +9,8 @@ from psycopg.types.json import Jsonb
 from starlette.concurrency import run_in_threadpool
 
 from ..catalog import ProjectId
-from ..integrations.workspaces import SPEC, Options, SettingsEdit, connect, identity
+from ..integrations import prometheus
+from ..integrations.workspaces import SPEC, NewWorkspace, Options, SettingsEdit, connect, identity
 from ..services.allocation import workspace_fit
 from .dependencies import Context
 
@@ -71,6 +72,17 @@ def router(ctx: Context):
         with connect(ctx, project_id, owner) as ws:
             return ws.list()
 
+    @api.get("/ws-{uid}/usage")
+    async def usage(project_id: ProjectId, owner: Owner, uid: UUID):
+        def lookup():
+            with connect(ctx, project_id, owner) as ws:
+                return ws.ns, ws.running_pod(f"ws-{uid}")
+
+        namespace, pod = await run_in_threadpool(lookup)
+        if not pod:
+            return None
+        return await prometheus.read_usage(ctx.settings.prometheus_url, namespace, pod=pod)
+
     @api.get("/capacity")
     async def capacity(
         project_id: ProjectId,
@@ -82,10 +94,10 @@ def router(ctx: Context):
         return {"fits": await workspace_fit(ctx.settings, cpu, memory, gpu)}
 
     @api.post("", status_code=201)
-    async def create(project_id: ProjectId, owner: Owner, options: Options, user: Viewer):
+    async def create(project_id: ProjectId, owner: Owner, options: NewWorkspace, user: Viewer):
         def provision():
             with connect(ctx, project_id, owner) as ws:
-                return {"id": ws.create(options)}
+                return {"id": ws.create(Options(**options.model_dump()))}
 
         async with record_request(ctx.auth.memberships, user, project_id, "create", options.name) as target:
             async with locked(project_id, owner, options.name):

@@ -3,11 +3,11 @@ import type { ReactNode } from "react"
 import { RelativeTime } from "@/components/common/refresh"
 import { CopyButton } from "@/components/operations/copy-button"
 import { ResourcePage, useResourceNavigation } from "@/components/common/resource-page"
-import { useSearchParams } from "react-router"
+import { Link, useSearchParams } from "react-router"
 import { StatusBadge } from "@/components/common/status-badge"
 import { useStorageUsage } from "@/lib/storage-usage"
 
-import { WorkspaceApplication } from "./workspace-application"
+import { WorkspaceUsage } from "./workspace-usage"
 import { WorkspaceInfo } from "./workspace-info"
 import { WorkspaceActions } from "./workspace-actions"
 import type { Workspace } from "./api"
@@ -59,14 +59,11 @@ function WorkspaceDetail({ project, workspace: w }: Entry) {
       <div className="space-y-5 pt-4 [overflow-wrap:anywhere]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <StatusBadge status={w.state} />
-          <WorkspaceActions project={project} workspace={w} />
+          <WorkspaceActions project={project} workspace={w} detail />
         </div>
-        {w.starter && w.starter !== "blank" && <WorkspaceApplication project={project} workspace={w} />}
-        <div className="text-xs text-muted-foreground">
-          <div className="flex items-center gap-1">
-            Home · <code>{w.id}</code>
-            <CopyButton text={w.id} label="Copy claim name" />
-          </div>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+          <span>Environment · {w.image}</span>
+          {w.pods?.[0]?.node_name && <span>Node · {w.pods[0].node_asset_id ?? w.pods[0].node_name}</span>}
           {started && (
             <p>
               Pod started · {formatDateTime(started)} · <RelativeTime time={Date.parse(started)} />
@@ -82,13 +79,43 @@ function WorkspaceDetail({ project, workspace: w }: Entry) {
           workspace={w}
           project={project}
           compact={false}
-          resources
+          resources={false}
           gpu
           requested
           detail
           used={usage.data?.used?.[w.id]}
           loading={usage.loading}
         />
+        <WorkspaceUsage
+          project={project}
+          workspace={w}
+          used={usage.error ? undefined : usage.data?.used?.[w.id]}
+        />
+        <section className="grid gap-2 text-sm">
+          <h3 className="font-semibold">Storage</h3>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {[
+              ["/home/workspace", "Private"],
+              ["/project", "Project shared"],
+              ["/shared", "Read-only"],
+            ].map(([path, access]) => (
+              <div key={path} className="rounded-lg border p-3">
+                <code>{path}</code>
+                <p className="text-xs text-muted-foreground">{access}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+        <details className="text-sm">
+          <summary className="cursor-pointer font-medium">Technical details</summary>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            Home claim · <code>{w.id}</code>
+            <CopyButton text={w.id} label="Copy claim name" />
+          </div>
+        </details>
+        <Link className="inline-block text-sm underline" to={"/projects/" + project + "/deployments"}>
+          Project deployments
+        </Link>
       </div>
     </>
   )

@@ -521,12 +521,25 @@ def test_preview_port_bound_to_ticket(portal):
     assert response.status_code == 303
     assert response.headers["location"] == "/proxy/8000/"
     assert client.post(launch["url"], data=data, headers=headers).status_code == 403
-    assert client.post(url + "?docs=true", headers=headers).status_code == 422
-    docs = client.post(url + "?port=8000&docs=true", headers=headers).json()
+    for bad in (
+        "//outside",
+        "/../admin",
+        "/a/./b",
+        "/a/..",
+        "/a//b",
+        "/%2e%2e",
+        "/a?key=x",
+        "/a#b",
+        "/a\\b",
+        "https://outside",
+    ):
+        assert client.post(url, params={"port": 8000, "path": bad}, headers=headers).status_code == 422
+    assert client.post(url + "?path=/docs", headers=headers).status_code == 422
+    docs = client.post(url + "?port=8000&path=/api/docs/", headers=headers).json()
     response = client.post(
         docs["url"], data={"ticket": docs["ticket"]}, headers=headers, follow_redirects=False
     )
-    assert response.headers["location"] == "/proxy/8000/docs"
+    assert response.headers["location"] == "/proxy/8000/api/docs/"
     manager.deployment.return_value.status.ready_replicas = 0
     assert client.post(url + "?port=8000", headers=headers).status_code == 409
     auth.memberships.roles.return_value = {PROJECT: "viewer"}
@@ -645,9 +658,17 @@ def test_storage_scope(portal):
     assert client.get(f"/api/v1/projects/{PROJECT}/storage-usage").json() == {}
 
 
-def test_settings_only_patch_stopped_home():
+@pytest.mark.parametrize(
+    "legacy",
+    [
+        {},
+        {"starter": "git", "repository": "https://github.com/team/demo"},
+        {"starter": "fastapi", "repository": "https://github.com/team/demo"},
+    ],
+)
+def test_settings_only_patch_stopped_home(legacy):
     owner = w.identity("issuer", "alice")
-    meta = w.claim_manifest(owner, w.Options(**OPTS))["metadata"]
+    meta = w.claim_manifest(owner, w.Options(**OPTS, **legacy))["metadata"]
     home = SimpleNamespace(metadata=SimpleNamespace(**meta, uid="uid", resource_version="9"))
     api = Mock()
     ws = w.Workspaces(api, PROJECT, owner, {"python": IMAGE})
@@ -669,6 +690,65 @@ def test_settings_only_patch_stopped_home():
     assert name == home.metadata.name and namespace == PROJECT + "-dev"
     assert changes[0] == {"op": "test", "path": "/metadata/resourceVersion", "value": "9"}
     assert changes[1]["path"] == "/metadata/annotations/platform.ai-platform.io~1workspace"
-    assert len(changes) == 2 and json.loads(changes[1]["value"]) == {**OPTS, "memory": 2048}
+    assert len(changes) == 2 and json.loads(changes[1]["value"]) == {**OPTS, **legacy, "memory": 2048}
     api.delete_namespaced_persistent_volume_claim.assert_not_called()
     ws.apps.create_namespaced_deployment.assert_not_called()
+
+
+def test_workspace_scoped_metrics(portal, monkeypatch):
+    client, manager, auth = portal
+    manager.ns = "team-dev"
+    manager.running_pod.return_value = "ws-owned-abc"
+    read = AsyncMock(return_value={"cpu_cores": {"value": 0.15}})
+    monkeypatch.setattr(workspaces.prometheus, "read_usage", read)
+    name = f"ws-{uuid4()}"
+    path = f"{BASE}/{name}/usage"
+    assert client.get(path).json()["cpu_cores"]["value"] == 0.15
+    manager.running_pod.assert_called_once_with(name)
+    read.assert_awaited_once()
+    assert read.await_args.kwargs == {"pod": "ws-owned-abc"}
+    for query in workspaces.prometheus.usage_queries("team-dev", pod="ws-owned-abc"):
+        assert 'namespace="team-dev",pod="ws-owned-abc",container="editor"' in query
+    manager.running_pod.return_value = None
+    assert client.get(path).json() is None
+    auth.memberships.roles.return_value = {PROJECT: "viewer"}
+    assert client.get(path).status_code == 403
+    read.assert_awaited_once()
+
+
+def test_new_workspace_rejects_legacy_git_fields(portal):
+    client, manager, _ = portal
+    for data in ({"starter": "git"}, {"starter": "fastapi", "repository": "https://github.com/org/demo"}):
+        assert client.post(BASE, json={**OPTS, **data}, headers={"Origin": ORIGIN}).status_code == 422
+    manager.create.assert_not_called()
+
+
+def test_running_pod_requires_owned_home_and_single_running_pod():
+    owner = w.identity("issuer", "alice")
+    meta = w.claim_manifest(owner, w.Options(**OPTS))["metadata"]
+    core = Mock()
+    home = core.read_namespaced_persistent_volume_claim.return_value
+    home.metadata = SimpleNamespace(**meta, uid="uid", deletion_timestamp=None)
+    home.spec.storage_class_name = "nfs-workspace"
+    ws = w.Workspaces(core, PROJECT, owner, {"python": IMAGE})
+    ws.apps = Mock()
+    ws.apps.read_namespaced_deployment.return_value.metadata.owner_references = [
+        SimpleNamespace(uid="uid", kind="PersistentVolumeClaim")
+    ]
+    pod = SimpleNamespace(
+        metadata=SimpleNamespace(name="owned", deletion_timestamp=None),
+        status=SimpleNamespace(phase="Running"),
+    )
+    core.list_namespaced_pod.return_value.items = [pod]
+    name = meta["name"]
+    assert ws.running_pod(name) == "owned"
+    assert (
+        core.list_namespaced_pod.call_args.kwargs["label_selector"]
+        == f"{w.APP}={w.NAME},{w.OWNER}={owner},{w.INSTANCE}={name}"
+    )
+    core.list_namespaced_pod.return_value.items = [pod, pod]
+    assert ws.running_pod(name) is None
+    ws.owner = w.identity("issuer", "bob")
+    with pytest.raises(HTTPException) as error:
+        ws.running_pod(name)
+    assert error.value.status_code == 404

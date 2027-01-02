@@ -6,7 +6,7 @@ import { sessionQuery } from "../auth/api"
 import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query"
 import { mineQuery, workspacePath, workspaceQuery } from "./api"
 
-type Change = { path: string; body?: object; port?: number; docs?: boolean }
+type Change = { path: string; body?: object; port?: number; previewPath?: string }
 
 function recentKey(userId: string) {
   return "portal-last-workspace:" + userId
@@ -42,9 +42,9 @@ export function useWorkspaceChange(project: string, id = "create") {
   const change = useMutation({
     mutationKey,
     retry: false,
-    mutationFn: async ({ path, body, port, docs }: Change) => {
+    mutationFn: async ({ path, body, port, previewPath }: Change) => {
       const response = await postApi(
-        base + path + (port ? `?port=${port}${docs ? "&docs=true" : ""}` : ""),
+        base + path + (port ? "?" + new URLSearchParams({port:String(port), ...(previewPath ? {path:previewPath} : {})}) : ""),
         body,
         "Check the workspace settings.",
       )

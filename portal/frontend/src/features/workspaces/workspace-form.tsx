@@ -38,25 +38,15 @@ export function WorkspaceForm({
   busy: boolean
   edit: () => void
   submit: (
-    data: Settings &
-      Pick<Workspace, "starter" | "repository"> & { name: string; version?: Workspace["version"] },
+    data: Settings & { starter?: "fastapi" } & { name: string; version?: Workspace["version"] },
   ) => void
 }) {
   const [original] = useState(source)
   const [saved] = usePreference("workspace-defaults-" + project)
   const [initial] = useState(() => original ?? lastSettings(saved, images))
   const [image, setImage] = useState(initial?.image ?? images[0] ?? "")
-  const [starter, setStarter] = useState<NonNullable<Workspace["starter"]>>("blank")
-  const [repository, setRepository] = useState("")
+  const [starter, setStarter] = useState<"blank" | "fastapi">("blank")
   const [name, setName] = useState(editing ? original!.name : "")
-  const validRepository =
-    !repository ||
-    starter === "blank" ||
-    /^https:\/\/github[.]com\/[a-zA-Z0-9_][a-zA-Z0-9_.-]*\/[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/.test(repository) ||
-    (starter === "git" &&
-      /^https:\/\/gitlab[.]com\/[a-zA-Z0-9_][a-zA-Z0-9_.-]*(\/[a-zA-Z0-9_][a-zA-Z0-9_.-]*)+$/.test(
-        repository,
-      ))
   const duplicate = !editing && names.includes(name)
   const [draft, setDraft] = useState(
     initial ? { cpu: initial.cpu, memory: initial.memory, gpu: initial.gpu, home: initial.home } : defaults,
@@ -89,7 +79,6 @@ export function WorkspaceForm({
   const disabled =
     busy ||
     duplicate ||
-    !validRepository ||
     stale ||
     !!unchanged ||
     (!editing && rows.some((row) => row.blocked)) ||
@@ -123,11 +112,7 @@ export function WorkspaceForm({
             name,
             image,
             ...draft,
-            ...(editing
-              ? { version: original?.version }
-              : starter === "blank"
-                ? {}
-                : { starter, ...(repository ? { repository } : {}) }),
+            ...(editing ? { version: original?.version } : starter === "blank" ? {} : { starter }),
           })
       }}
     >
@@ -149,7 +134,6 @@ export function WorkspaceForm({
               edit()
               setImage(images[0] ?? "")
               setStarter("blank")
-              setRepository("")
               setDraft(defaults)
               setCustom(false)
               reset((n) => n + 1)
@@ -207,12 +191,11 @@ export function WorkspaceForm({
       {!editing && (
         <fieldset className="min-w-0 space-y-2">
           <legend className="font-medium">Starter</legend>
-          <div className="grid gap-2 @lg/form:grid-cols-3">
+          <div className="grid gap-2 @lg/form:grid-cols-2">
             {(
               [
                 ["blank", "Blank", "Empty private home"],
-                ["fastapi", "FastAPI", "Python 3.12 · Dockerfile · GitHub Actions"],
-                ["git", "Git repository", "Clone from the IDE terminal"],
+                ["fastapi", "FastAPI", "Example Python service in ~/fastapi"],
               ] as const
             ).map(([key, title, hint]) => (
               <button
@@ -232,29 +215,6 @@ export function WorkspaceForm({
               </button>
             ))}
           </div>
-          {starter !== "blank" && (
-            <label className="block space-y-1">
-              {starter === "fastapi" ? "Empty GitHub repository (optional)" : "GitHub or GitLab repository"}
-              <Input
-                type="url"
-                maxLength={256}
-                required={starter === "git"}
-                aria-invalid={!validRepository}
-                placeholder="https://github.com/team/my-api"
-                value={repository}
-                onChange={(e) => setRepository(e.target.value.trim())}
-              />
-              <span className="text-xs text-muted-foreground">
-                {starter === "fastapi" && "Creates ~/fastapi on main. An optional URL sets origin. "}
-                Use an HTTPS URL without credentials.
-              </span>
-              {!validRepository && (
-                <span role="alert" className="block text-destructive">
-                  Check the repository URL and remove any credentials or query parameters.
-                </span>
-              )}
-            </label>
-          )}
         </fieldset>
       )}
       <fieldset className="min-w-0 space-y-3">

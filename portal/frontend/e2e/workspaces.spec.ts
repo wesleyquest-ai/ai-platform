@@ -239,7 +239,7 @@ test("workspace actions are isolated, sortable and directly searchable", async (
   await expect(search.getByText("Register service")).toHaveCount(0)
   await search.getByRole("textbox").fill("notebook")
   await search.getByRole("link", { name: /notebook/ }).click()
-  await expect(page.getByRole("region", { name: "Workspace details" })).toContainText("Runtime details")
+  await expect(page.getByRole("region", { name: "Workspace details" })).toContainText("Resource usage")
   await expect(page).toHaveURL(/workspace=two/)
   await page.keyboard.press("Escape")
   await expect(page.getByRole("region", { name: "Workspace details" })).toHaveCount(0)

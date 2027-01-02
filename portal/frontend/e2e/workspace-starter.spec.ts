@@ -1,24 +1,21 @@
 import { expect, test, type Page } from "@playwright/test"
-import { mockPortal, alpha, session } from "./portal-fixture"
+import { mockPortal, alpha } from "./portal-fixture"
 
 const base = "/projects/alpha/workspaces"
-const repository = "https://github.com/team/catalog"
 const workspace = {
   id: "ws-one",
   name: "catalog",
   state: "Running",
   image: "python",
   starter: "fastapi",
-  repository,
   home: 10,
   cpu: 500,
   memory: 1024,
   gpu: 0,
 }
 
-async function setup(page: Page, owner = false) {
+async function setup(page: Page) {
   const { responses } = await mockPortal(page)
-  if (owner) responses["/auth/session"] = { ...session, user: { ...session.user, roles: { alpha: "owner" } } }
   responses["/projects/alpha"] = alpha
   responses[base] = { items: [workspace], images: ["python"] }
   responses[base + "/capacity"] = { fits: true }
@@ -26,7 +23,7 @@ async function setup(page: Page, owner = false) {
   return responses
 }
 
-test("FastAPI starter sends a credential-free repository and Python runtime", async ({ page }) => {
+test("FastAPI starter creates an independent Python workspace", async ({ page }) => {
   const responses = await setup(page)
   await page.route("**/api/v1" + base, (route) => {
     if (route.request().method() !== "POST") return route.fallback()
@@ -36,46 +33,90 @@ test("FastAPI starter sends a credential-free repository and Python runtime", as
   await page.goto(base + "?create=workspace")
   await page.getByRole("button", { name: /FastAPI/ }).click()
   await page.locator('input[name="name"]').fill("inventory")
-  const remote = page.getByPlaceholder("https://github.com/team/my-api")
-  await remote.fill("https://token@github.com/team/catalog")
-  await expect(page.getByRole("button", { name: "Create workspace" })).toBeDisabled()
-  await remote.fill(repository)
+  await expect(page.locator('input[type="url"]')).toHaveCount(0)
+  await expect(page.getByRole("button", { name: /Git repository/ })).toHaveCount(0)
   const request = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith(base))
   await page.getByRole("button", { name: "Create workspace" }).click()
-  expect((await request).postDataJSON()).toMatchObject({
+  const body = (await request).postDataJSON()
+  expect(body).not.toHaveProperty("repository")
+  expect(body).toMatchObject({
     name: "inventory",
     starter: "fastapi",
-    repository,
     image: "python",
   })
-  await expect(page.getByRole("button", { name: "Copy command" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Preview" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Copy command" })).toHaveCount(0)
 })
 
-test("developer gets private docs and cannot register a service", async ({ page }) => {
+test("private preview validates the local path and remembers it across reloads", async ({ page }) => {
   await setup(page)
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto(base + "?workspace=ws-one")
-  await expect(page.getByText(/Ask a project owner/)).toBeVisible()
-  await expect(page.getByRole("link", { name: "Deploy to Development" })).toHaveCount(0)
+  await page.getByRole("button", { name: "Preview" }).click()
+  const path = page.getByPlaceholder("/docs")
+  const port = page.getByLabel("Port", { exact: true })
+  await port.fill("8080")
+  expect(await port.evaluate((el: HTMLInputElement) => el.checkValidity())).toBe(false)
+  await port.fill("5173")
+  for (const bad of ["//outside", "/../admin", "/a?b", "/%2e%2e/"]) {
+    await path.fill(bad)
+    expect(await path.evaluate((el: HTMLInputElement) => el.checkValidity())).toBe(false)
+  }
+  await path.fill("/api/docs")
+  await page.route("**/access/open?**", (route) =>
+    route.fulfill({ json: { ticket: "test", url: "https://ide.example.test/_launch" } }),
+  )
+  await page.evaluate(() => {
+    HTMLFormElement.prototype.submit = () => {}
+  })
+  const request = page.waitForRequest((r) => r.url().includes("/access/open?"))
+  await page.getByRole("button", { name: "Open in new tab" }).click()
+  const params = new URL((await request).url()).searchParams
+  expect(params.get("port")).toBe("5173")
+  expect(params.get("path")).toBe("/api/docs")
+  await expect
+    .poll(() => page.evaluate(() => Object.keys(localStorage).some((k) => k.includes("preview-ws-one"))))
+    .toBe(true)
+  await page.reload()
+  await page.getByRole("button", { name: "Preview" }).click()
+  await expect(path).toHaveValue("/api/docs")
+  await expect(port).toHaveValue("5173")
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  const request = page.waitForRequest((r) => r.url().includes("/access/open?port=8000&docs=true"))
-  await page.getByRole("button", { name: "API docs" }).click()
-  await request
 })
 
-test("owner reviews the starter image before deployment", async ({ page }) => {
-  const responses = await setup(page, true)
-  responses["/projects/alpha/services/dev/repositories"] = {
-    scope: "ghcr.io/team/",
-    available: true,
-    items: [],
-    next: null,
-  }
+test("legacy Git home shows workspace measurements and no service association", async ({ page }) => {
+  const responses = await setup(page)
+  responses[base] = { items: [{ ...workspace, starter: "git", name: "api" }], images: ["python"] }
+  responses[base + "/ws-one/usage"] = { cpu_cores: { value: 0.25 }, memory_bytes: { value: null } }
+  responses["/projects/alpha/storage-usage"] = { used: { "ws-one": 2 ** 30 } }
   await page.goto(base + "?workspace=ws-one")
-  await page.getByRole("link", { name: "Deploy to Development" }).click()
-  await expect(page.getByLabel("Service name")).toHaveValue("catalog")
-  await expect(page.getByLabel("GitHub or GitLab repository")).toHaveValue(repository)
-  await expect(page.getByLabel("Repository path")).toHaveValue("catalog")
-  await expect(page.getByText(/starter includes Service CI/)).toBeVisible()
-  await expect(page.getByRole("button", { name: "Check published dev image" })).toBeEnabled()
+  await expect(page.getByText("0.25 cores / 0.5 cores")).toBeVisible()
+  await expect(page.getByText("1 GiB / 10 GiB")).toBeVisible()
+  await expect(page.getByText("— / 1 GiB")).toBeVisible()
+  await expect(page.getByText("Open development")).toHaveCount(0)
+  await expect(page.getByRole("link", { name: "Project deployments" })).toHaveAttribute(
+    "href",
+    "/projects/alpha/deployments",
+  )
+})
+
+test("long-running filter does not stop jobs or count stopped workspaces", async ({ page }) => {
+  const responses = await setup(page)
+  const pods = [{ phase: "Running", started_at: new Date(Date.now() - 25 * 3600000).toISOString() }]
+  responses["/workspaces/mine"] = {
+    enabled: true,
+    projects: {
+      alpha: {
+        images: ["python"],
+        items: [
+          { ...workspace, pods },
+          { ...workspace, id: "ws-two", name: "paused", pods, state: "Stopped" },
+        ],
+      },
+    },
+  }
+  await page.goto("/workspaces?state=long-running")
+  await expect(page.getByText(/Check for active jobs/)).toBeVisible()
+  await expect(page.getByRole("button", { name: "catalog", exact: true })).toBeVisible()
+  await expect(page.getByText("paused")).toHaveCount(0)
 })

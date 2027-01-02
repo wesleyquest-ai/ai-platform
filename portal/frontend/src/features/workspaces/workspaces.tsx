@@ -191,6 +191,9 @@ function PersonalWorkspaces() {
       ) : (
         <>
           <StatusFilters options={options} value={state} onChange={(v) => filter("state", v)} />
+          {state === "long-running" && (
+            <p className="text-sm text-muted-foreground">These pods have run for at least 24 hours. Check for active jobs before stopping a workspace.</p>
+          )}
           <PageToolbar>
             <SearchField label="Search workspaces" value={search} onChange={(v) => filter("q", v)} />
             <Choice

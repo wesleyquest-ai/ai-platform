@@ -60,6 +60,10 @@ export function DeploymentDiagnosis({
       ) : (
         <p>{condition || warning?.hint || hint}</p>
       )}
+      {issue && (warning?.hint || condition) && (
+        <p className="text-sm text-muted-foreground">{warning?.hint || condition}</p>
+      )}
+      {!issue && condition && <p className="text-sm text-muted-foreground">{warning?.hint || hint}</p>}
       <div className="flex flex-wrap gap-2">
         {admin && issue?.reason === "Unschedulable" && (
           <Button size="sm" variant="outline" asChild>

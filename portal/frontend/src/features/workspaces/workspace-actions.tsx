@@ -1,5 +1,6 @@
+import { usePreference } from "@/hooks/use-preference"
 import { storageLabel, useStorageUsage } from "@/lib/storage-usage"
-import {useRemovalSubmitted} from "@/components/common/resource-page"
+import { useRemovalSubmitted } from "@/components/common/resource-page"
 import { Link } from "react-router"
 import { useWorkspaceChange } from "./use-workspace-change"
 import type { Workspace } from "./api"
@@ -27,14 +28,18 @@ export function WorkspaceActions({
   workspace: w,
   compact = false,
   featured = false,
+  detail = false,
 }: {
   project: string
   workspace: Workspace
   compact?: boolean
   featured?: boolean
+  detail?: boolean
 }) {
-  const removalSubmitted=useRemovalSubmitted()
+  const removalSubmitted = useRemovalSubmitted()
   const change = useWorkspaceChange(project, w.id)
+  const [saved, remember] = usePreference("preview-" + w.id, "8000 ")
+  const [lastPort, lastPath] = saved.split(" ")
   const [preview, setPreview] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const usage = useStorageUsage(project, deleting)
@@ -50,16 +55,25 @@ export function WorkspaceActions({
           destructive
           title="Delete workspace"
           cancel={() => setDeleting(false)}
-          description={`Permanently delete ${project} / ${w.name} and its private home? Home requested · ${storageLabel(w.home*2**30)}. Last measured · ${used == null ? "Unavailable" : storageLabel(used)}. Shared files will stay.`}
+          description={`Permanently delete ${project} / ${w.name} and its private home? Home requested · ${storageLabel(w.home * 2 ** 30)}. Last measured · ${used == null ? "Unavailable" : storageLabel(used)}. Shared files will stay.`}
           confirm={() => {
             setDeleting(false)
-            change.mutate({ path: "/" + w.id + "/delete" },{onSuccess:removalSubmitted})
+            change.mutate({ path: "/" + w.id + "/delete" }, { onSuccess: removalSubmitted })
           }}
         />
       )}
       {running && (
-        <Button size={featured ? "default" : "sm"} disabled={change.isPending} onClick={() => act("access/open")}>
+        <Button
+          size={featured ? "default" : "sm"}
+          disabled={change.isPending}
+          onClick={() => act("access/open")}
+        >
           Open IDE <ExternalLink />
+        </Button>
+      )}
+      {running && detail && (
+        <Button size="sm" variant="outline" aria-expanded={preview} onClick={() => setPreview(!preview)}>
+          Preview
         </Button>
       )}
       {stopped && (
@@ -70,7 +84,12 @@ export function WorkspaceActions({
       {!compact && (running || stopped || w.state === "Starting") && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button size="sm" variant="outline" aria-label={"Actions for " + w.name} disabled={change.isPending}>
+            <Button
+              size="sm"
+              variant="outline"
+              aria-label={"Actions for " + w.name}
+              disabled={change.isPending}
+            >
               <Ellipsis />
             </Button>
           </DropdownMenuTrigger>
@@ -83,7 +102,7 @@ export function WorkspaceActions({
                 <Link to={form + "edit=" + w.id}>Edit settings</Link>
               </DropdownMenuItem>
             )}
-            {running && (
+            {running && !detail && (
               <DropdownMenuItem onSelect={() => setPreview(!preview)}>
                 {preview ? "Close preview" : "Preview"}
               </DropdownMenuItem>
@@ -115,7 +134,11 @@ export function WorkspaceActions({
           onSubmit={(event) => {
             event.preventDefault()
             const port = Number(new FormData(event.currentTarget).get("port"))
-            change.mutate({ path: `/${w.id}/access/open`, port })
+            const previewPath = String(new FormData(event.currentTarget).get("previewPath") ?? "")
+            change.mutate(
+              { path: `/${w.id}/access/open`, port, previewPath },
+              { onSuccess: () => remember(port + " " + previewPath) },
+            )
           }}
         >
           <label className="flex flex-wrap items-center gap-2">
@@ -127,12 +150,31 @@ export function WorkspaceActions({
               required
               min={1}
               max={65535}
-              defaultValue={8000}
+              defaultValue={lastPort}
               onInput={(e) =>
                 e.currentTarget.setCustomValidity(
                   e.currentTarget.valueAsNumber === 8080 ? "Port 8080 is reserved for the IDE." : "",
                 )
               }
+            />
+          </label>
+          <label className="flex min-w-0 flex-wrap items-center gap-2">
+            Path (optional)
+            <Input
+              name="previewPath"
+              className="w-44"
+              placeholder="/docs"
+              maxLength={256}
+              defaultValue={lastPath}
+              onInput={(e) => {
+                const path = e.currentTarget.value
+                const valid =
+                  /^(\/[a-zA-Z0-9._~-]+)*\/?$/.test(path) &&
+                  !path.split("/").some((part) => part === "." || part === "..")
+                e.currentTarget.setCustomValidity(
+                  valid ? "" : "Use a local path such as /docs without a query or fragment.",
+                )
+              }}
             />
           </label>
           <Button size="sm" type="submit" disabled={change.isPending}>

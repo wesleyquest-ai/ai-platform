@@ -29,11 +29,11 @@ class _Response(BaseModel):
     warnings: list[str] = []
 
 
-def usage_queries(namespace: str | None) -> tuple[str, str]:
-    cpu, memory = workload_usage_expressions(
-        'namespace!=""' if namespace is None else f"namespace={json.dumps(namespace)}",
-        by_node=namespace is None,
-    )
+def usage_queries(namespace: str | None, *, pod: str | None = None) -> tuple[str, str]:
+    matcher = 'namespace!=""' if namespace is None else f"namespace={json.dumps(namespace)}"
+    if pod:
+        matcher += f',pod={json.dumps(pod)},container="editor"'
+    cpu, memory = workload_usage_expressions(matcher, by_node=namespace is None)
     return f"sum({cpu})", f"sum({memory})"
 
 
@@ -79,7 +79,7 @@ async def _read_metric(client: httpx.AsyncClient, query: str, timestamp: float) 
         return UsageReading(status="unavailable")
 
 
-async def read_usage(url: HttpUrl | None, namespace: str) -> ProjectUsage:
+async def read_usage(url: HttpUrl | None, namespace: str, *, pod: str | None = None) -> ProjectUsage:
     if url is None:
         return ProjectUsage(
             cpu_cores=UsageReading(status="not_configured"),
@@ -88,7 +88,7 @@ async def read_usage(url: HttpUrl | None, namespace: str) -> ProjectUsage:
 
     evaluated_at = datetime.now(UTC)
     timestamp = evaluated_at.timestamp()
-    cpu_query, memory_query = usage_queries(namespace)
+    cpu_query, memory_query = usage_queries(namespace, pod=pod)
     async with httpx.AsyncClient(base_url=str(url).rstrip("/") + "/", timeout=5.0) as client:
         cpu, memory = await asyncio.gather(
             _read_metric(client, cpu_query, timestamp),

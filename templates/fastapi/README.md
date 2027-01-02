@@ -11,7 +11,7 @@ cd ~/fastapi
 uv run --locked uvicorn app.main:app --reload --host 127.0.0.1 --port 8000 --root-path /proxy/8000
 ```
 
-Keep the terminal open. In the workspace details, choose **Preview** for the JSON response or **API docs** for Swagger UI. Preview shares the IDE browser origin. Only run trusted code.
+Keep the terminal open. In the workspace details, choose **Preview** and enter port 8000. Leave the path empty for the JSON response or enter `/docs` for Swagger UI. Preview shares the IDE browser origin. Only run trusted code.
 
 For local development outside the portal, run the command from the repository root without `--root-path /proxy/8000` and open http://127.0.0.1:8000/docs.
 
@@ -41,7 +41,7 @@ The container checks run as UID 10001 with a read-only root filesystem and no ex
    ```
 
 3. Open **Actions → Service CI**. Pull requests run tests. A successful main build publishes the commit tag to GHCR. The latest main commit also updates the dev tag. Check the repository and digest in the run summary.
-4. In the workspace, choose **Deploy to Development** or ask a project owner to register the service. You can also open **Projects → Deployments → Register service**. Check the source, image repository, port 8000 and Internal access. Choose **Check published dev image** and review the digest before deploying. For private images the project needs registry read access.
+4. Open **Projects → Deployments → Register service** as a project owner or administrator. Choose **Container Image**, select the published tag and check the digest, port 8000 and Internal access before deploying. For private images the project needs registry read access.
 5. Once development is healthy, optionally enable **Settings → Automatic development deployment** for the dev tag. Enabling it records a baseline. Later digest changes trigger deployment. Use **Deploy** to select a specific image immediately.
 6. Review the tested image in **Promote**. Set production variables and secrets separately and use `/health` for HTTP readiness.
 
