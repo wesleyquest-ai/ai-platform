@@ -249,6 +249,39 @@ def resolve(host, kind, lifetime):
         with self.assertRaises(subprocess.CalledProcessError):
             self.cli("--local", "configure", "--check")
 
+    def test_reuse_site_preserves_provider(self):
+        self.domain.with_name("delivery.yaml").write_text(
+            "provider: github\norigin: https://github.com\nportalImages: ghcr.io/team/portal\n")
+        tls = self.domain.with_name("tls.yaml")
+        original = "provider: existing\nadminIPRestriction: false\nadminCIDRs: []\n"
+        tls.write_text(original)
+        result = subprocess.run([installer / "cli.sh", "--local", "init", "--reuse-site"],
+                                input="\nnode-1\n", env=self.env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("tls_provider: existing", result.stdout)
+        self.assertEqual(tls.read_text(), original)
+        self.assertIn("PASS settings", self.cli("--local", "configure", "--check"))
+
+    def test_site_copy_requires_a_choice(self):
+        self.domain.with_name("delivery.yaml").write_text(
+            "provider: github\norigin: https://github.com\nportalImages: ghcr.io/team/portal\n")
+        tls = self.domain.with_name("tls.yaml")
+        original = "provider: internal_ca\nadminIPRestriction: false\nadminCIDRs: []\nairflow: true\n"
+        tls.write_text(original)
+
+        def init(*args):
+            return subprocess.run([installer / "cli.sh", "--local", "init", *args], input="\nnode-1\n",
+                                  env=self.env, capture_output=True, text=True)
+
+        for args in [(), ("--new-site",), ("--reuse-site", "--domain", "new.example.org")]:
+            self.assertNotEqual(init(*args).returncode, 0)
+            self.assertEqual(tls.read_text(), original)
+        result = init("--new-site", "--domain", "new.example.org", "--admin-cidr", "192.0.2.1/32")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("false", tls.read_text())
+        self.assertNotIn("airflow", tls.read_text())
+        self.assertIn("192.0.2.1/32", tls.read_text())
+
     def test_new_site_tls(self):
         base = self.domain.parents[1]
         (base / "scripts/tls").mkdir()
@@ -443,7 +476,7 @@ def resolve(host, kind, lifetime):
         self.assertNotIn("--add-host", self.cli("preflight"))
         for stage in ("dns", "https", "platform"):
             args = self.cli("verify", stage)
-            self.assertEqual(args.count("--add-host"), 8)
+            self.assertEqual(args.count("--add-host"), 10)
             self.assertIn("site.example.org:192.0.2.2", args.splitlines())
             for service in ("argocd", "grafana", "auth", "auth-admin"):
                 self.assertIn(service + ".site.example.org:192.0.2.2", args)

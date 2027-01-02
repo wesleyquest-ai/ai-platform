@@ -22,6 +22,12 @@ OPTIONS = {
 
 def arguments(command, argv):
     parser = argparse.ArgumentParser(prog="platform-installer " + command, allow_abbrev=False)
+    if command == "init":
+        site = parser.add_mutually_exclusive_group()
+        site.add_argument("--reuse-site", action="store_true", help="keep this site's domain and TLS policy")
+        site.add_argument("--new-site", action="store_true",
+                          help="initialize domain and TLS policy in a dedicated GitOps copy")
+        parser.add_argument("--airflow", action="store_true", help="include Airflow certificates on a new site")
     if command == "configure":
         parser.add_argument("--check", action="store_true", help="validate without writing")
     admin = parser.add_mutually_exclusive_group()

@@ -28,7 +28,7 @@ bash projects/check.sh
 ## 구성
 
 - 루트 `platform-installer`에서 실행합니다. `cli.sh`는 로컬과 원격 실행을 선택하고 `run.sh`는 공통 설치 단계를 실행합니다.
-- `local/init.py`는 첫 서버의 인벤토리를 만듭니다.
+- `local/init.py`는 첫 서버의 인벤토리를 만듭니다. [사이트 생성과 재사용](../../docs/installation/로컬-설치.md#단일-서버-인벤토리-만들기)을 확인합니다.
 - `remote/`에는 원격 API 접근 설정과 설치 이미지 빌드 파일이 있습니다.
 
 설치 API 11에서는 repo 다음에 database를 실행하고 projects를 진행합니다. 기존 서버는 GitOps의 platform/database/README.md에서 Keycloak과 Grafana 전환 순서를 먼저 확인합니다. 두 저장소를 함께 업데이트하고 원격 설치용 이미지는 다시 빌드합니다. 기존 클러스터를 재설치할 필요는 없습니다.

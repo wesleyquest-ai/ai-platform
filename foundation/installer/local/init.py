@@ -43,9 +43,30 @@ def main():
 
     admin_choice = args and (args.admin_cidr or args.no_admin_ip_restriction)
 
+    new_site = creating and args.new_site
+    if creating:
+        if tls_path.is_symlink() or domain_path.is_symlink():
+            raise ValueError("Expected regular site configuration files")
+        if args.reuse_site and (not tls_path.is_file() or admin_choice or args.airflow
+                                or (args.domain and args.domain != current)):
+            raise ValueError("--reuse-site requires an existing unchanged site")
+        if new_site and not (args.domain and admin_choice):
+            raise ValueError("--new-site needs --domain and --admin-cidr or --no-admin-ip-restriction")
+        if tls_path.exists():
+            existing = yaml.safe_load(tls_path.read_text())
+            print("Site", current, "TLS", existing["provider"], "Airflow", existing.get("airflow", False),
+                  "admin IP restriction", existing.get("adminIPRestriction", True),
+                  existing.get("adminCIDRs", []))
+            if not (new_site or args.reuse_site):
+                sys.exit("Select --reuse-site or --new-site in a dedicated GitOps copy")
+            if args.reuse_site and not args.tls_provider:
+                args.tls_provider = existing["provider"]
+        if new_site:
+            print("Review delivery.yaml, nfs.yaml, storage.yaml and workspace.yaml before installation.")
+
     def check_tls(values):
         provider = values["tls_provider"]
-        if tls_path.exists():
+        if tls_path.exists() and not new_site:
             config = yaml.safe_load(tls_path.read_text())
             restricted = config.get("adminIPRestriction", True)
             networks = config.get("adminCIDRs", [])
@@ -72,7 +93,9 @@ def main():
         print(json.dumps({"foundation_platform": previous, "foundation_install_cert_manager": install_charts}))
         return
     interactive = args.interactive or (sys.stdin.isatty() and not argv)
-    zone = args.domain or (ask("Portal 기본 도메인 (GitOps domain.txt)", current) if interactive else current)
+    zone = args.domain or current
+    if interactive and not args.domain and not (creating and args.reuse_site):
+        zone = ask("Portal 기본 도메인 (GitOps domain.txt)", current)
     print(cluster.name, "도메인", zone)
     if zone != current:
         print(f"GitOps domain.txt 변경 예정  {current} → {zone}")
@@ -81,7 +104,7 @@ def main():
     ip = os.getenv("PLATFORM_INGRESS_IP", "")
 
     def create_tls(values):
-        if tls_path.exists():
+        if tls_path.exists() and not new_site:
             if admin_choice:
                 raise ValueError("Edit adminIPRestriction and adminCIDRs in the existing config/tls.yaml")
             return
@@ -108,8 +131,13 @@ def main():
             config["clusterIssuer"] = ""
         if provider == "acme":
             config.update(server="", email="", dns01={})
-        with tls_path.open("x") as stream:
-            yaml.safe_dump(config, stream, sort_keys=False)
+        if creating and args.airflow:
+            config["airflow"] = True
+        if new_site and tls_path.exists():
+            settings.save(tls_path, config)
+        else:
+            with tls_path.open("x") as stream:
+                yaml.safe_dump(config, stream, sort_keys=False)
         print("설치 전 관리망과 발급자 설정을 검토하고 render-delivery.py를 실행하세요.", tls_path)
 
     def save_settings(values):

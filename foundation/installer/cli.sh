@@ -11,7 +11,7 @@ case ${1:-} in
 esac
 case ${1:-help} in
   help|-h|--help)
-    echo 'platform-installer [--local|--remote] init | configure [--check] | dns {--plan|--check|--hosts} [--domain DOMAIN] [--ip IPv4] [--airflow] [--admin] [--host FQDN] | version | status | preflight | install | node add | access API_HOST | bootstrap | initial-password | repo | database | projects | identity | sso | portal | storage {--init|--render|--check|--configure-firewall|--install} | verify [dns|https|k3s|platform|storage] | tls status [SERVICE...] | tls renew SERVICE...'
+    echo 'platform-installer [--local|--remote] init | configure [--check] | dns {--plan|--check|--hosts} [--domain DOMAIN] [--ip IPv4] [--airflow] [--admin] [--host FQDN] | version | status | preflight | install | node add | access API_HOST | bootstrap | initial-password | repo | database | projects | identity | sso | portal | storage {--init|--render|--check|--configure-firewall|--install} | verify [dns|https|k3s|platform|full|storage] | tls audit | tls status [SERVICE...] | tls renew SERVICE...'
     echo 'init, configure and dns are local only. See configure --help for installation choices. Local: use the source checkout and hosts.local.yaml. access is remote only.'
     echo 'Local Ansible: --check, --ask-become-pass (default), or --no-become-pass.'
     echo 'PLATFORM_CLUSTER_ID selects the GitOps cluster and Portal overlay (default main).'
@@ -33,8 +33,8 @@ case ${1:-help} in
   status|version) [[ $# == 1 ]] || exit 2; ssh=false ;;
   preflight|install|node|access) ssh=true ;;
   tls)
-    if [[ ${2:-} != status && ( ${2:-} != renew || $# -lt 3 ) ]]; then
-      echo 'Use tls status [SERVICE...] or tls renew SERVICE...' >&2
+    if [[ ${2:-} != audit && ${2:-} != status && ( ${2:-} != renew || $# -lt 3 ) ]]; then
+      echo 'Use tls audit, tls status [SERVICE...] or tls renew SERVICE...' >&2
       exit 2
     fi
     ssh=false ;;
@@ -245,8 +245,8 @@ service_hosts() {
   for label in "${labels[@]}"; do
     [[ $label =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || { echo 'Invalid domain.txt' >&2; exit 2; }
   done
-  opts+=(--add-host "$zone:$ip")
-  for service in argocd grafana auth auth-admin probe.ws probe.apps probe.dev.apps; do
+  opts+=(--env "PLATFORM_SERVICE_IP=$ip" --add-host "$zone:$ip")
+  for service in argocd grafana auth auth-admin airflow airflow.dev probe.ws probe.apps probe.dev.apps; do
     opts+=(--add-host "$service.$zone:$ip")
   done
   echo "Installer service mapping: $zone -> $ip (container only)" >&2

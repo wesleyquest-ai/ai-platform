@@ -157,7 +157,7 @@ case "$command" in
       for name in "${names[@]}"; do flags+=(--node "$name"); done
       stage=platform
       if [[ $# -gt 0 && $1 != --* ]]; then stage=$1; shift; fi
-      case $stage in status|k3s|platform) ;; *) exit 2 ;; esac
+      case $stage in status|k3s|platform|full) ;; *) exit 2 ;; esac
       if [[ $# -gt 0 ]]; then [[ $# == 2 && $1 == --revision && $stage != k3s ]] || exit 2; fi
       exec python3 clusters/$PLATFORM_CLUSTER_ID/scripts/verification/verify-platform.py --ca "${PLATFORM_CA_CERT:-$PLATFORM_CA/ca.crt}" --stage "$stage" "${flags[@]}" "$@"
     fi
