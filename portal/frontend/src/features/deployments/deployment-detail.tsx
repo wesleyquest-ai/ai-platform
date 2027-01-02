@@ -37,7 +37,7 @@ import {
 
 const content = "space-y-3 py-4 text-sm [overflow-wrap:anywhere]"
 
-export function DeploymentDetail({ release }: { release: Release }) {
+export function DeploymentDetail({ release, counterpart }: { release: Release; counterpart?: Release }) {
   const guard = useDraftGuard()
   const [tab, setTab] = useDetailTab([
     "Logs",
@@ -65,7 +65,7 @@ export function DeploymentDetail({ release }: { release: Release }) {
   const pods = live?.pods.map((p) => p.name) ?? []
   const issue = problemPod(live?.pods)
   const previous = issue && (issue.reason === "CrashLoopBackOff" || issue.restarts > 0)
-  const secondary = ["Metrics", "Events", "Access", "Details"]
+  const secondary = ["Events", "Access", "Details"]
   function show(value: string) {
     guard.request(() => {
       setLogPod(undefined)
@@ -99,6 +99,7 @@ export function DeploymentDetail({ release }: { release: Release }) {
                     "History",
                     "Resources",
                     ...(permitted ? ["Logs"] : []),
+                    "Metrics",
                     ...(manage ? ["Settings"] : []),
                     ...(secondary.includes(active) ? [active] : []),
                   ].map((name) => (
@@ -151,7 +152,7 @@ export function DeploymentDetail({ release }: { release: Release }) {
                 viewEvents={() => show("Events")}
                 viewMetrics={() => show("Metrics")}
               />
-              <RolloutSummary row={row} openAccess={()=>show("Access")}/>
+              <RolloutSummary row={row} counterpart={counterpart} openAccess={()=>show("Access")}/>
               <RelativeTime time={query.dataUpdatedAt} prefix="Updated " />
             </TabsContent>
             {permitted && (

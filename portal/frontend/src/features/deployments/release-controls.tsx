@@ -213,6 +213,13 @@ export function ReleaseControls({
                   value={image}
                   select={setImage}
                 />
+                {/^sha256:[0-9a-f]{64}$/.test(digest) && (
+                  <p className="text-xs text-muted-foreground">
+                    Current <code title={plan.current}>{plan.current.slice(7,19)}</code> → Selected{" "}
+                    <code title={digest}>{digest.slice(7,19)}</code>
+                    {digest === plan.current && " · Same image"}
+                  </p>
+                )}
                 <Button
                   disabled={query.isFetching || digest === plan.current || !/^sha256:[0-9a-f]{64}$/.test(digest)}
                   onClick={() => select(digest, "deploy")}

@@ -27,9 +27,15 @@ export function buildConfig(
 if [ -f '${context}/tests/check.sh' ]; then (cd '${context}' && bash tests/check.sh "$IMAGE:$SHA"); fi`
   const publish = (lookup: string) => `docker push "$IMAGE:$SHA"
 ${lookup}
+if [ -z "$head" ]; then
+  echo "Could not resolve the branch head" >&2
+  exit 1
+fi
 if [ "$head" = "$SHA" ]; then
   docker tag "$IMAGE:$SHA" "$IMAGE:dev"
   docker push "$IMAGE:dev"
+else
+  echo "Branch moved. Skipping dev tag." >&2
 fi`
   const indent = (s: string, n: number) =>
     s
@@ -74,7 +80,7 @@ ${indent(build, 10)}
         env:
           GH_TOKEN: \${{ github.token }}
         run: |
-${indent(publish('head=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)'), 10)}
+${indent(publish('head=$(gh api -X GET "repos/$GITHUB_REPOSITORY/commits" -f sha="$GITHUB_REF_NAME" -F per_page=1 --jq ".[0].sha // empty")'), 10)}
 `,
     }
   return {
@@ -96,7 +102,7 @@ service-image:
       SOURCE="$CI_PROJECT_URL"
 ${indent(build, 6)}
       echo "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" -u "$CI_REGISTRY_USER" --password-stdin
-${indent(publish('head=$(git ls-remote origin "refs/heads/$CI_COMMIT_BRANCH" | cut -f1)'), 6)}
+${indent(publish('ref=$(git ls-remote --exit-code origin "refs/heads/$CI_COMMIT_BRANCH")\nhead=${ref%%[[:space:]]*}'), 6)}
 `,
   }
 }

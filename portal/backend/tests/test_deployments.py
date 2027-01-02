@@ -304,3 +304,41 @@ def test_internal_endpoint(monkeypatch):
     spec.selector = {w.APP: "demo"}
     spec.type = "ExternalName"
     assert deployments.internal_endpoint(svc, dep, row) is None
+
+
+def test_old_ready_replicas_do_not_complete_a_rollout():
+    from app.services.directories import state
+
+    status = SimpleNamespace(
+        observed_generation=1,
+        conditions=[],
+        updated_replicas=1,
+        replicas=2,
+        ready_replicas=1,
+        available_replicas=1,
+    )
+    dep = SimpleNamespace(
+        metadata=SimpleNamespace(generation=2), spec=SimpleNamespace(replicas=1), status=status
+    )
+    row = dict(health="Healthy", sync="Synced", desired=1, ready=1)
+    assert deployments.rollout_stage(dep) == "observing"
+    status.observed_generation = 2
+    assert deployments.rollout_stage(dep) == "replacing"
+    assert state({**row, "ready": 0, "stage": "starting"}) == "Progressing"
+    assert state(dict(**row, stage=deployments.rollout_stage(dep))) == "Progressing"
+    status.conditions = [SimpleNamespace(type="Progressing", status="False")]
+    assert state(dict(**row, stage=deployments.rollout_stage(dep))) == "attention"
+    status.conditions = []
+    status.replicas = 1
+    assert deployments.rollout_stage(dep) == "available"
+    assert state(dict(**row, stage=deployments.rollout_stage(dep))) == "Healthy"
+
+
+def test_compare_exposes_only_resource_requests_and_http_port():
+    container = SimpleNamespace(
+        resources=SimpleNamespace(requests={"cpu": "500m", "memory": "512Mi"}),
+        ports=[SimpleNamespace(name="http", container_port=8000)],
+        env=["private"],
+    )
+    assert deployments.pod_settings([container]) == {"cpu": "500m", "memory": "512Mi", "port": 8000}
+    assert deployments.pod_settings([container, container]) is None

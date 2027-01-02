@@ -3,7 +3,7 @@ FROM python AS build
 RUN echo "uv==0.14.0 --hash=sha256:db600d1278ae358b79cad74f956e1e147a9d234303dbf67c2749bb9f0446bb66" | python -m pip install --no-cache-dir --only-binary=:all: --require-hashes -r /dev/stdin
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
-RUN uv sync --locked --no-dev --no-install-project --no-cache --no-python-downloads
+RUN uv sync --compile-bytecode --locked --no-dev --no-install-project --no-cache --no-python-downloads
 
 FROM python
 WORKDIR /app

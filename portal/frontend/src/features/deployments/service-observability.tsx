@@ -2,13 +2,12 @@ import { useState } from "react"
 import { Choice, choices } from "@/components/common/filters"
 import { LogView } from "@/components/logs/pod-logs"
 import { useDashboardQuery } from "@/lib/dashboard-query"
-import { apiQuery } from "@/lib/api"
+import { podMetricsQuery } from "../projects/api"
 import { cpuLabel, memoryLabel } from "@/lib/format-compute"
 import type { Release } from "./api"
 
 type Traffic = {requests:number;errors:number;end:number}
 type Props = { row:Release & {traffic?:Traffic|null}; pods:string[] }
-type Readings = Record<string,{cpu:number|null;memory:number|null}>
 
 export function ServiceLogs({row,pods,initialPod,previous}:Props & {initialPod?:string;previous?:boolean}) {
   const [selected,setSelected] = useState(initialPod ?? "")
@@ -22,8 +21,7 @@ export function ServiceLogs({row,pods,initialPod,previous}:Props & {initialPod?:
 
 export function ServiceMetrics({row,pods}:Props) {
   const prod=row.environment==="prod"
-  const query=useDashboardQuery({...apiQuery<Readings>("/projects/"+row.project+"/pod-metrics"+(prod?"?environment=prod":"")),
-    queryKey:[prod?"production":"development",row.project,"pod-metrics"],enabled:pods.length>0})
+  const query=useDashboardQuery({...podMetricsQuery(row.project,prod),enabled:pods.length>0})
   const readings=query.data
   function total(key:"cpu"|"memory") {
     if(!pods.length || !readings || pods.some(p=>readings[p]?.[key]==null)) return "—"

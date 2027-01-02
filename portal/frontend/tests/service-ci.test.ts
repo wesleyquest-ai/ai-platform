@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { parse } from "yaml"
@@ -34,9 +34,9 @@ for (const config of [github, gitlab]) {
   test(`${config.image} always publishes the SHA and only updates dev at branch head`, () => {
     const workflow = parse(config.yaml)
     const script = workflow.jobs?.publish.steps.at(-1).run ?? workflow["service-image"].script[0]
-    for (const head of ["current", "newer"]) {
-      const output = execFileSync("bash", ["-eu", "-o", "pipefail", "-c", `
-        docker() { if [[ $1 == push ]]; then echo "$2"; fi; }
+    for (const head of ["current", "newer", ""]) {
+      const result = spawnSync("bash", ["-eu", "-o", "pipefail", "-c", `
+        docker() { if [[ $1 == push ]]; then echo "$2"; elif [[ $1 == login ]]; then cat >/dev/null; fi; }
         gh() { echo "$HEAD_SHA"; }
         git() { printf '%s\\trefs/heads/release/dev\\n' "$HEAD_SHA"; }
         ${script}
@@ -52,7 +52,8 @@ for (const config of [github, gitlab]) {
       })
       const expected = [config.image + ":current"]
       if (head === "current") expected.push(config.image + ":dev")
-      assert.deepEqual(output.trim().split("\n"), expected)
+      assert.equal(result.status, head ? 0 : 1, result.stderr)
+      assert.deepEqual(result.stdout.trim().split("\n"), expected)
     }
   })
 }

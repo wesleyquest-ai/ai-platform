@@ -28,6 +28,8 @@ bash tests/check.sh my-api:check
 
 The container checks run as UID 10001 with a read-only root filesystem and no external network. Keep GET /health and GET / working or update the tests. Keep secrets out of the repository and image.
 
+The Dockerfile precompiles dependency bytecode during the build to reduce startup work on small CPU limits. After changing dependencies, rebuild and check the image. Allow time for the new pods to pass readiness checks before promoting.
+
 ## Publish and deploy
 
 1. Run `git remote -v`. If origin is missing, create an empty GitHub repository and run `git remote add origin https://github.com/OWNER/REPOSITORY.git` with your repository URL. Use your own Git credentials. Your repository must allow the shared workflow and GHCR publishing.

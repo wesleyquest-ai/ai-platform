@@ -26,7 +26,7 @@ export function Promote({ row }: { row: Release }) {
   const reason =
     row.sync !== "Synced"
       ? "Wait for sync"
-      : row.health !== "Healthy"
+      : row.health !== "Healthy" || (row.state && row.state !== "Healthy")
         ? "Service must be healthy"
         : !row.ready || row.ready !== row.desired
           ? "Waiting for ready pods"

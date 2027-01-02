@@ -152,7 +152,7 @@ export function Deployments({
       >
         <QueryFeedback query={query} />
         {detail ? (
-          <DeploymentDetail key={detail.application} release={detail} />
+          <DeploymentDetail key={detail.application} release={detail} counterpart={other || undefined} />
         ) : (
           query.data && !query.isPlaceholderData && <p role="alert">Deployment unavailable.</p>
         )}

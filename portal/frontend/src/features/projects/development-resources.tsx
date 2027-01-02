@@ -15,7 +15,7 @@ import { apiQuery } from "@/lib/api"
 import { cpuLabel, memoryLabel } from "@/lib/format-compute"
 import { StatusBadge } from "@/components/common/status-badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import type { KubernetesProjectDetail } from "./api"
+import { podMetricsQuery, type KubernetesProjectDetail } from "./api"
 
 const columns = {
   workloads: ["kind", "name", "state"],
@@ -162,7 +162,6 @@ function age(date: string | null) {
       : Math.floor(minutes / 1440) + "d"
 }
 
-type Readings = Record<string, { cpu: number | null; memory: number | null }>
 function priority(pod: KubernetesProjectDetail["pods"][number]) {
   if (pod.phase === "Failed" || pod.reason === "Unschedulable") return 0
   if (pod.phase === "Pending" || (pod.phase === "Running" && pod.ready < pod.total)) return 1
@@ -171,8 +170,7 @@ function priority(pod: KubernetesProjectDetail["pods"][number]) {
 
 export function Pods({ data, production = false }: { data: KubernetesProjectDetail; production?: boolean }) {
   const query = useDashboardQuery({
-    ...apiQuery<Readings>(`/projects/${data.id}/pod-metrics${production ? "?environment=prod" : ""}`),
-    queryKey: [production ? "production" : "development", data.id, "pod-metrics"],
+    ...podMetricsQuery(data.id, production),
     enabled: !!data.pods.length,
   })
   if (!data.pods.length) return <EmptyState message="No pods in this namespace." />

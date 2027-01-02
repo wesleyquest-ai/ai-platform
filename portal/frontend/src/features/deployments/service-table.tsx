@@ -151,6 +151,7 @@ export function ServiceTable({
                       <Comparison
                         dev={service.dev?.images.slice().sort().join(", ")}
                         prod={service.prod?.images.slice().sort().join(", ")}
+                        pending={!!((service.dev && progressing(service.dev)) || (service.prod && progressing(service.prod)))}
                         first={!service.prod && !!service.dev?.production_configured}
                       />
                     )}

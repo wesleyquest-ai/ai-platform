@@ -3,7 +3,8 @@ import { test, expect } from "@playwright/test"
 test("service metrics, live pod selection and development tag opt-in",async({page})=>{
   const row={project:"project-a",namespace:"project-a-dev",service:"demo",application:"project-a-demo-dev",
     environment:"dev",managed:true,health:"Healthy",sync:"Synced",ready:2,desired:2,images:[],history:[],conditions:[],
-    traffic:{requests:47,errors:2,end:600},rollout:{events:[],replicas:[],issues:[],pods:["demo-a","demo-b"].map(name=>({name,is_ready:true}))}}
+    state:"Progressing",stage:"replacing",pod_settings:{cpu:"100m",memory:"128Mi",port:8000},
+    traffic:{requests:47,errors:2,end:600},rollout:{updated:2,available:2,events:[],replicas:[],issues:[],pods:["demo-a","demo-b"].map(name=>({name,is_ready:true}))}}
   const base="/projects/project-a"
   let enabled=false
   await page.route("**/api/v1/**",async route=>{
@@ -22,7 +23,8 @@ test("service metrics, live pod selection and development tag opt-in",async({pag
     const data:Record<string,unknown>={
       "/auth/session":{status:"authenticated",user:{id:"owner",name:"Owner",admin:false,projects:["project-a"],roles:{"project-a":"owner"}}},
       "/projects":{demo:false,items:[{id:"project-a",name:"Alpha",namespace:"project-a-dev",status:"Healthy",pod_count:2}]},
-      "/deployments":[row],
+      "/deployments":[row,{...row,environment:"prod",application:"project-a-demo-prod",stage:"available",state:"Healthy",
+        pod_settings:{...row.pod_settings,cpu:"500m"}}],
       [base+"/pod-metrics"]:{"demo-a":{cpu:0.5,memory:2**29},"demo-b":{cpu:0.25,memory:2**29},other:{cpu:2,memory:2**30}},
       [base+"/services/dev/demo/settings"]:{runtime:{variables:{},secrets:{}},head:"a".repeat(40),uid:"uid",prune:true,resources:{cpu:100,memory:128,replicas:1},exposure:"internal"},
     }
@@ -30,8 +32,10 @@ test("service metrics, live pod selection and development tag opt-in",async({pag
   })
   await page.goto("/deployments")
   await page.getByRole("button",{name:"demo",exact:true}).click()
-  await page.getByRole("button",{name:"More",exact:true}).click()
-  await page.getByRole("menuitem",{name:"Metrics"}).click()
+  await expect(page.getByText(/Previous pods are still present/)).toBeVisible()
+  const comparison=page.getByRole("table",{name:"Environment comparison"})
+  await expect(comparison.getByRole("row",{name:/CPU request differs/})).toHaveText(/100m.*500m/)
+  await page.getByRole("tab",{name:"Metrics"}).click()
   await expect(page.getByText("0.75 cores",{exact:true})).toBeVisible()
   await expect(page.getByText("1 GiB",{exact:true})).toBeVisible()
   await expect(page.getByText("47",{exact:true})).toBeVisible()

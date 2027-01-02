@@ -3,6 +3,8 @@ import { apiQuery } from "@/lib/api"
 
 export type Release = {
   state?: "attention" | "Progressing" | "Healthy"
+  stage?: "observing" | "updating" | "replacing" | "starting" | "available" | "scaled_down" | "stalled"
+  pod_settings?: { cpu: string | null; memory: string | null; port: number | null } | null
   exposure?: string
   external_url?: string
   managed?: boolean
@@ -81,7 +83,7 @@ export const attention = (r: ReleaseSummary) =>
       (r.health === "Healthy" && r.ready != null && r.desired != null && r.ready < r.desired) ||
       !["Healthy", "Progressing"].includes(r.health)
 
-export const progressing = (r: ReleaseSummary) => r.operation === "Running" || r.health === "Progressing"
+export const progressing = (r: ReleaseSummary) => r.state === "Progressing" || r.operation === "Running" || r.health === "Progressing"
 
 export function refreshInterval(query: { state: { data?: ReleaseSummary[] } }) {
   return query.state.data?.some(progressing) ? runningRefreshMs : dashboardRefreshMs

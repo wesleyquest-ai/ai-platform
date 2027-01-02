@@ -33,18 +33,24 @@ def project_page(result, page, size, q, status, sort, desc):
 
 def state(row):
     if (
-        row["sync"] != "Synced"
+        row.get("stage") == "stalled"
+        or (row["sync"] != "Synced" and row.get("operation") != "Running")
         or row.get("operation") in ("Failed", "Error")
         or row["health"] not in ("Healthy", "Progressing")
         or (
-            row["health"] == "Healthy"
+            not row.get("stage")
+            and row["health"] == "Healthy"
             and row.get("desired") is not None
             and row.get("ready") is not None
             and row["ready"] < row["desired"]
         )
     ):
         return "attention"
-    if row.get("operation") == "Running" or row["health"] == "Progressing":
+    if (
+        row.get("operation") == "Running"
+        or row["health"] == "Progressing"
+        or row.get("stage") in ("observing", "updating", "replacing", "starting")
+    ):
         return "Progressing"
     return "Healthy"
 

@@ -209,7 +209,7 @@ test("workspace actions are isolated, sortable and directly searchable", async (
     enabled: true,
     projects: { alpha: { images: ["python"], items: [one, { ...one, id: "two", cpu: 1000, name: "notebook" }] } },
   }
-  responses["/projects/alpha/storage-usage"] = { used: { one: 123 } }
+  responses["/projects/alpha/storage-usage"] = { used: { one: 123, two: 9 * 2 ** 30 } }
   responses["/me/projects"] = { alpha: { favorite: true } }
   let finish!: () => void
   const pending = new Promise<void>((resolve) => {
@@ -240,6 +240,7 @@ test("workspace actions are isolated, sortable and directly searchable", async (
   await search.getByRole("textbox").fill("notebook")
   await search.getByRole("link", { name: /notebook/ }).click()
   await expect(page.getByRole("region", { name: "Workspace details" })).toContainText("Resource usage")
+  await expect(page.getByText(/Review large files/)).toBeVisible()
   await expect(page).toHaveURL(/workspace=two/)
   await page.keyboard.press("Escape")
   await expect(page.getByRole("region", { name: "Workspace details" })).toHaveCount(0)

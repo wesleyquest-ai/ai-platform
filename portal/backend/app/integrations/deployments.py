@@ -171,6 +171,40 @@ def controlled_by(obj, kind, uids):
     )
 
 
+def rollout_stage(deployment):
+    """Ready replicas may still belong to the previous ReplicaSet."""
+    status = deployment.status
+    desired = deployment.spec.replicas
+    if status.observed_generation != deployment.metadata.generation:
+        return "observing"
+    if any(
+        (condition.type == "Progressing" and condition.status == "False")
+        or (condition.type == "ReplicaFailure" and condition.status == "True")
+        for condition in status.conditions or []
+    ):
+        return "stalled"
+    if (status.updated_replicas or 0) != desired:
+        return "updating"
+    if (status.replicas or 0) != desired:
+        return "replacing"
+    if (status.ready_replicas or 0) != desired or (status.available_replicas or 0) != desired:
+        return "starting"
+    return "available" if desired else "scaled_down"
+
+
+def pod_settings(containers):
+    if len(containers) != 1:
+        return None
+    app = containers[0]
+    requests = app.resources.requests if app.resources else {}
+    ports = [p.container_port for p in app.ports or [] if p.name == "http"]
+    return {
+        "cpu": (requests or {}).get("cpu"),
+        "memory": (requests or {}).get("memory"),
+        "port": ports[0] if len(ports) == 1 else None,
+    }
+
+
 def rollout(api, apps, ns, deployment):
     parent = {deployment.metadata.uid}
     replicas = {
@@ -285,6 +319,7 @@ def read(settings, allowed, application=None, *, summary=False):
                 ):
                     row["ready"] = deployment.status.ready_replicas or 0
                     row["desired"] = deployment.spec.replicas
+                    row["stage"] = rollout_stage(deployment)
                     if summary:
                         continue
                     if row["managed"]:
@@ -300,6 +335,8 @@ def read(settings, allowed, application=None, *, summary=False):
                         except (client.ApiException, OSError, HTTPError):
                             row["access"] = None
                     containers = deployment.spec.template.spec.containers
+                    if row["managed"]:
+                        row["pod_settings"] = pod_settings(containers)
                     images = list(dict.fromkeys(c.image for c in containers if c.image))
                     if images:
                         row["images"] = images

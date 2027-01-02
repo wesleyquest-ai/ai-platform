@@ -1,5 +1,14 @@
 import { apiQuery, type DemoList } from "@/lib/api"
 
+type Readings = Record<string, { cpu: number | null; memory: number | null }>
+
+export function podMetricsQuery(project: string, production: boolean) {
+  return apiQuery<Readings>(
+    `/projects/${project}/pod-metrics${production ? "?environment=prod" : ""}`,
+    [production ? "production" : "development", project, "pod-metrics"],
+  )
+}
+
 type ProjectIdentity = { id: string; name: string; namespace: string }
 type KubernetesProjectStatus = "Healthy" | "Needs attention" | "No workloads" | "Completed"
 

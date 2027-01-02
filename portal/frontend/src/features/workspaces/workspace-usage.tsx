@@ -1,9 +1,15 @@
-import { QuotaMeter, ResourceLabel } from "@/components/common/resource-meter"
+import { QuotaMeter, ResourceLabel, usageTone } from "@/components/common/resource-meter"
 import { apiQuery } from "@/lib/api"
 import { useDashboardQuery } from "@/lib/dashboard-query"
-import { cpuLabel, memoryLabel, storageLabel } from "@/lib/format-compute"
+import { cpuLabel, memoryLabel, storageLabel, usagePercent } from "@/lib/format-compute"
 import type { ProjectUsage } from "../projects/api"
 import { workspacePath, type Workspace } from "./api"
+
+const guidance = {
+  cpu: "If this persists, reduce concurrent tasks or request more CPU.",
+  memory: "Stop unused processes to reduce the risk of a restart.",
+  storage: "Review large files in your home directory before saving more data.",
+}
 
 export function WorkspaceUsage({
   project,
@@ -32,6 +38,7 @@ export function WorkspaceUsage({
         <h3 className="font-semibold">Resource usage</h3>
         {w.gpu > 0 && <span>GPU allocated · {w.gpu}</span>}
       </div>
+      {running && query.isError && <p role="status">CPU and memory measurements are unavailable.</p>}
       <div className="grid gap-2 sm:grid-cols-3">
         {rows.map(([key, label, value, limit, format]) => (
           <div key={key} className="space-y-2 rounded-lg border p-3">
@@ -40,6 +47,9 @@ export function WorkspaceUsage({
               {value == null ? "—" : format(value)} / {format(limit)}
             </p>
             <QuotaMeter resource={key} label={label + " usage"} used={value ?? null} hard={limit} />
+            {usageTone(usagePercent(value, limit)) && (
+              <p className="text-xs text-muted-foreground">{guidance[key]}</p>
+            )}
           </div>
         ))}
       </div>

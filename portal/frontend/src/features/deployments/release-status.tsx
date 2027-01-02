@@ -8,6 +8,8 @@ export function imageVersion(image: string) {
 }
 
 function statusLabel(row: Release, progressing: boolean, shortfall: boolean) {
+  if (row.stage === "stalled") return "Rollout stalled"
+  if (row.stage === "scaled_down" && row.state === "Healthy") return "Scaled down"
   if (failed(row)) return "Last sync failed"
   if (row.operation === "Running") return "Syncing"
   if (row.sync !== "Synced") return row.sync
