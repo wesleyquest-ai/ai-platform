@@ -51,3 +51,18 @@ export function quotaValues(entry: QuotaEntry) {
 export function amount(key: string, value: number | null) {
   return quotaLabel(key, value != null && key.endsWith("cpu") ? value / 1000 : value)
 }
+
+export function quotaBudget(entries: QuotaEntry[] = []) {
+  const available = new Map<string, number>()
+  for (const entry of entries) {
+    const { remaining } = quotaValues(entry)
+    if (remaining == null) continue
+    const key = entry.resource.replace(/^requests\./, "")
+    available.set(key, Math.min(remaining, available.get(key) ?? Infinity))
+  }
+  function resource(key: string, label: string, needed: number) {
+    const left = available.get(key)
+    return { key, label, needed, left, blocked: left != null && needed > left }
+  }
+  return resource
+}

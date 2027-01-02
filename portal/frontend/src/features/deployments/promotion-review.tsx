@@ -1,3 +1,4 @@
+import { ReadinessPath } from "./readiness-path"
 import { cpuLabel, memoryLabel } from "@/lib/format-compute"
 import { RuntimeFields, type runtimeRows, invalid } from "@/components/common/runtime-fields"
 import { ServiceExposure, modeName } from "./service-exposure"
@@ -219,28 +220,13 @@ export function ReviewForm({
                 )}
               </label>
             ))}
-            <label className="flex items-center justify-between gap-2">
-              HTTP readiness path
-              {first ? (
-                <Input
-                  className="w-44"
-                  required
-                  maxLength={128}
-                  value={resources.readiness_path}
-                  onChange={(e) => {
-                    setConfirmed(false)
-                    setResources({ ...resources, readiness_path: e.target.value })
-                  }}
-                />
-              ) : (
-                <code>{resources.readiness_path}</code>
-              )}
-            </label>
-            {first && (
-              <p className="text-muted-foreground">
-                Use an unauthenticated endpoint that returns HTTP 200 when ready. A failed probe blocks
-                rollout.
-              </p>
+            {first ? (
+              <ReadinessPath value={resources.readiness_path} change={value => {
+                setConfirmed(false)
+                setResources({ ...resources, readiness_path: value })
+              }} />
+            ) : (
+              <p>HTTP readiness path · <code>{resources.readiness_path}</code></p>
             )}
             <div className="space-y-1 rounded-lg bg-muted p-3 tabular-nums">
               <p>Before · {first ? "Not deployed" : totals(data.resources)}</p>

@@ -65,6 +65,11 @@ test("registration uses the active repository, keeps the chosen tag and resets a
   await page.getByRole("button", {name:"Custom",exact:true}).click()
   await expect(page.getByLabel("CPU per pod (cores)")).toHaveValue("0.5")
   await expect(page.getByLabel("Memory per pod (GiB)")).toHaveValue("0.5")
+  await page.getByLabel("Replicas", {exact:true}).fill("4")
+  await expect(page.getByText(/Exceeds project quota/)).toBeVisible()
+  await expect(page.getByRole("button",{name:"Review registration"})).toBeDisabled()
+  await page.getByLabel("Replicas", {exact:true}).fill("2")
+  await expect(page.getByText(/Exceeds project quota/)).toHaveCount(0)
   await expect(page.getByText(repo, { exact: true })).toBeVisible()
   await page.getByRole("button", { name: /^v1/ }).click()
   await expect(page.getByText("Selected tag · v1")).toBeVisible()
@@ -76,6 +81,8 @@ test("registration uses the active repository, keeps the chosen tag and resets a
   expect(await page.getByRole("region",{name:"Service registration details"}).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBeTruthy()
   await page.getByRole("combobox", { name: "Environment", exact: true }).last().click()
   await page.getByRole("option", { name: "Production" }).click()
+  await page.getByRole("button",{name:"/health",exact:true}).click()
+  await expect(page.getByLabel("HTTP readiness path")).toHaveValue("/health")
   await expect(page.getByLabel("New image digest")).toHaveCount(0)
   await page.getByRole("button", { name: /Choose image repository/ }).click()
   await page.getByRole("option", { name: "private.example.org/team/api" }).click()
@@ -370,6 +377,11 @@ test("Git repository registration reviews the published development digest", asy
   await page.getByRole("button",{name:"Review registration"}).click()
   await expect(page.getByText(repo + " · dev")).toBeVisible()
   await expect(page.getByText(digest,{exact:true})).toBeVisible()
+  responses[base]={application:"alpha-demo-dev",operation_id:"registered",revision:"abc12345"}
+  await page.getByRole("button",{name:"Register and deploy"}).click()
+  await expect(page.getByRole("link",{name:"Track registration"})).toHaveAttribute("href",/operation=registered/)
+  await page.getByRole("button",{name:"View deployments"}).click()
+  await expect(page).toHaveURL(/env=dev.*q=demo/)
 })
 
 test("promotion confirms the release version against the reviewed digest", async ({ page }) => {
@@ -399,4 +411,19 @@ test("promotion confirms the release version against the reviewed digest", async
   expect((await request).postDataJSON()).toMatchObject({
     version: "v1.1.0", model_name: "forecast", model_version: "42", release_notes: "Reviewed", digest,
   })
+})
+
+test("readiness guidance opens logs for the unready pod while the previous pod still serves", async ({page}) => {
+  const {responses} = await mockPortal(page)
+  responses["/deployments"] = [{
+    ...deployment, state:"Progressing", stage:"replacing", managed:true,
+    rollout:{updated:1,available:1,issues:[],replicas:[],
+      pods:["old","new"].map(name=>({name,is_ready:name==="old",reason:null,phase:"Running",restarts:0})),
+      events:[{type:"Warning",reason:"Unhealthy",object:"Pod/new",hint:"Readiness check failed"}]},
+  }]
+  await page.goto("/deployments?release=alpha-api-dev")
+  const panel=page.getByRole("region",{name:"Deployment diagnosis"})
+  await expect(panel.getByText(/0.0.0.0/)).toBeVisible()
+  await panel.getByRole("button",{name:"View logs"}).click()
+  await expect(page.getByLabel("Service pod")).toContainText("new")
 })

@@ -1,3 +1,4 @@
+import { ReadinessPath } from "./readiness-path"
 import { ServiceResourceFields, fields } from "./service-resource-fields"
 import { cpuLabel, memoryLabel } from "@/lib/format-compute"
 import {
@@ -220,18 +221,7 @@ function Editor({
         />
         <h3 className="font-semibold">Resources and replicas</h3>
         <ServiceResourceFields values={draft} change={(key, value) => setDraft({ ...draft, [key]: value })} />
-        {prod && (
-          <label className="flex items-center justify-between gap-2">
-            HTTP readiness path
-            <Input
-              className="w-40"
-              required
-              maxLength={128}
-              value={readiness}
-              onChange={(e) => setReadiness(e.target.value)}
-            />
-          </label>
-        )}
+        {prod && <ReadinessPath value={readiness} change={value => { edit(); setReadiness(value) }} />}
         {prod && plan.readiness_path === null && (
           <p>
             Saving enables rolling updates with one extra pod. Confirm that the readiness path returns HTTP

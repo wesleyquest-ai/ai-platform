@@ -20,6 +20,14 @@ export function ServiceAccess({ row }: { row: Detail }) {
               >
                 {row.external_url} ↗
               </a>
+              <a
+                href={new URL("/docs", row.external_url).href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary underline"
+              >
+                FastAPI docs (if enabled) ↗
+              </a>
               <CopyButton text={row.external_url} label="Copy external URL" />
             </div>
           ) : (

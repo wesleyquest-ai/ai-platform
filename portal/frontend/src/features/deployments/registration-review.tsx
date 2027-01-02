@@ -36,6 +36,11 @@ export function RegistrationReview({
         {image.tag ? " · " + image.tag : ""}
       </p>
       <code className="block">{image.digest}</code>
+      <p className="text-xs text-muted-foreground">
+        {image.tag
+          ? "Tag resolved. Registration checks that it still points to this digest."
+          : "Registration checks the supplied digest against the registry."}
+      </p>
       {source && <p>{source}</p>}
       <p>
         ClusterIP · TCP {settings.port} · {settings.replicas} pod(s)

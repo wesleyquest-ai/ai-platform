@@ -1,4 +1,7 @@
 import { useServiceBuild, BuildFields, BuildStatus } from "./service-build"
+import type { KubernetesProjectDetail } from "../projects/api"
+import { amount, quotaBudget } from "@/lib/quota"
+import { ReadinessPath } from "./readiness-path"
 import { RegistrationReview } from "./registration-review"
 import { useDraftGuard } from "@/components/common/unsaved-changes"
 import { RuntimeFields, runtimeRows, payload, invalid } from "@/components/common/runtime-fields"
@@ -9,7 +12,7 @@ import { bounds, toApi } from "@/lib/resource-units"
 import { Choice, environments } from "@/components/common/filters"
 import { useServiceChange } from "./service-operations"
 import { useState } from "react"
-import { useSearchParams } from "react-router"
+import { Link, useSearchParams } from "react-router"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { ResourcePage, useResourceNavigation } from "@/components/common/resource-page"
@@ -22,7 +25,8 @@ const presets = [
   ["Large", "1000", "1024"],
 ] as const
 
-type Props = { known: string[]; project: string; production: boolean; env: string }
+export type ServiceQuotas = Partial<Record<"dev" | "prod", KubernetesProjectDetail["quotas"]>>
+type Props = { quotas?: ServiceQuotas; known: string[]; project: string; production: boolean; env: string }
 export function RegisterService(props: Props) {
   const nav = useResourceNavigation("create", [])
   if (nav.id === "service") return <Registration {...props} close={nav.close} />
@@ -33,7 +37,7 @@ export function RegisterService(props: Props) {
   )
 }
 
-function Registration({ known, project, production, env, close }: Props & { close: () => void }) {
+function Registration({ quotas, known, project, production, env, close }: Props & { close: () => void }) {
   const guard = useDraftGuard()
   const [, setParams] = useSearchParams()
   const [target, setTarget] = useState(env === "prod" && production ? "prod" : "dev")
@@ -62,8 +66,46 @@ function Registration({ known, project, production, env, close }: Props & { clos
   const [review, setReview] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
   const prod = target === "prod"
+  const entries = quotas?.[prod ? "prod" : "dev"]?.find((q) => q.name === "project-capacity")?.entries
+  const budget = quotaBudget(entries)
+  const replicas = Number(settings.replicas)
+  const cpu = Number(settings.cpu) * replicas
+  const memory = Number(settings.memory) * 2 ** 20 * replicas
+  const capacity = [
+    budget("cpu", "CPU", cpu),
+    budget("limits.cpu", "CPU limit", cpu),
+    budget("memory", "Memory", memory),
+    budget("limits.memory", "Memory limit", memory),
+    budget("pods", "Pods", replicas),
+  ]
+  const blocked = capacity.some((row) => row.blocked)
+  const summary = (
+    <section aria-label="Deployment capacity" className="rounded-lg border p-3 text-xs">
+      <h3 className="font-medium">
+        Total for {replicas} pod{replicas === 1 ? "" : "s"} · {amount("cpu", cpu)} ·{" "}
+        {amount("memory", memory)}
+      </h3>
+      {blocked && (
+        <p role="alert" className="mt-2 text-destructive">
+          Exceeds project quota. Reduce resources or replicas, or request more quota.
+        </p>
+      )}
+      <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
+        {capacity
+          .filter((row) => row.left != null)
+          .map((row) => (
+            <span key={row.key} className={row.blocked ? "font-medium text-destructive" : ""}>
+              {row.label} · {amount(row.key, row.left ?? null)} available
+            </span>
+          ))}
+        {!capacity.some((row) => row.left != null) &&
+          "Quota unavailable. Check project resources before deploying."}
+      </div>
+    </section>
+  )
   const app = project + "-" + name + "-" + target
   const save = useServiceChange({
+    stay: true,
     mutationFn: async () => {
       const response = await postApi(
         "/projects/" + project + "/services/" + target,
@@ -120,9 +162,22 @@ function Registration({ known, project, production, env, close }: Props & { clos
                 future builds.
               </p>
             )}
+            {save.data.operation_id && (
+              <Button asChild className="mr-2">
+                <Link
+                  to={
+                    "/activity?" +
+                    new URLSearchParams({ resource: "deployment", operation: save.data.operation_id })
+                  }
+                >
+                  Track registration
+                </Link>
+              </Button>
+            )}
             <Button
+              variant="outline"
               onClick={() => {
-                setParams({ env: target })
+                setParams({ env: target, q: name })
               }}
             >
               View deployments
@@ -143,6 +198,7 @@ function Registration({ known, project, production, env, close }: Props & { clos
               confirmed={confirmed}
               setConfirmed={setConfirmed}
             />
+            {summary}
             {save.error && (
               <p className="text-destructive" role="alert">
                 {save.error.message}
@@ -160,7 +216,9 @@ function Registration({ known, project, production, env, close }: Props & { clos
                 Back
               </Button>
               <Button
-                disabled={save.isPending || save.isError || ((prod || exposure === "public") && !confirmed)}
+                disabled={
+                  blocked || save.isPending || save.isError || ((prod || exposure === "public") && !confirmed)
+                }
                 onClick={() => save.mutate()}
               >
                 {save.isPending ? "Registering…" : prod ? "Register service" : "Register and deploy"}
@@ -173,6 +231,7 @@ function Registration({ known, project, production, env, close }: Props & { clos
             className="space-y-4"
             onSubmit={(e) => {
               e.preventDefault()
+              if (blocked) return
               setConfirmed(false)
               setReview(true)
             }}
@@ -306,6 +365,7 @@ function Registration({ known, project, production, env, close }: Props & { clos
                 change={(key, value) => setSettings({ ...settings, [key]: String(value) })}
               />
             </div>
+            {summary}
             <ServiceExposure
               value={exposure}
               onChange={(value) => {
@@ -313,16 +373,19 @@ function Registration({ known, project, production, env, close }: Props & { clos
                 setExposure(value)
               }}
             />
-            {prod && (
-              <label className="block">
-                HTTP readiness path
-                <Input
-                  maxLength={128}
-                  required
-                  value={readiness}
-                  onChange={(e) => setReadiness(e.target.value)}
-                />
-              </label>
+            {prod ? (
+              <ReadinessPath
+                value={readiness}
+                change={(value) => {
+                  guard.edit()
+                  setReadiness(value)
+                }}
+              />
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Development checks TCP port {settings.port}. The FastAPI starter listens on port 8000. Use
+                /health for the production HTTP check.
+              </p>
             )}
             <details className="space-y-3 rounded-lg border p-3" open={(!git && !!source) || rows.length > 0}>
               <summary className="cursor-pointer font-medium">
@@ -364,6 +427,7 @@ function Registration({ known, project, production, env, close }: Props & { clos
               <Button
                 type="submit"
                 disabled={
+                  blocked ||
                   !repository ||
                   catalog.query.isPending ||
                   !!invalid(rows) ||

@@ -63,9 +63,9 @@ export function DeploymentDetail({ release, counterpart }: { release: Release; c
   const manage = row?.managed && canManageServices(user, release.project)
   const live = row?.rollout
   const pods = live?.pods.map((p) => p.name) ?? []
-  const issue = problemPod(live?.pods)
+  const issue = problemPod(live)
   const previous = issue && (issue.reason === "CrashLoopBackOff" || issue.restarts > 0)
-  const secondary = ["Events", "Access", "Details"]
+  const secondary = ["Events", "Details"]
   function show(value: string) {
     guard.request(() => {
       setLogPod(undefined)
@@ -100,6 +100,7 @@ export function DeploymentDetail({ release, counterpart }: { release: Release; c
                     "Resources",
                     ...(permitted ? ["Logs"] : []),
                     "Metrics",
+                    "Access",
                     ...(manage ? ["Settings"] : []),
                     ...(secondary.includes(active) ? [active] : []),
                   ].map((name) => (
@@ -151,6 +152,8 @@ export function DeploymentDetail({ release, counterpart }: { release: Release; c
                 }
                 viewEvents={() => show("Events")}
                 viewMetrics={() => show("Metrics")}
+                reviewSync={permitted && row.managed ? () => show("Deploy") : undefined}
+                openSettings={manage ? () => show("Settings") : undefined}
               />
               <RolloutSummary row={row} counterpart={counterpart} openAccess={()=>show("Access")}/>
               <RelativeTime time={query.dataUpdatedAt} prefix="Updated " />

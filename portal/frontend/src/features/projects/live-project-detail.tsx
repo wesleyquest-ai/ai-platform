@@ -140,7 +140,15 @@ export function LiveProjectDetail({ data, updated }: { data: KubernetesProjectDe
         <TabsContent value="deployments" className="grid min-w-0 gap-4">
           {production.error && <QueryFeedback query={production} />}
           {prod && production.data?.configured === false && <ProductionSetup id={data.id} admin={!!admin} />}
-          <Deployments project={data.id} canRegister={!!manager} production={!!production.data?.configured} />
+          <Deployments
+            project={data.id}
+            canRegister={!!manager}
+            production={!!production.data?.configured}
+            quotas={{
+              dev: data.quotas,
+              prod: production.data?.configured ? production.data.quotas : undefined,
+            }}
+          />
         </TabsContent>
         <TabsContent value="resources" className="grid min-w-0 grid-cols-1 gap-4">
           <div className="flex flex-wrap items-center justify-between gap-3">

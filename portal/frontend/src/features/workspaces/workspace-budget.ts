@@ -1,4 +1,4 @@
-import { quotaValues, type QuotaEntry } from "@/lib/quota"
+import { quotaBudget, type QuotaEntry } from "@/lib/quota"
 
 type Compute = { cpu: number; memory: number; gpu: number }
 export type Draft = Compute & { home: number }
@@ -6,17 +6,7 @@ export type Draft = Compute & { home: number }
 export type BudgetRow = { key: string; label: string; needed: number; left: number | undefined; blocked: boolean }
 
 export function workspaceBudget(entries: QuotaEntry[] = []) {
-  const available = new Map<string, number>()
-  for (const entry of entries) {
-    const { remaining } = quotaValues(entry)
-    if (remaining == null) continue
-    const key = entry.resource.replace(/^requests\./, "")
-    available.set(key, Math.min(remaining, available.get(key) ?? Infinity))
-  }
-  function resource(key: string, label: string, needed: number): BudgetRow {
-    const left = available.get(key)
-    return { key, label, needed, left, blocked: left != null && needed > left }
-  }
+  const resource = quotaBudget(entries)
   function compute(cpu: number, memory: number) {
     return [
       resource("cpu", "CPU", cpu),

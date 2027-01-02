@@ -20,7 +20,7 @@ import { type Release, releaseState, deploymentKey, refreshInterval } from "./ap
 import { PageHeading } from "@/components/common/page-heading"
 import { Refresh } from "@/components/common/refresh"
 import { StatusFilters } from "@/components/common/status-filters"
-import { RegisterService } from "./register-service"
+import { RegisterService, type ServiceQuotas } from "./register-service"
 import { DeploymentDetail } from "./deployment-detail"
 import { ResourcePage, useResourceNavigation } from "@/components/common/resource-page"
 
@@ -39,10 +39,12 @@ export function Deployments({
   project,
   canRegister,
   production,
+  quotas,
 }: {
   project?: string
   canRegister?: boolean
   production?: boolean
+  quotas?: ServiceQuotas
 }) {
   const { params, change: update, clear, reset } = useEnvironmentFilters(project, "release")
   const bookmarks = usePins("service-pins")
@@ -165,6 +167,7 @@ export function Deployments({
       project={project}
       env={environment}
       production={!!production}
+      quotas={quotas}
       known={all
         .filter((r) => r.project === project)
         .flatMap((r) => r.images)
