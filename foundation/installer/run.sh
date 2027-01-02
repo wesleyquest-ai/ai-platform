@@ -94,12 +94,17 @@ case "$command" in
     if [[ $mode == local ]]; then
       cd "$PLATFORM_GITOPS"
       phase_args+=(--local)
-      if [[ $command != verify && $command != status ]]; then sudo k3s kubectl --request-timeout=15s get node "${names[0]}"; fi
+      if [[ $command != verify && $command != status && ! ( $command == delivery && ${1:-} == --check ) ]]; then sudo k3s kubectl --request-timeout=15s get node "${names[0]}"; fi
     else
       cd /gitops
       export PLATFORM_KUBECONFIG=/site/kubeconfig KUBECONFIG=/site/kubeconfig
       export PLATFORM_CA=/pki/ca
-      kubectl --request-timeout=15s get node "${names[0]}"
+      if [[ $command != delivery || ${1:-} != --check ]]; then
+        kubectl --request-timeout=15s get node "${names[0]}"
+      fi
+    fi
+    if [[ $command == delivery ]]; then
+      exec python3 "$foundation_dir/installer/local/delivery.py" "$1" "$inv" "$foundation_dir"
     fi
     if [[ $command == verify && ${1:-} == storage ]]; then
       [[ $# == 1 ]] || exit 2

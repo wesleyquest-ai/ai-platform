@@ -11,7 +11,7 @@ case ${1:-} in
 esac
 case ${1:-help} in
   help|-h|--help)
-    echo 'platform-installer [--local|--remote] init | configure [--check] | config {show|validate} | plan [options] | doctor | dns {--plan|--check|--hosts} [--domain DOMAIN] [--ip IPv4] [--airflow] [--admin] [--host FQDN] | version | status | preflight | install | node add | access API_HOST | bootstrap | initial-password | repo | database | projects | identity | sso | portal | storage {--init|--render|--check|--configure-firewall|--install} | verify [dns|https|k3s|platform|full|storage] | tls audit | tls status [SERVICE...] | tls renew SERVICE...'
+    echo 'platform-installer [--local|--remote] init | configure [--check] | config {show|validate} | plan [options] | doctor | dns {--plan|--check|--hosts} [--domain DOMAIN] [--ip IPv4] [--airflow] [--admin] [--host FQDN] | version | status | preflight | install | node add | access API_HOST | bootstrap | initial-password | delivery {--check|--apply|--verify|--rotate} | repo | database | projects | identity | sso | portal | storage {--init|--render|--check|--configure-firewall|--install} | verify [dns|https|k3s|platform|full|storage] | tls audit | tls status [SERVICE...] | tls renew SERVICE...'
     echo 'init, configure and dns are local only. See configure --help for installation choices. Local: use the source checkout and hosts.local.yaml. access is remote only.'
     echo 'Local Ansible: --check, --ask-become-pass (default), or --no-become-pass.'
     echo 'PLATFORM_CLUSTER_ID selects the GitOps cluster and Portal overlay (default main).'
@@ -36,6 +36,15 @@ case ${1:-help} in
     [[ $mode == local ]] || { echo 'Use ./platform-installer dns in the source checkout' >&2; exit 2; }
     ssh=false ;;
   status|version) [[ $# == 1 ]] || exit 2; ssh=false ;;
+  delivery)
+    [[ $# == 2 && $2 =~ ^--(check|apply|verify|rotate)$ ]] || exit 2
+    for key in PLATFORM_DELIVERY_CA PLATFORM_DELIVERY_CREDENTIALS; do
+      if [[ -n ${!key:-} ]]; then
+        [[ -f ${!key} && ! -L ${!key} ]] || { echo "Expected a regular file: $key" >&2; exit 2; }
+        export "$key=$(realpath "${!key}")"
+      fi
+    done
+    ssh=false ;;
   preflight|install|node|access) ssh=true ;;
   tls)
     if [[ ${2:-} != audit && ${2:-} != status && ( ${2:-} != renew || $# -lt 3 ) ]]; then
@@ -343,7 +352,10 @@ else
       /gitops/clusters/$PLATFORM_CLUSTER_ID/scripts/verification/verify_platform.py --stage "$2" --ca /pki/ca/ca.crt
     exit 0
   fi
-  opts+=(--mount "$inventory" --mount "type=bind,src=$site/access/kubeconfig,dst=/site/kubeconfig,readonly")
+  opts+=(--mount "$inventory")
+  if [[ $1 != delivery || ${2:-} != --check ]]; then
+    opts+=(--mount "type=bind,src=$site/access/kubeconfig,dst=/site/kubeconfig,readonly")
+  fi
   case $1 in
     bootstrap)
       mkdir -p "$site/pki"
@@ -363,6 +375,17 @@ else
         for cert in ca.crt intermediate.crt; do
           opts+=(--mount "type=bind,src=$site/pki/ca/$cert,dst=/pki/ca/$cert,readonly")
         done
+      fi ;;
+    delivery)
+      for key in PLATFORM_DELIVERY_CA PLATFORM_DELIVERY_CREDENTIALS; do
+        if [[ -n ${!key:-} ]]; then
+          opts+=(--mount "type=bind,src=${!key},dst=/site/$key,readonly" --env "$key=/site/$key")
+        fi
+      done
+      if [[ -n ${PLATFORM_DELIVERY_CA:-} && ( $2 == --apply || $2 == --rotate ) ]]; then
+        test -S "${SSH_AUTH_SOCK:?Load your SSH agent}"
+        opts+=(--env SSH_AUTH_SOCK=/agent --mount "type=bind,src=$SSH_AUTH_SOCK,dst=/agent,readonly"
+               --mount "type=bind,src=$site/known_hosts,dst=/site/known_hosts,readonly")
       fi ;;
     database|repo|initial-password) ;;
     verify) if [[ ${2:-platform} != k3s && ${2:-platform} != storage ]]; then

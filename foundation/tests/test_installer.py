@@ -45,6 +45,20 @@ class InstallerTests(unittest.TestCase):
     def cli(self, *args):
         return subprocess.check_output([installer / "cli.sh", *args], env=self.env, text=True)
 
+    def test_delivery_mounts_only_selected_inputs(self):
+        for key in ("PLATFORM_DELIVERY_CA", "PLATFORM_DELIVERY_CREDENTIALS"):
+            path = self.root / key
+            path.write_text("private fixture")
+            self.env[key] = str(path)
+        check = self.cli("delivery", "--check")
+        self.assertNotIn("kubeconfig", check)
+        self.assertNotIn("/agent", check)
+        self.assertNotIn("private fixture", check)
+        self.assertIn("dst=/site/PLATFORM_DELIVERY_CREDENTIALS,readonly", check)
+        self.assertIn("dst=/site/PLATFORM_DELIVERY_CA,readonly", check)
+        self.assertIn("SSH_AUTH_SOCK=/agent", self.cli("delivery", "--apply"))
+        self.assertNotIn("PLATFORM_DELIVERY_CREDENTIALS", self.cli("repo"))
+
     def test_registry_contract(self):
         cases = installer.parents[1] / "tests/ci/registry-cases.txt"
         sys_path = str(installer / "local")

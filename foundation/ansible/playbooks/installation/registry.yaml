@@ -1,0 +1,94 @@
+---
+- name: Validate the registry and its public CA
+  ansible.builtin.assert:
+    that:
+      - registry_trust.registry is match('^[a-z0-9.-]+(:[0-9]+)?$')
+      - "'-----BEGIN CERTIFICATE-----' in registry_trust.ca"
+      - "'PRIVATE KEY' not in registry_trust.ca"
+
+- name: Ensure K3s configuration directory exists
+  ansible.builtin.file:
+    path: /etc/rancher/k3s
+    state: directory
+
+- name: Inspect registry configuration
+  ansible.builtin.stat:
+    path: /etc/rancher/k3s/registries.yaml
+  register: registry_file
+
+- name: Read existing registry settings
+  ansible.builtin.slurp:
+    src: /etc/rancher/k3s/registries.yaml
+  when: registry_file.stat.exists
+  register: registry_content
+  no_log: true
+
+- name: Preserve other registries and require TLS verification
+  vars:
+    existing: "{{ registry_content.content | default('') | b64decode | from_yaml | default({}, true) }}"
+    tls: "{{ existing.get('configs', {}).get(registry_trust.registry, {}).get('tls', {}) }}"
+    ca_path: /etc/rancher/k3s/platform-registry-ca.crt
+  block:
+    - name: Inspect an operator-managed CA without replacing it
+      ansible.builtin.slurp:
+        src: "{{ tls.ca_file }}"
+      register: custom_ca
+      no_log: true
+      when: tls.get('ca_file', ca_path) != ca_path
+
+    - name: Refuse to replace a custom trust configuration
+      ansible.builtin.assert:
+        that:
+          - not (tls.get('insecure_skip_verify', false) | bool)
+          - custom_ca is skipped or (custom_ca.content | b64decode | trim) == (registry_trust.ca | trim)
+        fail_msg: Review the registry TLS override in /etc/rancher/k3s/registries.yaml
+
+    - name: Install public registry CA
+      ansible.builtin.copy:
+        dest: "{{ ca_path }}"
+        content: "{{ registry_trust.ca }}"
+        mode: "0644"
+      register: registry_cert
+      when: custom_ca is skipped
+
+    - name: Merge managed TLS entry without changing credentials or mirrors
+      ansible.builtin.copy:
+        dest: /etc/rancher/k3s/registries.yaml
+        content: "{{ existing | combine(entry, recursive=true) | to_nice_yaml }}"
+        mode: "0600"
+      vars:
+        entry: "{{ {'configs': {registry_trust.registry: {'tls': {'ca_file': ca_path}}}} }}"
+      when: custom_ca is skipped and tls.get('ca_file') != ca_path
+      no_log: true
+      register: registry_config
+
+- name: Reload K3s only on installed nodes with changed trust
+  when: registry_running and (registry_cert.changed or registry_config.changed)
+  block:
+    - name: Restart the node service
+      ansible.builtin.systemd_service:
+        name: "{{ 'k3s-agent' if 'k3s_agents' in group_names else 'k3s' }}"
+        state: restarted
+
+    - name: Wait for the node before changing another
+      ansible.builtin.command:
+        argv:
+          - k3s
+          - kubectl
+          - wait
+          - --for=condition=Ready
+          - "node/{{ k3s_node_name | default(inventory_hostname) }}"
+          - --timeout=90s
+      delegate_to: "{{ groups['k3s_servers'] | first }}"
+      register: registry_ready
+      changed_when: false
+      retries: 6
+      delay: 5
+      until: registry_ready.rc == 0
+
+- name: Keep public trust on the server for future workers
+  ansible.builtin.copy:
+    dest: /etc/rancher/k3s/platform-registry.json
+    content: "{{ registry_trust | to_json }}"
+    mode: "0644"
+  when: "'k3s_servers' in group_names"

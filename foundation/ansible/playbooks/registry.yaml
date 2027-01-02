@@ -1,0 +1,15 @@
+---
+- name: Configure registry trust on one installed node at a time
+  hosts: k3s_servers:k3s_agents
+  serial: 1
+  any_errors_fatal: true
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Configure the selected registry
+      ansible.builtin.include_tasks: installation/registry.yaml
+      vars:
+        registry_trust:
+          registry: "{{ delivery_registry }}"
+          ca: "{{ delivery_ca }}"
+        registry_running: true

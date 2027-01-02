@@ -98,3 +98,22 @@ docker run --rm --entrypoint /bin/bash ai-platform-installer:dev -ec 'ansible-pl
 Local의 `init`은 인벤토리 첫 주석에 GitOps 경로를 기록하고 같은 경로에 `.settings.local.yaml`을 붙인 비공개 파일에 설치 선택을 저장합니다. 기존 인벤토리는 별도 설정이 없으면 예전 IP 주석과 환경 변수를 계속 사용합니다. `./platform-installer configure`로 설정을 만들거나 변경하고 `configure --check`로 검사합니다. 우선 적용되는 `PLATFORM_INGRESS_IP`를 DNS 전환 시 해제하세요. [설치 설정과 폐쇄망 준비](../../docs/installation/로컬-설치.md#설치-설정-선택과-변경)를 참고하세요. 원격 설치는 [사이트별 설정 파일](../../docs/installation/원격-설치.md#사이트-설정)을 사용합니다.
 
 `version`은 클러스터 접속 없이 Git 태그 또는 커밋과 GitOps의 포털 이미지 태그를 표시합니다. 독립 묶음처럼 Git 이력이 없으면 `unversioned`입니다. 설치 인터페이스가 바뀌면 실행 파일의 `api`와 GitOps의 `clusters/main/installer-api`를 함께 변경하고 원격 이미지를 다시 빌드하세요. `status`에는 실제 클러스터 접근 권한이 필요합니다.
+
+## 외부 Git과 Registry 연동
+
+설치 전에 GitLab 또는 GitHub 저장소, Registry, CI Runner와 이미지를 준비합니다. GitLab 서버 설치, 사용자 관리, 토큰 발급과 서버 인증서 갱신은 외부 운영자가 담당합니다. 관리 장비와 클러스터에서 각 서비스의 DNS와 HTTPS가 동작해야 합니다.
+
+1. 신뢰할 수 있는 GitOps 복사본의 `clusters/<id>/config/delivery.yaml`에서 Git 주소와 저장소, 이미지 경로, Secret 이름을 확인합니다. 해당 사이트의 `render_delivery.py`를 실행하고 포털 두 이미지의 태그를 실제 발행 값과 맞춥니다. 설치 설정의 `git_provider`와 `registry_provider`를 확인합니다. 사내 GitLab Registry는 두 항목 모두 `gitlab`입니다.
+2. 아래 인증 정보를 준비합니다. 기본은 터미널 입력입니다. 자동 실행 시 Git 작업 트리 밖에 실행 사용자 소유의 0600 YAML 파일을 만들고 아래 다섯 키에 문자열을 저장한 뒤 `PLATFORM_DELIVERY_CREDENTIALS`에 파일 경로만 지정합니다. 사설 CA를 사용하면 Git과 Registry에 필요한 공개 CA 인증서 PEM 묶음의 경로를 `PLATFORM_DELIVERY_CA`로 지정합니다. 개인 키를 넣지 않습니다.
+
+| 키 | 사용처 |
+|---|---|
+| `git_user`, `git_token` | Argo CD의 GitOps 읽기 계정과 토큰. GitLab Deploy Token은 `read_repository` 사용 |
+| `writer_token` | 포털 전용 GitOps 쓰기 토큰. GitLab Project Access Token은 `write_repository` 및 보호된 main에 Push할 권한 필요. HTTPS 사용자명은 포털과 동일하게 GitLab은 `oauth2`, GitHub는 `x-access-token` 사용 |
+| `registry_user`, `registry_token` | 포털 이미지 읽기 계정과 토큰. GitLab Deploy Token은 `read_registry` 사용 |
+
+3. 인벤토리 준비 후 설치 전에 `./platform-installer delivery --check`로 Git main 조회, Git 쓰기 서비스 접근과 두 이미지의 manifest를 확인합니다. 저장소에 커밋하지 않습니다. 보호 브랜치 규칙은 별도 확인합니다. Registry 토큰 서비스는 같은 Registry 또는 Git 원본의 HTTPS 주소만 허용합니다.
+4. `bootstrap` 후 `repo` 대신 `./platform-installer delivery --apply`를 실행합니다. 원격에서는 최신 설치 이미지를 다시 빌드하고 `./platform-installer --remote delivery --apply`처럼 실행합니다. CA가 있으면 원격 SSH 에이전트와 known_hosts도 필요합니다. 기존 값이 다르면 적용 전에 멈춥니다. 같은 저장소의 인증 정보를 교체할 때만 `--rotate`를 사용합니다. Git 공급자 전환은 별도 절차입니다.
+5. 포털 설치 후 같은 입력으로 `./platform-installer delivery --verify`를 실행합니다. 외부 접근과 등록된 값, Argo CD 포털 원본 및 동기화 상태, 백엔드와 프론트엔드의 롤아웃을 검사합니다. 기존 토큰은 검증 후 발급처에서 폐기합니다.
+
+사설 CA는 Argo CD와 포털의 신뢰 목록에 포함합니다. Ansible은 인벤토리의 K3s 노드별로 Registry TLS 설정을 병합합니다. 기존 별도 CA 파일은 내용이 일치할 때 유지합니다. 관리하는 설정이 바뀌면 노드별로 K3s 서비스를 재시작하므로 단일 서버는 점검 시간에 적용합니다. 서버의 `/etc/rancher/k3s/platform-registry.json`에는 신규 워커가 사용할 Registry 주소와 공개 CA만 저장합니다. `node add`는 워커 첫 기동 전에 이를 반영합니다. 실행 중인 포털의 쓰기 토큰이나 CA를 변경하면 백엔드를 순차 재시작합니다.

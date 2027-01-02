@@ -50,3 +50,23 @@
     that: (foundation_join.content | b64decode | trim) is match('^K10[0-9a-fA-F]{64}::.+')
   no_log: true
   when: not ansible_check_mode
+
+- name: Check for managed registry trust before starting the worker
+  ansible.builtin.stat:
+    path: /etc/rancher/k3s/platform-registry.json
+  delegate_to: "{{ foundation_server }}"
+  register: registry_source
+
+- name: Read public registry trust from the server
+  ansible.builtin.slurp:
+    src: /etc/rancher/k3s/platform-registry.json
+  delegate_to: "{{ foundation_server }}"
+  register: registry_public
+  when: registry_source.stat.exists
+
+- name: Install the same registry trust before the first image pull
+  ansible.builtin.include_tasks: registry.yaml
+  vars:
+    registry_trust: "{{ registry_public.content | b64decode | from_json }}"
+    registry_running: false
+  when: registry_source.stat.exists
