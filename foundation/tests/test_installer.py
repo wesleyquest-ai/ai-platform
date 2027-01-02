@@ -23,7 +23,7 @@ class InstallerTests(unittest.TestCase):
         self.env.pop("PLATFORM_CA_CERT", None)
         self.domain = self.root / "clusters/main/config/domain.txt"
         self.domain.parent.mkdir(parents=True)
-        (self.domain.parents[1] / "installer-api").write_text("10")
+        (self.domain.parents[1] / "installer-api").write_text("11")
         scripts = self.domain.parents[1] / "scripts"
         scripts.mkdir()
         (scripts / "verification").mkdir()
@@ -84,7 +84,20 @@ class InstallerTests(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.cli("portal-dev")
 
+    def test_tls_actions(self):
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.cli("tls", "portal")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.cli("tls", "renew")
+        self.domain.with_name("tls.yaml").write_text("provider: internal_ca\nadminCIDRs: [192.0.2.0/24]\n")
+        for action in ("status", "renew"):
+            output = self.cli("tls", action, "portal")
+            self.assertIn("ca.crt,readonly", output)
+            self.assertNotIn("ca.key", output)
+            self.assertNotIn("intermediate.key", output)
+
     def test_checkout_modes(self):
+        self.domain.with_name("tls.yaml").write_text("provider: existing\nadminCIDRs: [192.0.2.0/24]\n")
         cli = installer.parents[1] / "platform-installer"
         remote = subprocess.check_output([cli, "--remote", "verify"], env=self.env, text=True)
         self.assertIn("kubeconfig,readonly", remote)
@@ -158,8 +171,10 @@ echo abc1234""")
         self.assertIn(f"{zone}. A 192.0.2.1", preview)
         self.assertIn(f"Portal: https://{zone}", preview)
         self.assertNotIn("portal." + zone, preview)
-        self.assertEqual(preview.count("CNAME"), 5)
-        for label in ("*", "*.dev", "*.ws", "*.apps", "*.dev.apps"):
+        self.assertEqual(preview.count("CNAME"), 6)
+        self.assertNotIn(f"*.{zone}. CNAME", preview)
+        self.assertNotIn(f"*.dev.{zone}. CNAME", preview)
+        for label in ("auth", "airflow", "airflow.dev", "*.ws", "*.apps", "*.dev.apps"):
             self.assertIn(f"{label}.{zone}. CNAME {zone}.", preview)
         self.assertEqual(self.domain.read_text(), "site.example.org\n")
         for options in (("--check",), ("--plan", "--domain", "bad..example"),
@@ -211,7 +226,7 @@ def resolve(host, kind, lifetime):
         self.env.update(PYTHONPATH=str(self.root), PLATFORM_INGRESS_IP="192.0.2.2")
         args = ("--local", "dns", "--check", "--ip")
         result = self.cli(*args, "192.0.2.1")
-        self.assertEqual(result.count("PASS "), 7)
+        self.assertEqual(result.count("PASS "), 5)
         self.assertRegex(result, r"probe-[0-9a-f]+\.dev\.apps\.")
         with self.assertRaises(subprocess.CalledProcessError):
             self.cli(*args, "192.0.2.2")
@@ -219,6 +234,41 @@ def resolve(host, kind, lifetime):
         with self.assertRaises(subprocess.CalledProcessError) as failed:
             self.cli(*args, "192.0.2.1")
         self.assertIn("FAIL auth.site.example.org missing", failed.exception.output)
+
+    def test_admin_ip_opt_out(self):
+        self.domain.with_name("delivery.yaml").write_text(
+            "provider: github\norigin: https://github.com\nportalImages: ghcr.io/team/portal\n")
+        cmd = [installer / "cli.sh", "--local", "init", "--no-admin-ip-restriction"]
+        self.assertNotEqual(subprocess.run(cmd + ["--admin-cidr", "192.0.2.1/32"],
+                            env=self.env, capture_output=True).returncode, 0)
+        subprocess.run(cmd, input="\nnode-1\n", env=self.env, text=True, check=True)
+        tls = self.domain.with_name("tls.yaml")
+        self.assertIn("adminIPRestriction: false", tls.read_text())
+        self.assertIn("PASS settings", self.cli("--local", "configure", "--check"))
+        tls.write_text("provider: internal_ca\nadminCIDRs: []\n")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.cli("--local", "configure", "--check")
+
+    def test_new_site_tls(self):
+        base = self.domain.parents[1]
+        (base / "scripts/tls").mkdir()
+        (base / "scripts/tls/managed.py").touch()
+        (base / "config/delivery.yaml").write_text(
+            "provider: github\norigin: https://github.com\nportalImages: ghcr.io/team/portal\n")
+        command = [installer / "cli.sh", "--local", "init", "--admin-cidr"]
+        def init(cidr):
+            return subprocess.run(command + [cidr], input="\nnode-1\n", env=self.env,
+                                  capture_output=True, text=True)
+        self.assertNotEqual(init("0.0.0.0/0").returncode, 0)
+        result = init("192.0.2.8/32")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        tls = base / "config/tls.yaml"
+        self.assertIn("rootDays: 3650", tls.read_text())
+        self.assertIn("192.0.2.8/32", tls.read_text())
+        self.assertIn("PASS settings", self.cli("--local", "configure", "--check"))
+        tls.unlink()
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.cli("--local", "configure", "--check")
 
     def test_init(self):
         inv = self.root / "hosts.local.yaml"
@@ -276,7 +326,9 @@ def resolve(host, kind, lifetime):
                 self.cli(*configure, *flags)
         self.assertIn("dns_mode: public", self.cli(*configure, "--check", "--dns-mode", "public"))
         self.assertEqual(profile.read_bytes(), saved)
-        self.cli(*configure, "--dns-mode", "public", "--tls-provider", "letsencrypt")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.cli(*configure, "--tls-provider", "letsencrypt")
+        self.cli(*configure, "--dns-mode", "public", "--tls-provider", "existing")
         with self.assertRaises(subprocess.CalledProcessError):
             self.cli("--local", "dns", "--hosts")
         with self.assertRaises(subprocess.CalledProcessError):
@@ -330,7 +382,7 @@ def resolve(host, kind, lifetime):
         delivery = self.domain.with_name("delivery.yaml")
         delivery.write_text("provider: gitlab\norigin: https://git.example.org\nportalImages: registry.example.org/team/src\n")
         subprocess.run([installer / "cli.sh", "--local", "init", "--interactive"],
-                       input="\n\nnode-1\ninternal\noffline\nhosts\ngitlab\ngitlab\ninternal_ca\n192.0.2.21\n",
+                       input="\n\nnode-1\ninternal\noffline\nhosts\ngitlab\ngitlab\ninternal_ca\n192.0.2.21\n192.0.2.20/32\n",
                        env=self.env, text=True, check=True)
         result = self.cli("--local", "configure", "--check")
         self.assertIn("installation_mode: offline", result)
@@ -366,6 +418,7 @@ def resolve(host, kind, lifetime):
             self.cli("storage", "--delete")
 
     def test_mounts(self):
+        self.domain.with_name("tls.yaml").write_text("provider: existing\nadminCIDRs: [192.0.2.0/24]\n")
         install = self.cli("install")
         self.assertIn("known_hosts", install)
         self.assertIn("SSH_AUTH_SOCK", install)
@@ -382,6 +435,7 @@ def resolve(host, kind, lifetime):
             self.assertNotIn("--privileged", command)
 
     def test_service_mapping(self):
+        self.domain.with_name("tls.yaml").write_text("provider: existing\nadminCIDRs: [192.0.2.0/24]\n")
         self.assertNotIn("--add-host", self.cli("verify", "dns"))
         (self.root / "ingress-ip.txt").write_text("192.0.2.1\n")
         self.assertIn("site.example.org:192.0.2.1", self.cli("bootstrap").splitlines())
@@ -389,7 +443,7 @@ def resolve(host, kind, lifetime):
         self.assertNotIn("--add-host", self.cli("preflight"))
         for stage in ("dns", "https", "platform"):
             args = self.cli("verify", stage)
-            self.assertEqual(args.count("--add-host"), 5)
+            self.assertEqual(args.count("--add-host"), 8)
             self.assertIn("site.example.org:192.0.2.2", args.splitlines())
             for service in ("argocd", "grafana", "auth", "auth-admin"):
                 self.assertIn(service + ".site.example.org:192.0.2.2", args)

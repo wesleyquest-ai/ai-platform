@@ -1,5 +1,6 @@
 """Create an inventory or update adjacent settings without changing deployed resources."""
 import argparse
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -35,15 +36,40 @@ def main():
     domain_path = cluster / "config/domain.txt"
     current = domain_path.read_text().strip()
     target = settings.delivery(cluster)
+    tls_path = cluster / "config/tls.yaml"
+
+    if not creating and "# installer-tls: site" in output.read_text().splitlines()[:2] and not tls_path.is_file():
+        sys.exit("Restore the site config/tls.yaml before continuing")
+
+    admin_choice = args and (args.admin_cidr or args.no_admin_ip_restriction)
+
+    def check_tls(values):
+        provider = values["tls_provider"]
+        if tls_path.exists():
+            config = yaml.safe_load(tls_path.read_text())
+            restricted = config.get("adminIPRestriction", True)
+            networks = config.get("adminCIDRs", [])
+            if type(restricted) is not bool or not isinstance(networks, list) or (not restricted and networks):
+                raise ValueError("Review adminIPRestriction and adminCIDRs in config/tls.yaml")
+            if args and command == "configure" and args.check and restricted:
+                if not networks or any(not isinstance(n, str) or not ipaddress.ip_network(n).prefixlen for n in networks):
+                    raise ValueError("Set trusted adminCIDRs in config/tls.yaml")
+            if config["provider"] != provider:
+                raise ValueError("TLS provider differs from config/tls.yaml. Review the site configuration first.")
+        elif provider in ("acme", "external_issuer") and not (creating or admin_choice):
+            raise ValueError("Missing GitOps config/tls.yaml")
+
     previous = yaml.safe_load(profile.read_text()) if profile.exists() else {}
     if not isinstance(previous, dict):
         sys.exit("Invalid settings file")
     if command == "resolve":
         settings.validate(previous, current, target)
+        check_tls(previous)
         print(previous["ingress_ip"] or "-")
         print(previous["installation_mode"])
         print(previous["tls_provider"])
-        print(json.dumps({"foundation_platform": previous}))
+        install_charts = tls_path.is_file() and previous["tls_provider"] in ("internal_ca", "acme")
+        print(json.dumps({"foundation_platform": previous, "foundation_install_cert_manager": install_charts}))
         return
     interactive = args.interactive or (sys.stdin.isatty() and not argv)
     zone = args.domain or (ask("Portal 기본 도메인 (GitOps domain.txt)", current) if interactive else current)
@@ -54,7 +80,41 @@ def main():
     print(f"Git ({provider}): {git} / Portal Registry: {registry}")
     ip = os.getenv("PLATFORM_INGRESS_IP", "")
 
+    def create_tls(values):
+        if tls_path.exists():
+            if admin_choice:
+                raise ValueError("Edit adminIPRestriction and adminCIDRs in the existing config/tls.yaml")
+            return
+        if not creating and not admin_choice and not interactive:
+            return
+        provider = values["tls_provider"]
+        networks = args.admin_cidr or []
+        restricted = not args.no_admin_ip_restriction
+        if interactive and not admin_choice:
+            choice = input("관리자 IP 제한 (관리망 CIDR 쉼표 구분 / off 제한 해제 / 빈칸은 배포 전 설정): ").strip()
+            restricted = choice.lower() != "off"
+            if restricted:
+                networks = choice.split(",")
+        networks = [ipaddress.ip_network(str(n).strip()) for n in networks if str(n).strip()]
+        if any(not n.prefixlen for n in networks):
+            sys.exit("Do not expose administration to all networks")
+        config = {"provider": provider, "adminCIDRs": list(map(str, networks))}
+        if not restricted:
+            config["adminIPRestriction"] = False
+            print("관리자 IP 제한 해제. 관리 화면의 로그인과 외부 접근 경로를 점검하세요.")
+        if provider == "internal_ca":
+            config.update(rootDays=3650, intermediateDays=1825, durationDays=90, renewBeforeDays=30)
+        if provider == "external_issuer":
+            config["clusterIssuer"] = ""
+        if provider == "acme":
+            config.update(server="", email="", dns01={})
+        with tls_path.open("x") as stream:
+            yaml.safe_dump(config, stream, sort_keys=False)
+        print("설치 전 관리망과 발급자 설정을 검토하고 render-delivery.py를 실행하세요.", tls_path)
+
     def save_settings(values):
+        if not creating:
+            create_tls(values)
         if zone != current:
             if domain_path.is_symlink() or domain_path.read_text().strip() != current:
                 raise ValueError("Review config/domain.txt before changing it")
@@ -73,6 +133,7 @@ def main():
         if args.check and len(argv) == 1:
             values = previous
         settings.validate(values, zone, target)
+        check_tls(values)
         settings.describe(values)
         if not args.check:
             save_settings(values)
@@ -87,6 +148,7 @@ def main():
         ip = ask("Ingress IPv4 (DNS 사용 시 빈칸)", ip)
     values = settings.choose(args, previous, target, ip, interactive)
     settings.validate(values, zone, target)
+    check_tls(values)
     example = Path(__file__).resolve().parents[2] / "inventories/main/hosts.example.yaml"
     inventory = yaml.safe_load(example.read_text())
     inventory["all"]["vars"].pop("k3s_server_host", None)
@@ -98,8 +160,11 @@ def main():
     }}
     # Retain the GitOps pointer. The mutable IP belongs to the adjacent settings file.
     output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    create_tls(values)
     with output.open("x") as stream:
         stream.write(f"# installer-gitops: {gitops}\n")
+        if tls_path.exists():
+            stream.write("# installer-tls: site\n")
         yaml.safe_dump(inventory, stream, sort_keys=False)
     save_settings(values)
     print("Created", output, profile)

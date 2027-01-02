@@ -83,12 +83,12 @@ def main():
         for name in dict.fromkeys(names + args.host):
             print(address, name)
         return 0
-    wildcards = ["*." + suffix for suffix in (zone, "dev." + zone, *suffixes)]
+    wildcards = ["*." + suffix for suffix in suffixes]
     if args.check:
         print("Expected A:", args.ip)
         return check(names + wildcards, str(args.ip))
     print(f"{zone}. A {args.ip or '<Ingress IPv4>'}")
-    for name in wildcards:
+    for name in names[1:] + wildcards:
         print(f"{name}. CNAME {zone}.")
     print("Portal: https://" + zone)
     return 0

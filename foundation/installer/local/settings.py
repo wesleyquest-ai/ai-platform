@@ -16,7 +16,7 @@ OPTIONS = {
     "dns_mode": ("public", "private", "hosts"),
     "git_provider": ("github", "gitlab"),
     "registry_provider": ("ghcr", "gitlab", "private"),
-    "tls_provider": ("internal_ca", "letsencrypt", "existing"),
+    "tls_provider": ("internal_ca", "existing", "acme", "external_issuer"),
 }
 
 
@@ -24,6 +24,11 @@ def arguments(command, argv):
     parser = argparse.ArgumentParser(prog="platform-installer " + command, allow_abbrev=False)
     if command == "configure":
         parser.add_argument("--check", action="store_true", help="validate without writing")
+    admin = parser.add_mutually_exclusive_group()
+    admin.add_argument("--admin-cidr", action="append", type=ipaddress.ip_network,
+                       help="allow this management network (repeatable)")
+    admin.add_argument("--no-admin-ip-restriction", action="store_true",
+                       help="explicitly disable the Traefik admin IP allowlist, keeping authentication")
     parser.add_argument("--domain", type=domain, help="set the Portal hostname in the site GitOps config/domain.txt")
     parser.add_argument("--interactive", action="store_true")
     for key, choices in OPTIONS.items():
@@ -67,11 +72,11 @@ def validate(values, zone, target):
         raise ValueError("Only hosts saves an Ingress override. Use PLATFORM_INGRESS_IP for a temporary override.")
     if values["installation_mode"] == "offline":
         if (provider == "github" or git == "gitlab.com" or registry.split(":")[0] in ("ghcr.io", "registry.gitlab.com")
-                or values["dns_mode"] == "public" or values["tls_provider"] == "letsencrypt"):
-            raise ValueError("offline requires local GitLab, a local registry, private DNS or hosts, and internal_ca or existing TLS")
-    if values["dns_mode"] == "public" or values["tls_provider"] == "letsencrypt":
+                or values["dns_mode"] == "public" or values["tls_provider"] == "acme"):
+            raise ValueError("offline requires local GitLab, a local registry, private DNS or hosts, and internal_ca, external_issuer or existing TLS")
+    if values["dns_mode"] == "public" or values["tls_provider"] == "acme":
         if zone.split(".")[-1] in ("internal", "local", "invalid", "test", "localhost", "example", "home", "lan"):
-            raise ValueError("Public DNS and Let's Encrypt require a registered domain in config/domain.txt")
+            raise ValueError("Public DNS and ACME require a registered domain in config/domain.txt")
 
 
 def choose(args, previous, target, ip, interactive):
@@ -124,5 +129,7 @@ def describe(values):
         print("내부망에서만 접근하도록 네트워크 경계를 확인하세요. 설치기는 방화벽을 변경하지 않습니다.")
     if values["installation_mode"] == "offline":
         print("폐쇄망에서는 K3s 설치 파일과 이미지, Helm 차트와 실행 도구를 미리 준비하세요.")
-    if values["tls_provider"] != "internal_ca":
+    if values["tls_provider"] in ("acme", "external_issuer"):
+        print("GitOps config/tls.yaml에서 발급자와 신뢰 CA를 확인하세요.")
+    elif values["tls_provider"] != "internal_ca":
         print("외부 TLS 인증서와 발급 CA를 별도로 준비하세요. 자체 CA 발급을 실행하지 않습니다.")

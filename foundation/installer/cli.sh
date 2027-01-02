@@ -5,13 +5,13 @@ export PLATFORM_CLUSTER_ID=${PLATFORM_CLUSTER_ID-main}
 [[ $PLATFORM_CLUSTER_ID =~ ^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || { echo 'Invalid PLATFORM_CLUSTER_ID' >&2; exit 2; }
 mode=remote
 here=$(cd "$(dirname "$0")" && pwd)
-api=10
+api=11
 case ${1:-} in
   --local|--remote) mode=${1#--}; shift ;;
 esac
 case ${1:-help} in
   help|-h|--help)
-    echo 'platform-installer [--local|--remote] init | configure [--check] | dns {--plan|--check|--hosts} [--domain DOMAIN] [--ip IPv4] [--airflow] [--admin] [--host FQDN] | version | status | preflight | install | node add | access API_HOST | bootstrap | initial-password | repo | database | projects | identity | sso | portal | storage {--init|--render|--check|--configure-firewall|--install} | verify [dns|https|k3s|platform|storage] | tls SERVICE...'
+    echo 'platform-installer [--local|--remote] init | configure [--check] | dns {--plan|--check|--hosts} [--domain DOMAIN] [--ip IPv4] [--airflow] [--admin] [--host FQDN] | version | status | preflight | install | node add | access API_HOST | bootstrap | initial-password | repo | database | projects | identity | sso | portal | storage {--init|--render|--check|--configure-firewall|--install} | verify [dns|https|k3s|platform|storage] | tls status [SERVICE...] | tls renew SERVICE...'
     echo 'init, configure and dns are local only. See configure --help for installation choices. Local: use the source checkout and hosts.local.yaml. access is remote only.'
     echo 'Local Ansible: --check, --ask-become-pass (default), or --no-become-pass.'
     echo 'PLATFORM_CLUSTER_ID selects the GitOps cluster and Portal overlay (default main).'
@@ -32,7 +32,13 @@ case ${1:-help} in
     ssh=false ;;
   status|version) [[ $# == 1 ]] || exit 2; ssh=false ;;
   preflight|install|node|access) ssh=true ;;
-  bootstrap|initial-password|repo|database|projects|identity|sso|portal|verify|tls) ssh=false ;;
+  tls)
+    if [[ ${2:-} != status && ( ${2:-} != renew || $# -lt 3 ) ]]; then
+      echo 'Use tls status [SERVICE...] or tls renew SERVICE...' >&2
+      exit 2
+    fi
+    ssh=false ;;
+  bootstrap|initial-password|repo|database|projects|identity|sso|portal|verify) ssh=false ;;
   *) echo "Unknown command" >&2; exit 2 ;;
 esac
 if [[ $mode == local ]]; then
@@ -55,6 +61,10 @@ if [[ $mode == local ]]; then
     fi
   fi
   export PLATFORM_GITOPS="${PLATFORM_GITOPS:-$here/../../gitops}"
+  if [[ ${settings[1]:-} == '# installer-tls: site' && ! -s "$PLATFORM_GITOPS/clusters/$PLATFORM_CLUSTER_ID/config/tls.yaml" ]]; then
+    echo 'Restore the site config/tls.yaml before continuing' >&2
+    exit 1
+  fi
   unset PLATFORM_SETTINGS_JSON
   # Respect generated offline settings even when uv must start the settings reader.
   if [[ -f $PLATFORM_INVENTORY.settings.local.yaml ]] &&
@@ -87,14 +97,7 @@ if [[ $mode == local ]]; then
         grep -q PLATFORM_INSTALLATION_MODE "$scripts/bootstrap.sh" || { echo 'Update GitOps for offline Helm support.' >&2; exit 1; }
       fi
     fi
-    if [[ $PLATFORM_TLS_PROVIDER != internal_ca ]]; then
-      case $1 in
-        bootstrap|identity|portal|tls)
-          grep -q PLATFORM_TLS_PROVIDER "$scripts/bootstrap.sh" &&
-            grep -q PLATFORM_TLS_PROVIDER "$scripts/tls/create-ingress-tls.sh" ||
-            { echo 'Update GitOps for externally managed TLS support.' >&2; exit 1; } ;;
-      esac
-    fi
+
   fi
 fi
 
@@ -131,6 +134,10 @@ if [[ $ssh == false || $1 == install ]]; then
   for file in config/domain.txt scripts/verification/verify-platform.py scripts/bootstrap.sh; do
     [[ -s $cluster/$file ]] || { echo "Incomplete GitOps checkout: missing $cluster/$file" >&2; exit 1; }
   done
+  case $1 in
+    bootstrap|identity|portal|tls|sso|install)
+      [[ -s $cluster/config/tls.yaml ]] || { echo 'Prepare config/tls.yaml with init or configure (--admin-cidr CIDR or --no-admin-ip-restriction)' >&2; exit 1; } ;;
+  esac
   if [[ $1 == version ]]; then echo 'Compatibility PASS (installer API)'; exit 0; fi
 fi
 if [[ $1 == dns ]]; then
@@ -172,7 +179,7 @@ if [[ $mode == local ]]; then
   [[ $1 != access ]] || { echo 'access is remote only. Local uses sudo k3s kubectl.' >&2; exit 2; }
   [[ -f $here/run.sh ]] || { echo 'Local mode requires the ai-platform checkout.' >&2; exit 2; }
   unset PLATFORM_KUBECONFIG KUBECONFIG
-  export PLATFORM_CA="${PLATFORM_CA:-$HOME/.local/share/ai-platform-ca}"
+  export PLATFORM_CA="${PLATFORM_CA:-$HOME/.local/share/ai-platform-issuer}"
   if [[ -v PLATFORM_INGRESS_IP ]]; then export PLATFORM_SERVICE_IP="$PLATFORM_INGRESS_IP"; else unset PLATFORM_SERVICE_IP; fi
   if [[ $ssh == false ]]; then
     PLATFORM_GITOPS=$(realpath "$PLATFORM_GITOPS")
@@ -205,7 +212,7 @@ if (( uid == 0 )); then echo 'Run as a non-root management user' >&2; exit 1; fi
 passwd=$(mktemp)
 trap 'unlink "$passwd"' EXIT
 printf 'root:x:0:0:root:/root:/bin/bash\ninstaller:x:%s:%s::/tmp/home:/bin/bash\n' "$uid" "$gid" > "$passwd"
-opts=(--env PLATFORM_CLUSTER_ID --rm -i --read-only --cap-drop ALL --security-opt no-new-privileges
+opts=(--env PLATFORM_CLUSTER_ID --env PLATFORM_SECRETS_ENCRYPTED --rm -i --read-only --cap-drop ALL --security-opt no-new-privileges
       --tmpfs /tmp:rw,nosuid,nodev,mode=1777 --user "$uid:$gid" --env HOME=/tmp/home
       --mount "type=bind,src=$passwd,dst=/etc/passwd,readonly")
 inventory="type=bind,src=$site/inventory.yaml,dst=/site/inventory.yaml,readonly"
@@ -239,7 +246,7 @@ service_hosts() {
     [[ $label =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || { echo 'Invalid domain.txt' >&2; exit 2; }
   done
   opts+=(--add-host "$zone:$ip")
-  for service in argocd grafana auth auth-admin; do
+  for service in argocd grafana auth auth-admin probe.ws probe.apps probe.dev.apps; do
     opts+=(--add-host "$service.$zone:$ip")
   done
   echo "Installer service mapping: $zone -> $ip (container only)" >&2
@@ -281,8 +288,14 @@ else
       test -S "${SSH_AUTH_SOCK:?Load your SSH agent}"
       opts+=(--env SSH_AUTH_SOCK=/agent --mount "type=bind,src=$SSH_AUTH_SOCK,dst=/agent,readonly"
              --mount "type=bind,src=$site/known_hosts,dst=/site/known_hosts,readonly") ;;
-    identity|portal|tls) opts+=(--mount "type=bind,src=$site/pki/ca,dst=/pki/ca,readonly") ;;
-    database|projects|repo|initial-password) ;;
+    identity|portal|tls) opts+=(--mount "type=bind,src=$site/pki/ca/ca.crt,dst=/pki/ca/ca.crt,readonly") ;;
+    projects)
+      if [[ -f $gitops/clusters/$PLATFORM_CLUSTER_ID/config/tls.yaml && -f $site/pki/ca/intermediate.crt ]]; then
+        for cert in ca.crt intermediate.crt; do
+          opts+=(--mount "type=bind,src=$site/pki/ca/$cert,dst=/pki/ca/$cert,readonly")
+        done
+      fi ;;
+    database|repo|initial-password) ;;
     verify) if [[ ${2:-platform} != k3s && ${2:-platform} != storage ]]; then
         opts+=(--mount "type=bind,src=$site/pki/ca/ca.crt,dst=/pki/ca/ca.crt,readonly")
       fi ;;

@@ -6,7 +6,7 @@ source ./read-setting.sh
 host=$(setting GITLAB_HOST)
 ip=$(setting GITLAB_BIND_IP)
 port=$(setting GITLAB_REGISTRY_PORT 5050)
-ca=${GITLAB_CA_FILE:-"$HOME/.local/share/ai-platform-ca/ca.crt"}
+ca=${GITLAB_CA_FILE:-"$HOME/.local/share/ai-platform-issuer/ca.crt"}
 [[ $host =~ ^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$ && $port =~ ^[0-9]+$ ]] || exit 1
 kube() { sudo k3s kubectl --request-timeout=15s "$@"; }
 root=/var/lib/rancher/k3s/agent/etc/containerd

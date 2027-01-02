@@ -35,3 +35,18 @@
 - name: Require the selected offline K3s version
   ansible.builtin.assert:
     that: foundation_staged_version.stdout.split()[2] == foundation_k3s_version
+
+- name: Check preloaded cert-manager images
+  ansible.builtin.stat:
+    path: /usr/local/lib/k3s/cert-manager-images.tar
+    get_checksum: false
+  register: foundation_tls_images
+
+- name: Only import trusted local images
+  ansible.builtin.assert:
+    that:
+      - foundation_tls_images.stat.isreg | default(false)
+      - foundation_tls_images.stat.uid == 0
+      - foundation_tls_images.stat.size > 0
+      - foundation_tls_images.stat.mode is match('^[0-7][0-7][0145][0145]$')
+  when: foundation_install_cert_manager | default(false)

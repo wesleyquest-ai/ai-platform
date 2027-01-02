@@ -32,9 +32,9 @@ def update(checkout, prefix, revision, components):
     expected = yaml.safe_load(before)
     if (
         expected.get("namespace") != "portal"
-        or (checkout / f"{CLUSTER_DIR}/installer-api").read_text().strip() != "10"
+        or (checkout / f"{CLUSTER_DIR}/installer-api").read_text().strip() != "11"
     ):
-        raise ValueError("Image promotion requires the shared Portal (installer API 10)")
+        raise ValueError("Image promotion requires the shared Portal (installer API 11)")
     text = before
     for component in components:
         name = f"{prefix}/portal-{component}"

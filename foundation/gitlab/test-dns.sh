@@ -7,7 +7,7 @@ host=$(setting GITLAB_HOST)
 ip=$(setting GITLAB_BIND_IP)
 web=$(setting GITLAB_HTTPS_PORT 8443)
 registry=$(setting GITLAB_REGISTRY_PORT 5050)
-ca=${GITLAB_CA_FILE:-"$HOME/.local/share/ai-platform-ca/ca.crt"}
+ca=${GITLAB_CA_FILE:-"$HOME/.local/share/ai-platform-issuer/ca.crt"}
 [[ $host =~ ^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$ && $web =~ ^[0-9]+$ && $registry =~ ^[0-9]+$ ]] || exit 1
 python3 -c 'import ipaddress,sys; ip=ipaddress.IPv4Address(sys.argv[1]); sys.exit(ip.is_unspecified or ip.is_loopback)' "$ip"
 entry="$ip $host # ai-platform-gitlab-test"

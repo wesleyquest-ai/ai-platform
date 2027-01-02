@@ -40,7 +40,7 @@ def check(tmp):
     overlay.mkdir(parents=True)
     api = target / "clusters/main/installer-api"
     api.parent.mkdir(parents=True)
-    api.write_text("10")
+    api.write_text("11")
     images = {}
     for name in ("frontend", "backend"):
         image = f"{prefix}/portal-{name}"

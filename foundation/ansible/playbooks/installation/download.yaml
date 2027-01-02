@@ -45,6 +45,9 @@
               install -m 0755 /usr/local/lib/k3s/k3s /usr/local/bin/k3s
               install -D -m 0600 "/usr/local/lib/k3s/$2" "/var/lib/rancher/k3s/agent/images/$2"
             fi
+            if [ "$INSTALL_K3S_SKIP_DOWNLOAD" = true ] && [ "$3" = true ]; then
+              install -D -m 0600 /usr/local/lib/k3s/cert-manager-images.tar /var/lib/rancher/k3s/agent/images/cert-manager-images.tar
+            fi
             if [ -n "${K3S_TOKEN_FILE:-}" ]; then
               umask 077
               mkdir -p /etc/rancher/k3s
@@ -54,6 +57,7 @@
           - foundation-k3s-install
           - "{{ foundation_k3s_installer.path }}"
           - "{{ foundation_archive | default('') }}"
+          - "{{ 'true' if foundation_install_cert_manager | default(false) else 'false' }}"
         stdin: "{{ (foundation_join.content | b64decode | trim) if foundation_agent else omit }}"
       no_log: "{{ foundation_agent }}"
       environment: "{{ install_env | combine(role_env) }}"
@@ -68,7 +72,7 @@
           INSTALL_K3S_SKIP_DOWNLOAD: "{{ 'true' if foundation_offline else 'false' }}"
           INSTALL_K3S_SKIP_SELINUX_RPM: "{{ 'true' if foundation_offline else 'false' }}"
           INSTALL_K3S_VERSION: "{{ foundation_k3s_version }}"
-          INSTALL_K3S_EXEC: "{{ 'agent --node-taint=platform.ai-platform.io/pending=true:NoSchedule' if foundation_agent else 'server' }}"
+          INSTALL_K3S_EXEC: "{{ 'agent --node-taint=platform.ai-platform.io/pending=true:NoSchedule' if foundation_agent else 'server --secrets-encryption' }}"
           K3S_NODE_NAME: "{{ foundation_node }}"
           INSTALL_K3S_BIN_DIR: /usr/local/bin
           INSTALL_K3S_SYMLINK: skip
