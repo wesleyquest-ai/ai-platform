@@ -172,9 +172,12 @@ def test_settings_endpoint_is_locked_and_owner_scoped(portal):
 
 def test_ticket_and_revocation(portal):
     client, manager, auth = portal
-    url = f"{BASE}/ws-{uuid4()}/access/open"
+    uid = uuid4()
+    url = f"{BASE}/ws-{uid}/access/open"
     launch = client.post(url, headers={"Origin": ORIGIN}).json()
     target = launch["url"]
+    assert target == f"https://{uid}.ws.example.test/_launch"
+    manager.require.assert_called_with(f"ws-{uid}")
     data = {"ticket": launch["ticket"]}
     headers = {"Origin": ORIGIN}
     assert client.post(target, data=data, follow_redirects=False).status_code == 403
@@ -186,6 +189,15 @@ def test_ticket_and_revocation(portal):
     auth.memberships.roles.return_value = {}
     assert client.get(target.replace("/_launch", "/")).status_code == 403
     assert client.post(url, headers=headers).status_code == 403
+
+
+def test_launch_rejects_duplicate_prefix(portal):
+    client, _, _ = portal
+    uid = uuid4()
+    headers = {"Origin": ORIGIN}
+    launch = client.post(f"{BASE}/ws-{uid}/access/open", headers=headers).json()
+    wrong = f"https://ws-{uid}.ws.example.test/_launch"
+    assert client.post(wrong, data={"ticket": launch["ticket"]}, headers=headers).status_code == 403
 
 
 def test_editor_proxy(portal, monkeypatch, caplog):

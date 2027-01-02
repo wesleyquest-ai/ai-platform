@@ -21,7 +21,7 @@ DAG = PROJECT + "-data-check"
 BASE = f"/projects/{PROJECT}/pipelines"
 RUNS = BASE + "/" + DAG + "/runs"
 RUN = RUNS + "/manual__x"
-ORIGIN = "https://portal.example.test"
+ORIGIN = "https://example.test"
 HEADERS = {"Origin": ORIGIN}
 LOG = RUN + "/logs?task=write&attempt=1"
 ROW = {
@@ -394,6 +394,21 @@ def test_reject_wrong_airflow_origin_before_sending_credentials(portal, env, url
     target.write_text(json.dumps(config))
     assert client.get(BASE if env == "dev" else BASE + "-prod").status_code == 503
     assert not calls
+
+
+@pytest.mark.parametrize("zone", ["example.test", "portal.example.test"])
+def test_root_portal_airflow_endpoint(portal, zone):
+    _, _, _, _, _, path = portal
+    settings = SimpleNamespace(
+        pipelines_dir=path.parent,
+        kubernetes_mode="in-cluster",
+        kubeconfig=None,
+        origin=httpx.URL(f"https://{zone}"),
+        apps_domain=f"apps.{zone}",
+    )
+    expected = f"https://airflow.dev.{zone}"
+    path.write_text(json.dumps(dict(json.loads(path.read_text()), url=expected)))
+    assert airflow.connection(settings, PROJECT)[0]["url"] == expected
 
 
 def test_airflow_launches_without_projects_are_admin_only():

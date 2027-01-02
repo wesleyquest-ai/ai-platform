@@ -37,10 +37,7 @@ def connection(settings, project, env="dev"):
             cfg["dags"] = entry["dags"]
         host = settings.origin.host if settings.origin else ""
         prefix = {"dev": "airflow.dev", "prod": "airflow"}[env]
-        if (
-            not host.startswith("portal.")
-            or cfg["url"] != f"https://{prefix}.{host.removeprefix('portal.')}"
-        ):
+        if not host or cfg["url"] != f"https://{prefix}.{host}":
             raise ValueError
         if not isinstance(cfg["dags"], list) or not all(
             re.fullmatch(project + r"-[a-z][a-z0-9-]{0,49}", dag) for dag in cfg["dags"]

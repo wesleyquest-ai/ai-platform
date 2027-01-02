@@ -33,6 +33,10 @@ def target(conn, grant):
     )
 
 
+def workspace_host(name: str, domain: str) -> str:
+    return f"{name.removeprefix('ws-')}.{domain}"
+
+
 def install(app: FastAPI, api: APIRouter, ctx):
     domain = ctx.settings.workspace_domain
     if not ctx.settings.workspace_enabled:
@@ -80,12 +84,12 @@ def install(app: FastAPI, api: APIRouter, ctx):
                 "session": request.cookies[auth.session_cookie],
             }
         )
-        return {"url": f"https://{name}.{domain}/_launch", "ticket": ticket}
+        return {"url": f"https://{workspace_host(name, domain)}/_launch", "ticket": ticket}
 
     async def denial_reason(conn, grant):
         if not grant:
             return "grant_missing_or_expired"
-        if conn.url.hostname != grant["name"] + "." + domain:
+        if conn.url.hostname != workspace_host(grant["name"], domain):
             return "host_mismatch"
         project = grant["project"]
         user = await auth.sessions.get(grant["session"])
